@@ -234,7 +234,7 @@ fn set_vdf_value_unterminierter_string_wirft() {
         set_vdf_value(truncated, &["InstallConfigStore", "Software", "name"], "x").unwrap_err();
     assert_eq!(
         err,
-        errcode::with_detail(errcode::UNREADABLE, "unterminated string")
+        errcode::AppError::with_detail(errcode::UNREADABLE, "unterminated string")
     );
 }
 
@@ -248,7 +248,7 @@ fn scan_entries_meldet_key_ohne_wert_codiert() {
     let error = scan_entries(&tokens, 0, tokens.len()).unwrap_err();
     assert_eq!(
         error,
-        errcode::with_detail(errcode::UNREADABLE, "key \"Root\" has no value")
+        errcode::AppError::with_detail(errcode::UNREADABLE, "key \"Root\" has no value")
     );
 }
 
@@ -261,7 +261,7 @@ fn scan_entries_meldet_key_vor_klammer_codiert() {
     let error = scan_entries(&tokens, 0, tokens.len()).unwrap_err();
     assert_eq!(
         error,
-        errcode::with_detail(errcode::UNREADABLE, "key \"Root\" has no value")
+        errcode::AppError::with_detail(errcode::UNREADABLE, "key \"Root\" has no value")
     );
 }
 
@@ -274,7 +274,7 @@ fn scan_entries_meldet_klammer_an_key_position_codiert() {
     let error = scan_entries(&tokens, 0, tokens.len()).unwrap_err();
     assert_eq!(
         error,
-        errcode::with_detail(errcode::UNREADABLE, "unexpected token at offset 0")
+        errcode::AppError::with_detail(errcode::UNREADABLE, "unexpected token at offset 0")
     );
 }
 
@@ -288,7 +288,10 @@ fn set_vdf_value_codiert_zeilenumbruch_und_steuerzeichen() {
             "a\nb"
         )
         .unwrap_err(),
-        errcode::with_detail(errcode::INVALID_VALUE, "value must not contain line breaks")
+        errcode::AppError::with_detail(
+            errcode::INVALID_VALUE,
+            "value must not contain line breaks"
+        )
     );
     assert_eq!(
         set_vdf_value(
@@ -297,7 +300,7 @@ fn set_vdf_value_codiert_zeilenumbruch_und_steuerzeichen() {
             "a\0b"
         )
         .unwrap_err(),
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::INVALID_VALUE,
             "value must not contain control characters"
         )
@@ -309,7 +312,7 @@ fn set_vdf_value_codiert_zeilenumbruch_und_steuerzeichen() {
             "a"
         )
         .unwrap_err(),
-        errcode::with_detail(errcode::INVALID_ID, "empty path")
+        errcode::AppError::with_detail(errcode::INVALID_ID, "empty path")
     );
 }
 
@@ -742,7 +745,7 @@ fn extract_vdf_block_lehnt_kaputte_datei_ab() {
     // (Befund 13).
     assert_eq!(
         extract_vdf_block("x", &[]).unwrap_err(),
-        errcode::with_detail(errcode::INVALID_ID, "empty path")
+        errcode::AppError::with_detail(errcode::INVALID_ID, "empty path")
     );
 }
 
@@ -888,7 +891,7 @@ fn extract_vdf_blocks_lehnt_kaputte_datei_ab() {
     // nennt den grund (Befund 13).
     assert_eq!(
         extract_vdf_blocks(BEIDE_LAYOUTS, &[&[] as &[&str]]).unwrap_err(),
-        errcode::with_detail(errcode::INVALID_ID, "empty path")
+        errcode::AppError::with_detail(errcode::INVALID_ID, "empty path")
     );
 }
 
@@ -910,7 +913,7 @@ fn tokenize_deckelt_die_tokenmenge() {
     assert!(tokenize(&"{}".repeat(16)).is_ok());
     assert_eq!(
         tokenize(&"{}".repeat(17)).unwrap_err(),
-        errcode::with_detail(errcode::SIZE_LIMIT, "vdf token limit")
+        errcode::AppError::with_detail(errcode::SIZE_LIMIT, "vdf token limit")
     );
     // der dichteste legitime strom (zwei ein-byte-tokens je vier bytes) bleibt
     // durch den kopfraum unter dem cap.
@@ -942,7 +945,7 @@ fn scan_entries_deckelt_die_tiefe() {
 
     let tief = verschachtelt(MAX_DEPTH + 1);
     let tokens = tokenize(&tief).unwrap();
-    let limit = errcode::with_detail(errcode::SIZE_LIMIT, "vdf depth limit");
+    let limit = errcode::AppError::with_detail(errcode::SIZE_LIMIT, "vdf depth limit");
     assert_eq!(scan_entries(&tokens, 0, tokens.len()).unwrap_err(), limit);
     // der gemeinsame walker meldet denselben abbruch für find_entry
     assert_eq!(
@@ -976,7 +979,7 @@ fn find_entry_bricht_beim_treffer_ab() {
     let tokens = tokenize(text).unwrap();
     assert_eq!(
         scan_entries(&tokens, 0, tokens.len()).unwrap_err(),
-        errcode::with_detail(errcode::UNREADABLE, "key \"Kaputt\" has no value")
+        errcode::AppError::with_detail(errcode::UNREADABLE, "key \"Kaputt\" has no value")
     );
     let entry = find_entry(&tokens, 0, tokens.len(), "a").unwrap().unwrap();
     assert_eq!(entry.value.kind, TokenKind::String("1".to_string()));
@@ -988,13 +991,13 @@ fn extract_vdf_blocks_lehnt_leere_pfadliste_ab() {
     // damit nicht von "kein Mapping in der Datei" zu unterscheiden.
     assert_eq!(
         extract_vdf_blocks(BEIDE_LAYOUTS, &[]).unwrap_err(),
-        errcode::with_detail(errcode::INVALID_ID, "empty path list")
+        errcode::AppError::with_detail(errcode::INVALID_ID, "empty path list")
     );
     // die ablehnung greift vor dem tokenize-lauf: auch ein kaputter text
     // meldet den aufruferfehler, nicht einen lesefehler.
     assert_eq!(
         extract_vdf_blocks("\"Software\"\n{\n\t\"a\"\t\"b\n", &[]).unwrap_err(),
-        errcode::with_detail(errcode::INVALID_ID, "empty path list")
+        errcode::AppError::with_detail(errcode::INVALID_ID, "empty path list")
     );
 }
 

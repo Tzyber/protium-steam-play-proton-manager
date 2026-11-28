@@ -22,8 +22,8 @@ const USER_AGENT: &str = concat!("protium/", env!("CARGO_PKG_VERSION"));
 /// bei jedem Aufruf Verbindungspool, TLS-Setup und DNS-Cache neu an. Der
 /// per-aufruf-timeout hängt bewusst am Request, nicht am Client; die
 /// Redirect-Policy bleibt `none` und gilt damit für jeden Request.
-fn shared_client() -> Result<&'static reqwest::Client, &'static str> {
-    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+fn shared_client() -> Result<&'static reqwest::Client, errcode::AppError> {
+    static CLIENT: OnceLock<Result<reqwest::Client, errcode::AppError>> = OnceLock::new();
     CLIENT
         .get_or_init(|| {
             reqwest::Client::builder()
@@ -31,10 +31,10 @@ fn shared_client() -> Result<&'static reqwest::Client, &'static str> {
                 .connect_timeout(CONNECT_TIMEOUT)
                 .user_agent(USER_AGENT)
                 .build()
-                .map_err(|error| errcode::with_detail(errcode::UNAVAILABLE, error))
+                .map_err(|error| errcode::AppError::with_detail(errcode::UNAVAILABLE, error))
         })
         .as_ref()
-        .map_err(String::as_str)
+        .map_err(Clone::clone)
 }
 
 #[derive(Serialize, Debug)]
@@ -59,9 +59,10 @@ async fn fetch(
     if_none_match: Option<&str>,
     max_body: usize,
     timeout: Duration,
-) -> Result<HttpGetResponse, String> {
-    let unavailable = |error: reqwest::Error| errcode::with_detail(errcode::UNAVAILABLE, error);
-    let client = shared_client().map_err(str::to_owned)?;
+) -> Result<HttpGetResponse, errcode::AppError> {
+    let unavailable =
+        |error: reqwest::Error| errcode::AppError::with_detail(errcode::UNAVAILABLE, error);
+    let client = shared_client()?;
     let mut request = client.get(url).timeout(timeout);
     if url.starts_with("https://api.github.com/") {
         request = request.header(reqwest::header::ACCEPT, "application/vnd.github+json");
@@ -79,22 +80,13 @@ async fn fetch(
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(unavailable)? {
         if body.len() + chunk.len() > max_body {
-            return Err(errcode::SIZE_LIMIT.into());
+            return Err(errcode::AppError::new(errcode::SIZE_LIMIT));
         }
         body.extend_from_slice(&chunk);
     }
-    let text = String::from_utf8(body).map_err(|e| errcode::with_detail(errcode::UNREADABLE, e))?;
+    let text = String::from_utf8(body)
+        .map_err(|e| errcode::AppError::with_detail(errcode::UNREADABLE, e))?;
     Ok(HttpGetResponse { status, text, etag })
-}
-
-async fn http_get_cmd(
-    url: String,
-    if_none_match: Option<String>,
-) -> Result<HttpGetResponse, String> {
-    if !is_allowed_url(&url) {
-        return Err(errcode::with_detail(errcode::INVALID_URL, url));
-    }
-    fetch(&url, if_none_match.as_deref(), MAX_BODY_BYTES, TIMEOUT).await
 }
 
 #[tauri::command]
@@ -102,9 +94,10 @@ pub async fn http_get(
     url: String,
     if_none_match: Option<String>,
 ) -> Result<HttpGetResponse, errcode::AppError> {
-    http_get_cmd(url, if_none_match)
-        .await
-        .map_err(errcode::AppError::from_text)
+    if !is_allowed_url(&url) {
+        return Err(errcode::AppError::with_detail(errcode::INVALID_URL, url));
+    }
+    fetch(&url, if_none_match.as_deref(), MAX_BODY_BYTES, TIMEOUT).await
 }
 
 #[cfg(test)]
@@ -234,7 +227,7 @@ mod tests {
     async fn bricht_bei_zu_grossem_body_ab() {
         let (url, _request) = serve("HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\n12345678");
         let error = fetch(&url, None, 4, TIMEOUT).await.unwrap_err();
-        assert!(error.contains(errcode::SIZE_LIMIT), "{error}");
+        assert!(error.has_code(errcode::SIZE_LIMIT), "{error}");
     }
 
     #[tokio::test]
@@ -249,7 +242,7 @@ mod tests {
         let error = fetch(&url, None, MAX_BODY_BYTES, Duration::from_millis(200))
             .await
             .unwrap_err();
-        assert!(error.contains(errcode::UNAVAILABLE), "{error}");
+        assert!(error.has_code(errcode::UNAVAILABLE), "{error}");
     }
 
     #[tokio::test]

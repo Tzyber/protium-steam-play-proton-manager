@@ -67,7 +67,7 @@ fn uebergrosses_manifest_blockiert_delete_inspektion() {
     std::fs::write(steamapps.join("appmanifest_570.acf"), oversized).unwrap();
 
     let error = is_app_installed_in_libraries(&[lib], 570).unwrap_err();
-    assert!(error.contains("size-limit-exceeded"), "error: {error}");
+    assert!(error.has_code(errcode::SIZE_LIMIT), "error: {error}");
 
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -81,7 +81,7 @@ fn uebergrosse_config_vdf_blockiert_compat_tool_suche() {
     std::fs::write(steam_root.join("config/config.vdf"), oversized).unwrap();
 
     let error = find_apps_using_compat_tool(&steam_root, "GE-Proton9-27").unwrap_err();
-    assert!(error.contains("size-limit-exceeded"), "error: {error}");
+    assert!(error.has_code(errcode::SIZE_LIMIT), "error: {error}");
 
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -113,7 +113,7 @@ fn delete_reads_begrenzen_wachstum_nach_fd_pruefung() {
         is_app_installed_in_libraries_linux_with_hook(&[library], 570, &mut manifest_hook)
             .unwrap_err();
     assert!(
-        manifest_error.contains("size-limit-exceeded"),
+        manifest_error.has_code(errcode::SIZE_LIMIT),
         "error: {manifest_error}"
     );
 
@@ -138,7 +138,7 @@ fn delete_reads_begrenzen_wachstum_nach_fd_pruefung() {
         find_apps_using_compat_tool_linux_with_hook(&root_fd, &["GE-Proton9-27"], &mut config_hook)
             .unwrap_err();
     assert!(
-        config_error.contains("size-limit-exceeded"),
+        config_error.has_code(errcode::SIZE_LIMIT),
         "error: {config_error}"
     );
 
@@ -165,7 +165,7 @@ fn delete_reads_begrenzen_wachstum_nach_fd_pruefung() {
         read_all_shortcut_app_ids_linux_with_hook(&shortcuts_root_fd, &mut shortcuts_hook)
             .unwrap_err();
     assert!(
-        shortcuts_error.contains("size-limit-exceeded"),
+        shortcuts_error.has_code(errcode::SIZE_LIMIT),
         "error: {shortcuts_error}"
     );
 
@@ -198,7 +198,7 @@ fn config_read_bleibt_am_geoeffneten_fd_bei_pfadtausch() {
     let error =
         find_apps_using_compat_tool_linux_with_hook(&root_fd, &["GE-Proton9-27"], &mut before_open)
             .unwrap_err();
-    assert!(error.contains("size-limit-exceeded"), "error: {error}");
+    assert!(error.has_code(errcode::SIZE_LIMIT), "error: {error}");
 
     std::fs::write(&config, content).unwrap();
     let after_path = config.clone();
@@ -241,7 +241,7 @@ fn shortcuts_read_bleibt_am_geoeffneten_fd_bei_pfadtausch() {
         }
     };
     let error = read_all_shortcut_app_ids_linux_with_hook(&root_fd, &mut before_open).unwrap_err();
-    assert!(error.contains("size-limit-exceeded"), "error: {error}");
+    assert!(error.has_code(errcode::SIZE_LIMIT), "error: {error}");
 
     std::fs::write(&shortcuts, make_test_bin_shortcuts(&[42])).unwrap();
     let after_path = shortcuts.clone();
@@ -273,7 +273,7 @@ fn read_all_shortcut_app_ids_lehnt_riesige_datei_ab() {
     file.set_len(17 * 1024 * 1024).unwrap();
     drop(file);
     let err = read_all_shortcut_app_ids(&steam).unwrap_err();
-    assert!(err.contains("size-limit-exceeded"), "err: {err}");
+    assert!(err.has_code(errcode::SIZE_LIMIT), "err: {err}");
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -482,7 +482,7 @@ fn collect_tool_apps_meldet_unlesbare_app_id() {
         &mut false,
     )
     .unwrap_err();
-    assert!(errcode::has_code(&error, errcode::UNREADABLE), "{error}");
+    assert!(error.has_code(errcode::UNREADABLE), "{error}");
 }
 
 /// Der `read_dir`-Eintrag zu `name`; die Helfer nehmen den Eintrag selbst,
@@ -541,11 +541,11 @@ fn shortcut_ids_for_account_deckt_filter_symlink_und_parse_ab() {
         let error =
             shortcut_ids_for_account(&userdata_fd, &dir_entry(&userdata, symlink), &mut no_hook)
                 .unwrap_err();
+        assert!(error.has_code(errcode::SYMLINK_REJECTED), "{error}");
         assert!(
-            errcode::has_code(&error, errcode::SYMLINK_REJECTED),
-            "{error}"
+            error.detail.contains(symlink),
+            "detail nennt den eintrag: {error}"
         );
-        assert!(error.contains(symlink), "detail nennt den eintrag: {error}");
     }
 
     let _ = std::fs::remove_dir_all(&root);

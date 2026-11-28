@@ -72,17 +72,17 @@ const VALVE_COMPAT_TOOLS: &[(&str, &[u32])] = &[
 #[cfg(target_os = "linux")]
 const MAX_COMPAT_VDF_BYTES: u64 = 1024 * 1024;
 
-fn parse_compat_tool_vdf(text: &str) -> Result<Option<String>, String> {
+fn parse_compat_tool_vdf(text: &str) -> Result<Option<String>, errcode::AppError> {
     let tokens = vdf_patch::tokenize(text)?;
     let root = match vdf_patch::find_entry(&tokens, 0, tokens.len(), "compatibilitytools")? {
         Some(entry) => entry.block.ok_or_else(|| {
-            errcode::with_detail(errcode::UNREADABLE, "compatibilitytools is not a block")
+            errcode::AppError::with_detail(errcode::UNREADABLE, "compatibilitytools is not a block")
         })?,
         None => return Ok(None),
     };
     let compat_tools = match vdf_patch::find_entry(&tokens, root.0, root.1, "compat_tools")? {
         Some(entry) => entry.block.ok_or_else(|| {
-            errcode::with_detail(errcode::UNREADABLE, "compat_tools is not a block")
+            errcode::AppError::with_detail(errcode::UNREADABLE, "compat_tools is not a block")
         })?,
         None => return Ok(None),
     };
@@ -92,13 +92,13 @@ fn parse_compat_tool_vdf(text: &str) -> Result<Option<String>, String> {
     // laengenpruefung unerreichbar und haette bei kuenftigen aenderungen
     // still `Ok(None)` (kein tool) statt eines fehlers geliefert.
     let [entry] = entries.as_slice() else {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::UNREADABLE,
             "compat_tools must contain exactly one tool",
         ));
     };
     let vdf_patch::TokenKind::String(name) = &entry.key.kind else {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::UNREADABLE,
             "compat tool name is not a string",
         ));
@@ -108,7 +108,7 @@ fn parse_compat_tool_vdf(text: &str) -> Result<Option<String>, String> {
         || name.chars().any(char::is_control)
         || entry.block.is_none()
     {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::UNREADABLE,
             "invalid compat tool identity",
         ));
@@ -121,7 +121,7 @@ fn compat_root_contains_name_linux_with_hook<F>(
     root: &Path,
     requested: &str,
     hook: &mut F,
-) -> Result<bool, String>
+) -> Result<bool, errcode::AppError>
 where
     F: FnMut(CompatAuthStage),
 {
@@ -129,7 +129,7 @@ where
         Ok(fd) => fd,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
         Err(error) => {
-            return Err(errcode::with_detail(
+            return Err(errcode::AppError::with_detail(
                 errcode::code_for_io(&error),
                 format!("cannot open compat root: {error}"),
             ))
@@ -147,7 +147,7 @@ where
 pub(super) fn read_compat_tool_internal_name(
     steam_root_fd: &OwnedFd,
     tool_name: &str,
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, errcode::AppError> {
     let tools_fd = match open_dir_at(
         steam_root_fd.as_raw_fd(),
         OsStr::new("compatibilitytools.d"),
@@ -155,7 +155,7 @@ pub(super) fn read_compat_tool_internal_name(
         Ok(fd) => fd,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => {
-            return Err(errcode::with_detail(
+            return Err(errcode::AppError::with_detail(
                 errcode::code_for_io(&error),
                 format!("cannot open compatibilitytools.d: {error}"),
             ))
@@ -165,7 +165,7 @@ pub(super) fn read_compat_tool_internal_name(
         Ok(fd) => fd,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => {
-            return Err(errcode::with_detail(
+            return Err(errcode::AppError::with_detail(
                 errcode::code_for_io(&error),
                 format!("cannot open compat tool {tool_name}: {error}"),
             ))
@@ -175,7 +175,7 @@ pub(super) fn read_compat_tool_internal_name(
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => {
-            return Err(errcode::with_detail(
+            return Err(errcode::AppError::with_detail(
                 errcode::code_for_io(&error),
                 format!("cannot open compatibilitytool.vdf: {error}"),
             ))
@@ -190,21 +190,21 @@ fn compat_root_contains_name_at_fd<F>(
     root_fd: &OwnedFd,
     requested: &str,
     hook: &mut F,
-) -> Result<bool, String>
+) -> Result<bool, errcode::AppError>
 where
     F: FnMut(CompatAuthStage),
 {
     const ENOTDIR: i32 = 20;
     let proc_dir = Path::new("/proc/self/fd").join(root_fd.as_raw_fd().to_string());
     let entries = fs::read_dir(proc_dir).map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::code_for_io(&error),
             format!("cannot read compat root: {error}"),
         )
     })?;
     for entry in entries {
         let entry = entry.map_err(|error| {
-            errcode::with_detail(
+            errcode::AppError::with_detail(
                 errcode::code_for_io(&error),
                 format!("cannot read compat entry: {error}"),
             )
@@ -215,7 +215,7 @@ where
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) if error.raw_os_error() == Some(ENOTDIR) => continue,
             Err(error) => {
-                return Err(errcode::with_detail(
+                return Err(errcode::AppError::with_detail(
                     errcode::code_for_io(&error),
                     format!("cannot open compat tool: {error}"),
                 ))
@@ -226,7 +226,7 @@ where
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => {
-                return Err(errcode::with_detail(
+                return Err(errcode::AppError::with_detail(
                     errcode::code_for_io(&error),
                     format!("cannot open compatibilitytool.vdf: {error}"),
                 ))
@@ -247,9 +247,9 @@ where
         let text = match read_fd_text(&mut vdf, "compatibilitytool.vdf", MAX_COMPAT_VDF_BYTES) {
             Ok(text) => text,
             Err(error)
-                if errcode::has_code(&error, errcode::UNREADABLE)
-                    || errcode::has_code(&error, errcode::SIZE_LIMIT)
-                    || errcode::has_code(&error, errcode::NOT_A_DIRECTORY) =>
+                if error.has_code(errcode::UNREADABLE)
+                    || error.has_code(errcode::SIZE_LIMIT)
+                    || error.has_code(errcode::NOT_A_DIRECTORY) =>
             {
                 continue;
             }
@@ -274,7 +274,7 @@ fn read_library_folders_from_root_fd<F>(
     steam_root: &Path,
     steam_root_fd: &OwnedFd,
     hook: &mut F,
-) -> Result<Vec<PathBuf>, String>
+) -> Result<Vec<PathBuf>, errcode::AppError>
 where
     F: FnMut(CompatAuthStage),
 {
@@ -308,14 +308,11 @@ where
 /// Pfads bleibt hart fail-closed — wie zuvor jeder Nicht-NotFound-Fehler der
 /// Kanonisierung.
 #[cfg(target_os = "linux")]
-fn canonical_authority_library(path: &Path) -> Result<Option<PathBuf>, String> {
+fn canonical_authority_library(path: &Path) -> Result<Option<PathBuf>, errcode::AppError> {
     match crate::commands::libraryfolders::canonical_library(path) {
         Ok(canonical) => Ok(Some(canonical)),
-        Err((crate::commands::scope::LibraryUnavailableReason::ReadFailed, detail)) => {
-            Err(errcode::with_detail(
-                errcode::UNREADABLE,
-                format!("cannot canonicalize Steam library: {detail}"),
-            ))
+        Err((crate::commands::scope::LibraryUnavailableReason::ReadFailed, error)) => {
+            Err(error.with_context("cannot canonicalize Steam library"))
         }
         // INV-2: eine library, die die pfad-validierung nicht besteht (etwa
         // `..` oder ein symlink), autorisiert nichts und wird uebersprungen;
@@ -334,7 +331,7 @@ fn canonical_authority_library(path: &Path) -> Result<Option<PathBuf>, String> {
 pub(super) fn open_external_library_fd_with_hook<F>(
     path: &Path,
     hook: &mut F,
-) -> Result<OwnedFd, String>
+) -> Result<OwnedFd, errcode::AppError>
 where
     F: FnMut(CompatAuthStage),
 {
@@ -348,7 +345,7 @@ fn is_app_installed_in_library_fd<F>(
     library_fd: RawFd,
     app_id: u32,
     hook: &mut F,
-) -> Result<bool, String>
+) -> Result<bool, errcode::AppError>
 where
     F: FnMut(CompatAuthStage),
 {
@@ -356,14 +353,14 @@ where
         Ok(fd) => fd,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
         Err(error) => {
-            return Err(errcode::with_detail(
+            return Err(errcode::AppError::with_detail(
                 errcode::code_for_io(&error),
                 format!("cannot open Steam library steamapps: {error}"),
             ))
         }
     };
     is_app_installed_in_steamapps_fd(steamapps_fd.as_raw_fd(), app_id, hook)
-        .map_err(ManifestReadError::into_message)
+        .map_err(ManifestReadError::into_error)
 }
 
 #[cfg(target_os = "linux")]
@@ -372,20 +369,20 @@ fn valve_builtin_installed_from_fds<F>(
     steam_root_fd: &OwnedFd,
     app_id: u32,
     hook: &mut F,
-) -> Result<bool, String>
+) -> Result<bool, errcode::AppError>
 where
     F: FnMut(CompatAuthStage),
 {
     let libraries = read_library_folders_from_root_fd(steam_root, steam_root_fd, hook)?;
     let root_identity = fd_identity(steam_root_fd.as_raw_fd()).map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::code_for_io(&error),
             format!("cannot stat Steam root descriptor: {error}"),
         )
     })?;
     for library in libraries {
         if !library.is_absolute() {
-            return Err(errcode::with_detail(
+            return Err(errcode::AppError::with_detail(
                 errcode::BLOCKED_LOCATION,
                 "Steam library path is not absolute",
             ));
@@ -408,7 +405,7 @@ where
             Ok(metadata) => metadata,
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => {
-                return Err(errcode::with_detail(
+                return Err(errcode::AppError::with_detail(
                     errcode::code_for_io(&error),
                     format!("cannot stat Steam library: {error}"),
                 ))
@@ -434,7 +431,7 @@ fn is_authorized_compat_tool_with_hook<F>(
     steam_root_fd: &OwnedFd,
     requested: &str,
     hook: &mut F,
-) -> Result<bool, String>
+) -> Result<bool, errcode::AppError>
 where
     F: FnMut(CompatAuthStage),
 {
@@ -461,7 +458,7 @@ where
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => {
-            return Err(errcode::with_detail(
+            return Err(errcode::AppError::with_detail(
                 errcode::code_for_io(&error),
                 format!("cannot open Steam compatibility root: {error}"),
             ));
@@ -479,7 +476,7 @@ pub(super) fn is_authorized_compat_tool(
     steam_root: &Path,
     steam_root_fd: &OwnedFd,
     requested: &str,
-) -> Result<bool, String> {
+) -> Result<bool, errcode::AppError> {
     let mut no_hook = |_| {};
     is_authorized_compat_tool_with_hook(steam_root, steam_root_fd, requested, &mut no_hook)
 }

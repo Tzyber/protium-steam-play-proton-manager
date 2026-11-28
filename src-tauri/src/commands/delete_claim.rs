@@ -38,16 +38,18 @@ pub(super) struct ClaimedDeleteTarget {
 }
 
 #[cfg(target_os = "linux")]
-pub(super) fn claim_delete_target(pending: &PendingDelete) -> Result<ClaimedDeleteTarget, String> {
+pub(super) fn claim_delete_target(
+    pending: &PendingDelete,
+) -> Result<ClaimedDeleteTarget, errcode::AppError> {
     let parent = bound_parent(pending)?;
     let source_name = pending.target_name.as_ref().ok_or_else(|| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::UNREADABLE,
             "pending delete has no bound target name",
         )
     })?;
     let expected = pending.target_handle.as_ref().ok_or_else(|| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::UNREADABLE,
             "pending delete has no bound target identity",
         )
@@ -77,12 +79,12 @@ pub(super) fn claim_delete_target(pending: &PendingDelete) -> Result<ClaimedDele
                     .map_err(|error| restore_or_write_uncertain(&mut restore, error))?;
                 if observed != expected_identity {
                     return Err(if restore.restore() {
-                        errcode::with_detail(
+                        errcode::AppError::with_detail(
                             errcode::TARGET_CHANGED,
                             "target changed before mutation; claim restored to its original name",
                         )
                     } else {
-                        errcode::with_detail(
+                        errcode::AppError::with_detail(
                             errcode::WRITE_UNCERTAIN,
                             "target changed before mutation; claim restore failed or not durable",
                         )
@@ -96,10 +98,10 @@ pub(super) fn claim_delete_target(pending: &PendingDelete) -> Result<ClaimedDele
                 });
             }
             Err(error) if error.raw_os_error() == Some(libc::EEXIST) => continue,
-            Err(error) => return Err(errcode::with_detail(errcode::UNREADABLE, error)),
+            Err(error) => return Err(errcode::AppError::with_detail(errcode::UNREADABLE, error)),
         }
     }
-    Err(errcode::with_detail(
+    Err(errcode::AppError::with_detail(
         errcode::UNAVAILABLE,
         "unique claim name",
     ))
@@ -194,12 +196,12 @@ impl Drop for ClaimRestoreGuard<'_> {
 #[cfg(target_os = "linux")]
 pub(super) fn restore_or_write_uncertain(
     restore: &mut ClaimRestoreGuard<'_>,
-    error: String,
-) -> String {
+    error: errcode::AppError,
+) -> errcode::AppError {
     if restore.restore() {
         return error;
     }
-    errcode::with_detail(
+    errcode::AppError::with_detail(
         errcode::WRITE_UNCERTAIN,
         format!("claim restore failed: {error}"),
     )
@@ -253,17 +255,17 @@ enum DeleteSubdirError {
 
 #[cfg(target_os = "linux")]
 impl DeleteSubdirError {
-    fn into_precheck_error(self) -> String {
+    fn into_precheck_error(self) -> errcode::AppError {
         match self {
-            Self::Io(error) => errcode::with_detail(
+            Self::Io(error) => errcode::AppError::with_detail(
                 errcode::code_for_io(&error),
                 format!("open delete subdir: {error}"),
             ),
-            Self::TargetChanged => errcode::with_detail(
+            Self::TargetChanged => errcode::AppError::with_detail(
                 errcode::TARGET_CHANGED,
                 "delete subdir changed during precheck",
             ),
-            Self::CrossDevice => errcode::with_detail(
+            Self::CrossDevice => errcode::AppError::with_detail(
                 errcode::BLOCKED_LOCATION,
                 "cross-device mount inside delete target",
             ),
@@ -283,7 +285,7 @@ impl DeleteSubdirError {
 /// im geclaimten Baum auf demselben Dateisystem (`st_dev`) wie `handle` liegen,
 /// damit ein Bind-Mount vor dem ersten `unlink` fail-closed zurückgerollt wird.
 #[cfg(target_os = "linux")]
-pub(super) fn verify_claimed_tree_no_crossdev(handle: &fs::File) -> Result<(), String> {
+pub(super) fn verify_claimed_tree_no_crossdev(handle: &fs::File) -> Result<(), errcode::AppError> {
     verify_claimed_tree_no_crossdev_with_dev_fn(handle, &mut |_, dev| dev)
 }
 
@@ -291,7 +293,7 @@ pub(super) fn verify_claimed_tree_no_crossdev(handle: &fs::File) -> Result<(), S
 pub(super) fn verify_claimed_tree_no_crossdev_with_dev_fn(
     handle: &fs::File,
     dev_of: &mut dyn FnMut(&OsStr, u64) -> u64,
-) -> Result<(), String> {
+) -> Result<(), errcode::AppError> {
     use std::os::fd::AsRawFd;
 
     let root_dev = delete_handle_identity(handle)?.dev;
@@ -306,18 +308,18 @@ fn verify_no_crossdev_at(
     depth: usize,
     entries: &mut usize,
     dev_of: &mut dyn FnMut(&OsStr, u64) -> u64,
-) -> Result<(), String> {
+) -> Result<(), errcode::AppError> {
     use std::os::fd::AsRawFd;
 
     if depth > MAX_DELETE_WALK_DEPTH {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::SIZE_LIMIT,
             "delete walk depth",
         ));
     }
     let remaining = crate::commands::limits::MAX_ENTRIES.saturating_sub(*entries);
     let names = read_dir_entry_names(dir_fd, remaining).map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::code_for_io(&error),
             format!("read delete tree: {error}"),
         )
@@ -325,19 +327,19 @@ fn verify_no_crossdev_at(
     for name in names {
         *entries += 1;
         if *entries > crate::commands::limits::MAX_ENTRIES {
-            return Err(errcode::with_detail(
+            return Err(errcode::AppError::with_detail(
                 errcode::SIZE_LIMIT,
                 "delete walk entries",
             ));
         }
         let snap = entry_snapshot_at(dir_fd, &name).map_err(|error| {
-            errcode::with_detail(
+            errcode::AppError::with_detail(
                 errcode::code_for_io(&error),
                 format!("stat delete entry: {error}"),
             )
         })?;
         if dev_of(&name, snap.identity.dev) != root_dev {
-            return Err(errcode::with_detail(
+            return Err(errcode::AppError::with_detail(
                 errcode::BLOCKED_LOCATION,
                 "cross-device entry inside delete target",
             ));

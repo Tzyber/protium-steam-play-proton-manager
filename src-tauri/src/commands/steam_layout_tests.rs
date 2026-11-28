@@ -216,7 +216,7 @@ fn split_paritaet_mit_library_of_und_suffix() {
                     "suffix-fehlertext: {case}"
                 );
                 assert!(
-                    error.contains("path does not contain /steamapps/"),
+                    error.detail.contains("path does not contain /steamapps/"),
                     "fehlertext geändert: {error}"
                 );
             }

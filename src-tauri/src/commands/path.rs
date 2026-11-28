@@ -5,18 +5,18 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 // ---- sicherheits-validierungen (webview-IPC-grenze) ----
 
-pub(super) fn sanitize_path(p: &str, label: &str) -> Result<(), String> {
+pub(super) fn sanitize_path(p: &str, label: &str) -> Result<(), errcode::AppError> {
     // r-03: beide ablehnungen sind ort-ablehnungen der IPC-grenze und tragen
     // deshalb denselben code wie die uebrigen pfad-prüfungen (blocked-location);
     // das label bleibt im detail.
     if !p.starts_with('/') {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::BLOCKED_LOCATION,
             format!("{label}: path must be absolute"),
         ));
     }
     if p.split('/').any(|seg| seg == "..") {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::BLOCKED_LOCATION,
             format!("{label}: path traversal rejected"),
         ));
@@ -41,16 +41,14 @@ pub(super) fn is_safe_path(canonical: &str) -> bool {
 /// canonicalize eines pfads, dessen roh-input kein symlink sein darf.
 /// der symlink_metadata-guard läuft auf dem roh-input VOR canonicalize
 /// canonicalize folgt symlinks, ein guard auf dem gefolgten pfad wäre tot.
-pub(super) fn canonicalize_no_symlink(path: &str) -> Result<PathBuf, String> {
+pub(super) fn canonicalize_no_symlink(path: &str) -> Result<PathBuf, errcode::AppError> {
     // n-01/n-02: io-restfehler tragen die io-regel als code, die
     // symlink-ablehnung den kanonischen code statt eines rohtextes.
-    let raw_meta = fs::symlink_metadata(path)
-        .map_err(|error| errcode::with_detail(errcode::code_for_io(&error), error))?;
+    let raw_meta = fs::symlink_metadata(path)?;
     if raw_meta.file_type().is_symlink() {
-        return Err(errcode::SYMLINK_REJECTED.into());
+        return Err(errcode::AppError::new(errcode::SYMLINK_REJECTED));
     }
-    fs::canonicalize(path)
-        .map_err(|error| errcode::with_detail(errcode::code_for_io(&error), error))
+    Ok(fs::canonicalize(path)?)
 }
 
 pub(super) fn is_descendant_of(child: &Path, ancestor: &Path) -> bool {
@@ -68,39 +66,42 @@ pub(super) fn next_existing_ancestor(path: &Path) -> Option<PathBuf> {
 
 /// nächsten existierenden vorfahren kanonisieren, für ziele, die
 /// (zwangsläufig) noch nicht existieren (download-dest, backup, extract-dest).
-pub(super) fn canonicalize_nearest_ancestor(path: &Path, label: &str) -> Result<PathBuf, String> {
+pub(super) fn canonicalize_nearest_ancestor(
+    path: &Path,
+    label: &str,
+) -> Result<PathBuf, errcode::AppError> {
     // n-01-muster: auch dieser pfad endet an der UI-grenze, ein rohtext würde
     // dort als "unbekannt" erscheinen. ein fehlender vorfahre ist ein
     // nicht verfügbarer ort, kein not-found des ziels.
     let ancestor = next_existing_ancestor(path).ok_or_else(|| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::UNAVAILABLE,
             format!("no existing ancestor for {label}"),
         )
     })?;
-    fs::canonicalize(&ancestor).map_err(|e| errcode::with_detail(errcode::code_for_io(&e), e))
+    Ok(fs::canonicalize(&ancestor)?)
 }
 
 /// gemeinsame uhrquelle für delete-tokens und claim-namen. ein rückwärts
 /// laufender oder fehlender uhrwert wird als fehler geführt statt als 0: mit 0
 /// wäre jedes token sofort abgelaufen und jeder zeitstempel-name doppelt.
-pub(super) fn unix_millis() -> Result<u64, String> {
+pub(super) fn unix_millis() -> Result<u64, errcode::AppError> {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|elapsed| elapsed.as_millis() as u64)
         .map_err(|error| {
-            errcode::with_detail(errcode::UNAVAILABLE, format!("system clock: {error}"))
+            errcode::AppError::with_detail(errcode::UNAVAILABLE, format!("system clock: {error}"))
         })
 }
 
 /// Sekundenstempel für Logzeilen. Derselbe Uhrvertrag wie `unix_millis`: ein
 /// rückwärts laufender uhrwert ist ein fehler, keine 0 (die stünde sonst als
 /// 1.1.1970 im log).
-pub(super) fn unix_seconds(now: SystemTime) -> Result<u64, String> {
+pub(super) fn unix_seconds(now: SystemTime) -> Result<u64, errcode::AppError> {
     now.duration_since(UNIX_EPOCH)
         .map(|elapsed| elapsed.as_secs())
         .map_err(|error| {
-            errcode::with_detail(errcode::UNAVAILABLE, format!("system clock: {error}"))
+            errcode::AppError::with_detail(errcode::UNAVAILABLE, format!("system clock: {error}"))
         })
 }
 
@@ -108,11 +109,11 @@ pub(super) fn unix_seconds(now: SystemTime) -> Result<u64, String> {
 /// heisst "nicht vorhanden", jeder andere io-fehler ist ein fehler und keine
 /// abwesenheit. Ein toter Symlink zählt als vorhanden, weil der rename ihn
 /// verdrängen würde.
-pub(super) fn exists_without_following(path: &Path) -> Result<bool, String> {
+pub(super) fn exists_without_following(path: &Path) -> Result<bool, errcode::AppError> {
     match fs::symlink_metadata(path) {
         Ok(_) => Ok(true),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(errcode::with_detail(errcode::code_for_io(&error), error)),
+        Err(error) => Err(errcode::AppError::from(error)),
     }
 }
 
@@ -188,13 +189,13 @@ mod tests {
 
         let error = canonicalize_no_symlink(&root.join("verweis").to_string_lossy()).unwrap_err();
         assert!(
-            errcode::has_code(&error, errcode::SYMLINK_REJECTED),
+            error.has_code(errcode::SYMLINK_REJECTED),
             "unexpected error: {error}"
         );
 
         let error = canonicalize_no_symlink(&root.join("fehlt").to_string_lossy()).unwrap_err();
         assert!(
-            errcode::has_code(&error, errcode::NOT_FOUND),
+            error.has_code(errcode::NOT_FOUND),
             "unexpected error: {error}"
         );
 
@@ -211,8 +212,11 @@ mod tests {
 
         let error = canonicalize_nearest_ancestor(fehlend, "test ziel").unwrap_err();
 
-        assert!(errcode::has_code(&error, errcode::UNAVAILABLE), "{error}");
-        assert!(error.contains("test ziel"), "detail verloren: {error}");
+        assert!(error.has_code(errcode::UNAVAILABLE), "{error}");
+        assert!(
+            error.detail.contains("test ziel"),
+            "detail verloren: {error}"
+        );
     }
 
     #[test]
@@ -247,8 +251,11 @@ mod tests {
     fn unix_seconds_vor_der_epoche_meldet_unavailable() {
         let error = unix_seconds(UNIX_EPOCH - Duration::from_secs(1)).unwrap_err();
 
-        assert!(errcode::has_code(&error, errcode::UNAVAILABLE), "{error}");
-        assert!(error.contains("system clock"), "detail verloren: {error}");
+        assert!(error.has_code(errcode::UNAVAILABLE), "{error}");
+        assert!(
+            error.detail.contains("system clock"),
+            "detail verloren: {error}"
+        );
     }
 
     #[cfg(unix)]

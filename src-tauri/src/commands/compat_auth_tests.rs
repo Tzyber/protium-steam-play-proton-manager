@@ -209,8 +209,8 @@ fn valve_libraryfolders_descriptor_reader_nutzt_gemeinsamen_parser() {
     .unwrap();
     let error = read_library_folders_from_root_fd(&steam, &root_fd, &mut |_| {}).unwrap_err();
     assert!(
-        errcode::has_code(&error, errcode::UNREADABLE)
-            && error.contains("scan libraryfolders entries:"),
+        error.has_code(errcode::UNREADABLE)
+            && error.detail.contains("scan libraryfolders entries:"),
         "error: {error}"
     );
 
@@ -236,7 +236,7 @@ fn valve_libraryfolders_obergrenze_ist_die_der_discovery() {
     // 16 MiB liess die autorisierung scheitern, obwohl die Discovery sie
     // vollständig gelesen hatte. Jetzt greift dieselbe grenze.
     let error = read_library_folders_from_root_fd(&steam, &root_fd, &mut |_| {}).unwrap_err();
-    assert!(error.contains("size-limit-exceeded"), "error: {error}");
+    assert!(error.has_code(errcode::SIZE_LIMIT), "error: {error}");
 
     // entfernte datei (nicht: übergrosse) nutzt weiter den root-fallback.
     std::fs::remove_file(&oversized).unwrap();
@@ -720,7 +720,7 @@ fn parse_compat_tool_vdf_verlangt_genau_einen_eintrag() {
     ] {
         let error = parse_compat_tool_vdf(&vdf(inner)).unwrap_err();
         assert!(
-            errcode::has_code(&error, errcode::UNREADABLE) && error.contains("exactly one tool"),
+            error.has_code(errcode::UNREADABLE) && error.detail.contains("exactly one tool"),
             "{label}: {error}"
         );
     }
@@ -763,18 +763,18 @@ mod manifest_reader_tests {
             // kanonischen code im leitfeld, nicht nur die klassifikation.
             match &shared {
                 Err(ManifestReadError::Unreadable(message)) => assert!(
-                    errcode::has_code(message, errcode::UNREADABLE),
+                    message.has_code(errcode::UNREADABLE),
                     "unerwarteter fehler: {message}"
                 ),
                 Err(ManifestReadError::Blocked(message)) => assert!(
-                    errcode::has_code(message, errcode::BLOCKED),
+                    message.has_code(errcode::BLOCKED),
                     "unerwarteter fehler: {message}"
                 ),
                 Ok(_) => {}
             }
             assert_eq!(
                 is_app_installed_in_library_fd(library.as_raw_fd(), 620, &mut |_| {}),
-                shared.map_err(ManifestReadError::into_message)
+                shared.map_err(ManifestReadError::into_error)
             );
         }
 
@@ -788,7 +788,7 @@ mod manifest_reader_tests {
         fs::set_permissions(&manifest, fs::Permissions::from_mode(0o600)).unwrap();
         if let Err(ManifestReadError::Unreadable(message)) = &denied {
             assert!(
-                errcode::has_code(message, errcode::UNREADABLE),
+                message.has_code(errcode::UNREADABLE),
                 "unerwarteter fehler: {message}"
             );
         }

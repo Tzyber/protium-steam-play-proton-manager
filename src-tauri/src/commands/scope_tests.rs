@@ -17,10 +17,7 @@ fn symlink_komponente_ist_codiert() {
 
     let error = reject_symlink_components(&link.join("x"), true, "test").unwrap_err();
 
-    assert!(
-        errcode::has_code(&error, errcode::SYMLINK_REJECTED),
-        "{error}"
-    );
+    assert!(error.has_code(errcode::SYMLINK_REJECTED), "{error}");
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -58,7 +55,9 @@ fn parse_compat_id_meldet_ein_ungueltiges_suffix_wie_parse_app_id() {
     // Kein vorgelagerter Ziffern-Guard: `parse_app_id` ist die Autoritaet und
     // liefert denselben Code und Text (2.9).
     assert_eq!(
-        parse_compat_id(("compatdata", "12a")).unwrap_err(),
+        parse_compat_id(("compatdata", "12a"))
+            .unwrap_err()
+            .to_string(),
         "unreadable: non-numeric appId: 12a"
     );
     for suffix in ["", "12a", "0", "4294967296"] {
@@ -129,7 +128,7 @@ fn app_cache_und_config_sind_keine_environment_wurzeln() {
     ] {
         let error = state.authorize_for_test(blocked).unwrap_err();
         assert!(
-            errcode::has_code(&error, errcode::BLOCKED_LOCATION),
+            error.has_code(errcode::BLOCKED_LOCATION),
             "{blocked:?}: {error}"
         );
     }
@@ -166,7 +165,7 @@ fn environment_read_dir_ist_auf_app_backups_blockiert() {
                 })
                 .unwrap_err();
         assert!(
-            errcode::has_code(&error, errcode::BLOCKED_LOCATION),
+            error.has_code(errcode::BLOCKED_LOCATION),
             "{dir:?}: {error}"
         );
     }
@@ -344,7 +343,7 @@ fn snapshot_replacement_waits_for_running_authorized_read() {
     release.wait();
     let reader_err = reader.join().unwrap().unwrap_err();
     assert!(
-        errcode::has_code(&reader_err, errcode::TARGET_CHANGED),
+        reader_err.has_code(errcode::TARGET_CHANGED),
         "reader muss generationswechsel als target-changed melden: {reader_err}"
     );
 
@@ -400,10 +399,7 @@ fn with_authorized_batch_haelt_keinen_lock_waehrend_operation_und_prueft_generat
     release.wait();
 
     let error = batch.join().unwrap().unwrap_err();
-    assert!(
-        errcode::has_code(&error, errcode::TARGET_CHANGED),
-        "{error}"
-    );
+    assert!(error.has_code(errcode::TARGET_CHANGED), "{error}");
 
     let _ = std::fs::remove_dir_all(root);
 }
@@ -493,7 +489,10 @@ fn environment_exists_uebernimmt_existenz_aus_der_autorisierungs_stat() {
     let error = state
         .environment_exists(link.to_str().unwrap())
         .unwrap_err();
-    assert!(error.contains("symlink"), "unexpected error: {error}");
+    assert!(
+        error.has_code(errcode::SYMLINK_REJECTED),
+        "unexpected error: {error}"
+    );
 
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -561,7 +560,7 @@ fn prepare_app_dir_meldet_erzeugungsfehler_als_unavailable() {
 
     let error = prepare_app_dir(&blocker.join("sub"), &root, "app cache").unwrap_err();
 
-    assert!(errcode::has_code(&error, errcode::UNAVAILABLE), "{error}");
+    assert!(error.has_code(errcode::UNAVAILABLE), "{error}");
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -676,7 +675,7 @@ fn prepare_app_dir_datei_als_blatt_bleibt_unavailable() {
 
     let error = prepare_app_dir(&leaf, &root, "app logs").unwrap_err();
 
-    assert!(errcode::has_code(&error, errcode::UNAVAILABLE), "{error}");
+    assert!(error.has_code(errcode::UNAVAILABLE), "{error}");
     assert_eq!(
         std::fs::metadata(&leaf).unwrap().permissions().mode() & 0o7777,
         0o644,
@@ -698,10 +697,7 @@ fn prepare_app_dir_lehnt_pfad_ausserhalb_des_app_roots_ab() {
 
     let error = prepare_app_dir(&target, &app_root, "app cache").unwrap_err();
 
-    assert!(
-        errcode::has_code(&error, errcode::BLOCKED_LOCATION),
-        "{error}"
-    );
+    assert!(error.has_code(errcode::BLOCKED_LOCATION), "{error}");
     assert!(
         !target.exists(),
         "pfad außerhalb des app-roots darf nicht angelegt werden"
@@ -741,10 +737,7 @@ fn prepare_app_dir_lehnt_root_selbst_ab() {
 
     let error = prepare_app_dir(&root, &root, "app cache").unwrap_err();
 
-    assert!(
-        errcode::has_code(&error, errcode::BLOCKED_LOCATION),
-        "{error}"
-    );
+    assert!(error.has_code(errcode::BLOCKED_LOCATION), "{error}");
     let _ = std::fs::remove_dir_all(base);
 }
 
@@ -764,10 +757,7 @@ fn prepare_app_dir_lehnt_blatt_symlink_als_symlink_rejected_ab() {
 
     let error = prepare_app_dir(&link, &root, "app logs").unwrap_err();
 
-    assert!(
-        errcode::has_code(&error, errcode::SYMLINK_REJECTED),
-        "{error}"
-    );
+    assert!(error.has_code(errcode::SYMLINK_REJECTED), "{error}");
     let _ = std::fs::remove_dir_all(base);
 }
 
@@ -786,10 +776,7 @@ fn prepare_app_dir_lehnt_eltern_symlink_als_symlink_rejected_ab() {
 
     let error = prepare_app_dir(&target, &root, "app logs").unwrap_err();
 
-    assert!(
-        errcode::has_code(&error, errcode::SYMLINK_REJECTED),
-        "{error}"
-    );
+    assert!(error.has_code(errcode::SYMLINK_REJECTED), "{error}");
     let _ = std::fs::remove_dir_all(base);
 }
 
@@ -813,10 +800,7 @@ fn prepare_app_dir_lehnt_toten_blatt_symlink_ab() {
 
     let error = prepare_app_dir(&link, &root, "app logs").unwrap_err();
 
-    assert!(
-        errcode::has_code(&error, errcode::SYMLINK_REJECTED),
-        "{error}"
-    );
+    assert!(error.has_code(errcode::SYMLINK_REJECTED), "{error}");
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -1028,13 +1012,13 @@ fn authorize_path_gibt_ausserhalb_des_snapshots_kein_existenz_oder_typ_orakel_pr
             .with_authorized_existing(raw, "s09-test", |_| Ok(()))
             .unwrap_err();
         assert!(
-            errcode::has_code(&existing_err, errcode::BLOCKED_LOCATION),
+            existing_err.has_code(errcode::BLOCKED_LOCATION),
             "with_authorized_existing({raw}) muss blocked-location liefern, war: {existing_err}"
         );
 
         let exists_err = state.environment_exists(raw).unwrap_err();
         assert!(
-            errcode::has_code(&exists_err, errcode::BLOCKED_LOCATION),
+            exists_err.has_code(errcode::BLOCKED_LOCATION),
             "environment_exists({raw}) muss blocked-location liefern, war: {exists_err}"
         );
     }

@@ -63,7 +63,7 @@ fn dialog_locale_akzeptiert_nur_de_und_en() {
     for raw in ["", "DE", "de-DE", "fr", "OK means abort"] {
         assert_eq!(
             parse_dialog_locale(raw).unwrap_err(),
-            "invalid-value: locale"
+            errcode::AppError::with_detail(errcode::INVALID_VALUE, "locale")
         );
     }
 }

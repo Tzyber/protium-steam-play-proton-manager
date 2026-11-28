@@ -27,15 +27,13 @@ fn gueltiger_proc_fixture(name: &str) -> std::path::PathBuf {
 }
 
 #[cfg(target_os = "linux")]
-fn assert_steam_check_unavailable(result: Result<(), String>) {
+fn assert_steam_check_unavailable(result: Result<(), errcode::AppError>) {
     let error = result.expect_err("probe muss sperren");
     let code = errcode::STEAM_CHECK_UNAVAILABLE;
-    // der code steht im leitfeld; ein `starts_with` auf dem rohen präfix würde
-    // auch "steam-check-unavailable-extra" als treffer lesen.
-    assert!(errcode::has_code(&error, code), "code fehlt: {error}");
+    assert!(error.has_code(code), "code fehlt: {error}");
     // das detail bleibt diagnose: es nennt pfad bzw. zustand hinter dem code.
     assert!(
-        error.starts_with(&format!("{code}: ")),
+        !error.detail.is_empty(),
         "detail fehlt (pfad/zustand): {error}"
     );
 }
@@ -291,13 +289,10 @@ fn prozessscan_prueft_namen_ohne_string_allokation() {
 fn steam_running_from_verlangt_sichtbare_eigene_pid_und_steam_namen() {
     let error = steam_running_from(false, std::iter::empty::<&OsStr>()).unwrap_err();
     assert!(
-        errcode::has_code(&error, errcode::STEAM_CHECK_UNAVAILABLE),
+        error.has_code(errcode::STEAM_CHECK_UNAVAILABLE),
         "unerwarteter fehler: {error}"
     );
-    assert!(
-        error.starts_with("steam-check-unavailable: "),
-        "detail fehlt: {error}"
-    );
+    assert!(!error.detail.is_empty(), "detail fehlt: {error}");
 
     for (namen, erwartet) in [
         (Vec::<&OsStr>::new(), false),

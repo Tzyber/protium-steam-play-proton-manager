@@ -46,12 +46,10 @@ impl PrefixError {
     /// Erhält die Taxonomie für die kanonischen Codes des fd-Pfad-Helfers.
     /// Unbekannt fällt wie der bisherige io-Catch-all auf `Blocked`.
     fn from_code(code: &str) -> Self {
-        if errcode::has_code(code, errcode::NOT_FOUND) {
-            Self::NotFound
-        } else if errcode::has_code(code, errcode::UNREADABLE) {
-            Self::Unreadable
-        } else {
-            Self::Blocked
+        match code {
+            errcode::NOT_FOUND => Self::NotFound,
+            errcode::UNREADABLE => Self::Unreadable,
+            _ => Self::Blocked,
         }
     }
 }
@@ -94,19 +92,20 @@ fn open_prefix_folder_with(
     app_id: u32,
     hook: &mut dyn FnMut(PrefixReadStage),
     spawn: &mut SpawnOs<'_>,
-) -> Result<(), &'static str> {
+) -> Result<(), errcode::AppError> {
     // FR-4: 0 ist in steam reserviert und wird vor jeder IO abgelehnt; die
     // tauri-deserialisierung hat nicht-zahlen, negative und über u32::MAX
     // liegende werte bereits als InvalidArgs verworfen.
     if app_id == 0 {
-        return Err(errcode::BLOCKED);
+        return Err(errcode::AppError::new(errcode::BLOCKED));
     }
     // Der Snapshot bleibt bis zum Spawn gesperrt; Scope-Fehler verlassen diese Grenze nie.
     state
         .with_authorized_library(library, |canonical| {
-            Ok(open_authorized_prefix(&canonical, app_id, hook, spawn).map_err(PrefixError::code))
+            Ok(open_authorized_prefix(&canonical, app_id, hook, spawn)
+                .map_err(|error| errcode::AppError::new(error.code())))
         })
-        .map_err(|_| errcode::BLOCKED)?
+        .map_err(|_| errcode::AppError::new(errcode::BLOCKED))?
 }
 
 #[cfg(target_os = "linux")]
@@ -127,15 +126,7 @@ fn open_authorized_prefix(
     let library_fd = fd::open_bound_root_fd(library, &mut || {
         hook(PrefixReadStage::BeforeLibraryOpen);
     })
-    .map_err(|error| {
-        if errcode::has_code(&error, errcode::NOT_FOUND) {
-            PrefixError::NotFound
-        } else if errcode::has_code(&error, errcode::UNREADABLE) {
-            PrefixError::Unreadable
-        } else {
-            PrefixError::Blocked
-        }
-    })?;
+    .map_err(|error| PrefixError::from_code(error.code))?;
     hook(PrefixReadStage::LibraryOpened);
     // Ohne steamapps ist das Spiel hier nicht installiert: Autoritätsfehler, kein fehlender Prefix.
     let steamapps =
@@ -153,18 +144,19 @@ fn open_authorized_prefix(
     let app = fd::open_dir_at(compatdata.as_raw_fd(), OsStr::new(&app_id.to_string()))?;
     let prefix = fd::open_dir_at(app.as_raw_fd(), OsStr::new("pfx"))?;
     hook(PrefixReadStage::PrefixOpened);
-    let path = fd::read_fd_path(&prefix).map_err(|error| PrefixError::from_code(&error))?;
+    let path = fd::read_fd_path(&prefix).map_err(|error| PrefixError::from_code(error.code))?;
     validate_handler_path(&path, library)?;
     // SECURITY: Der Dateimanager löst den Pfad später erneut auf; kein fd-gebundenes Öffnen.
     hook(PrefixReadStage::BeforeHandler);
     open_directory_with_handler(spawn, &path).map_err(|_| PrefixError::HandlerUnavailable)
 }
 
-async fn open_prefix_folder_cmd(
+#[tauri::command]
+pub async fn open_prefix_folder(
     state: State<'_, EnvironmentState>,
     library: String,
     app_id: u32,
-) -> Result<(), String> {
+) -> Result<(), errcode::AppError> {
     #[cfg(target_os = "linux")]
     {
         let state = state.inner().clone();
@@ -178,21 +170,9 @@ async fn open_prefix_folder_cmd(
                 &mut |_| {},
                 &mut spawn_detached_os,
             )
-            .map_err(str::to_owned)
         })
         .await
     }
-}
-
-#[tauri::command]
-pub async fn open_prefix_folder(
-    state: State<'_, EnvironmentState>,
-    library: String,
-    app_id: u32,
-) -> Result<(), errcode::AppError> {
-    open_prefix_folder_cmd(state, library, app_id)
-        .await
-        .map_err(errcode::AppError::from_text)
 }
 
 #[cfg(all(test, target_os = "linux"))]

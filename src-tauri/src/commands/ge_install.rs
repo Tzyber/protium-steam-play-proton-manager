@@ -48,15 +48,18 @@ impl TargetArch {
     }
 }
 
-pub(super) fn normalize_target_arch(raw: &str) -> Result<TargetArch, String> {
+pub(super) fn normalize_target_arch(raw: &str) -> Result<TargetArch, errcode::AppError> {
     match raw {
         "x86_64" => Ok(TargetArch::X86_64),
         "aarch64" => Ok(TargetArch::Aarch64),
-        _ => Err(errcode::with_detail(errcode::UNSUPPORTED_ARCH, raw)),
+        _ => Err(errcode::AppError::with_detail(
+            errcode::UNSUPPORTED_ARCH,
+            raw,
+        )),
     }
 }
 
-fn compile_target_arch() -> Result<TargetArch, String> {
+fn compile_target_arch() -> Result<TargetArch, errcode::AppError> {
     normalize_target_arch(std::env::consts::ARCH)
 }
 
@@ -110,10 +113,14 @@ fn is_legacy_release(tag: &str) -> bool {
     }
 }
 
-fn exact_release_url(url: &str, release_tag: &str, asset_name: &str) -> Result<(), String> {
+fn exact_release_url(
+    url: &str,
+    release_tag: &str,
+    asset_name: &str,
+) -> Result<(), errcode::AppError> {
     validate_download_url(url)?;
     let parsed = reqwest::Url::parse(url).map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::INVALID_URL,
             format!("invalid release URL: {error}"),
         )
@@ -121,7 +128,7 @@ fn exact_release_url(url: &str, release_tag: &str, asset_name: &str) -> Result<(
     let expected_path =
         format!("/GloriousEggroll/proton-ge-custom/releases/download/{release_tag}/{asset_name}");
     if parsed.path() != expected_path {
-        return Err(errcode::INVALID_URL.into());
+        return Err(errcode::AppError::new(errcode::INVALID_URL));
     }
     Ok(())
 }
@@ -130,12 +137,15 @@ pub(super) fn validate_release_identity(
     target_arch: TargetArch,
     release_tag: &str,
     download_url: &str,
-) -> Result<GeReleaseIdentity, String> {
+) -> Result<GeReleaseIdentity, errcode::AppError> {
     if release_version(release_tag).is_none() {
-        return Err(errcode::with_detail(errcode::INVALID_ID, "release tag"));
+        return Err(errcode::AppError::with_detail(
+            errcode::INVALID_ID,
+            "release tag",
+        ));
     }
     let parsed = reqwest::Url::parse(download_url).map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::INVALID_URL,
             format!("invalid download URL: {error}"),
         )
@@ -144,7 +154,7 @@ pub(super) fn validate_release_identity(
         .path_segments()
         .and_then(|mut segments| segments.next_back())
         .ok_or_else(|| {
-            errcode::with_detail(errcode::INVALID_URL, "download URL has no asset name")
+            errcode::AppError::with_detail(errcode::INVALID_URL, "download URL has no asset name")
         })?;
     let current_name = format!("{release_tag}-{}.tar.gz", target_arch.as_str());
     let legacy_name = format!("{release_tag}.tar.gz");
@@ -153,7 +163,7 @@ pub(super) fn validate_release_identity(
             && is_legacy_release(release_tag)
             && asset_name == legacy_name);
     if !allowed {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::UNSUPPORTED_ARCH,
             format!(
                 "asset {asset_name} is not authorized for target architecture {}",
@@ -165,7 +175,10 @@ pub(super) fn validate_release_identity(
     let install_name = asset_name
         .strip_suffix(".tar.gz")
         .ok_or_else(|| {
-            errcode::with_detail(errcode::INVALID_ID, "download asset must end in .tar.gz")
+            errcode::AppError::with_detail(
+                errcode::INVALID_ID,
+                "download asset must end in .tar.gz",
+            )
         })?
         .to_string();
     let identity = GeReleaseIdentity {
@@ -186,9 +199,9 @@ fn is_missing_checksum_asset(error: &Sha512FetchError) -> bool {
     matches!(error, Sha512FetchError::Http(404))
 }
 
-fn cancel_before_extract(cancel: &CancelSignal) -> Result<(), String> {
+fn cancel_before_extract(cancel: &CancelSignal) -> Result<(), errcode::AppError> {
     if cancel.is_cancelled() {
-        return Err(errcode::CANCELLED.into());
+        return Err(errcode::AppError::new(errcode::CANCELLED));
     }
     Ok(())
 }
@@ -197,23 +210,10 @@ fn cancel_before_extract(cancel: &CancelSignal) -> Result<(), String> {
 /// nennt nur den zeitpunkt (vor der extraktion) und reicht das ergebnis durch.
 fn extract_after_cancel_check<T>(
     cancel: &CancelSignal,
-    operation: impl FnOnce() -> Result<T, String>,
-) -> Result<T, String> {
+    operation: impl FnOnce() -> Result<T, errcode::AppError>,
+) -> Result<T, errcode::AppError> {
     cancel_before_extract(cancel)?;
     operation()
-}
-
-/// r-09: ein extract-fehler, der bereits einen kanonischen code traegt
-/// (cancelled, tool-already-exists, size-limit-exceeded, symlink-rejected,
-/// blocked-location), muss unveraendert durchgereicht werden; sonst zeigt die
-/// oberflaeche fuer einen abbruch "unavailable". nur echte restfehler werden
-/// zu UNAVAILABLE mit detail.
-fn extract_error_with_code(error: String) -> String {
-    if errcode::has_known_code(&error) {
-        error
-    } else {
-        errcode::with_detail(errcode::UNAVAILABLE, error)
-    }
 }
 
 #[derive(Serialize, Clone)]
@@ -226,7 +226,10 @@ pub struct DownloadProgress {
 /// Länge eines SHA512-Hex-Digests in Zeichen (r-11: 128 war ein Literal).
 const SHA512_HEX_LEN: usize = 128;
 
-pub(super) fn parse_sha512_hash(text: &str, expected_asset: &str) -> Result<String, String> {
+pub(super) fn parse_sha512_hash(
+    text: &str,
+    expected_asset: &str,
+) -> Result<String, errcode::AppError> {
     for line in text.lines() {
         let mut fields = line.split_whitespace();
         let hash = fields.next();
@@ -243,7 +246,7 @@ pub(super) fn parse_sha512_hash(text: &str, expected_asset: &str) -> Result<Stri
             return Ok(hash.to_ascii_lowercase());
         }
     }
-    Err(errcode::with_detail(
+    Err(errcode::AppError::with_detail(
         errcode::CHECKSUM_FAILED,
         format!("no valid sha512 checksum line for asset {expected_asset}"),
     ))
@@ -259,9 +262,9 @@ pub(super) fn verify_file_hash_on_disk(
     file: &mut fs::File,
     expected_hash: &str,
     cancel: &CancelSignal,
-) -> Result<(), String> {
+) -> Result<(), errcode::AppError> {
     file.seek(SeekFrom::Start(0)).map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::code_for_io(&error),
             format!("seek downloaded file: {error}"),
         )
@@ -270,10 +273,10 @@ pub(super) fn verify_file_hash_on_disk(
     let mut buf = [0u8; HASH_READ_BUF_BYTES];
     loop {
         if cancel.is_cancelled() {
-            return Err(errcode::CANCELLED.into());
+            return Err(errcode::AppError::new(errcode::CANCELLED));
         }
         let n = file.read(&mut buf).map_err(|error| {
-            errcode::with_detail(
+            errcode::AppError::with_detail(
                 errcode::code_for_io(&error),
                 format!("read downloaded file: {error}"),
             )
@@ -285,13 +288,13 @@ pub(super) fn verify_file_hash_on_disk(
     }
     let actual = crate::commands::fd::hex_lower(&hasher.finalize());
     file.seek(SeekFrom::Start(0)).map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::code_for_io(&error),
             format!("rewind downloaded file: {error}"),
         )
     })?;
     if actual != expected_hash {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::CHECKSUM_FAILED,
             format!(
                 "hash swap detected: disk hash ({actual}) does not match expected ({expected_hash})"
@@ -353,12 +356,12 @@ pub(crate) fn enter_active_ge_install_for_test() -> ActiveInstallGuard {
 pub(super) async fn install_ge_proton_inner<P, H, C, ConfirmFut>(
     job: InstallJob<'_>,
     sinks: InstallSinks<P, H, C>,
-) -> Result<InstallGeResult, String>
+) -> Result<InstallGeResult, errcode::AppError>
 where
     P: FnMut(u64, Option<u64>),
     H: FnMut(&str, bool),
     C: FnMut(UnverifiedConfirmationRequest) -> ConfirmFut,
-    ConfirmFut: Future<Output = Result<bool, String>>,
+    ConfirmFut: Future<Output = Result<bool, errcode::AppError>>,
 {
     let _active_install = ActiveInstallGuard::enter();
     let InstallJob {
@@ -481,7 +484,7 @@ where
         #[cfg(test)]
         ExtractEnvironment::StaticScopeOnly => {
             if !scope_ok(&tools_dir) || !scope_ok(&root_canon) {
-                return Err(errcode::BLOCKED_LOCATION.into());
+                return Err(errcode::AppError::new(errcode::BLOCKED_LOCATION));
             }
             crate::commands::spawn_blocking_io(move || {
                 extract_after_cancel_check(&cancel_for_extract, || {
@@ -500,10 +503,10 @@ where
         }
     };
 
-    // P15/FR-2: äußerer Fehler (Scope, Autorisierung, Cancel) geht unverändert
-    // durch, innerer (Extraktion) bekommt seinen Code. Reihenfolge wie zuvor.
+    // P15/FR-2: äußerer Fehler (Scope, Autorisierung, Cancel) und innerer
+    // Fehler (Extraktion) tragen beide bereits ihren kanonischen AppError-Code.
     let (extract_result, _downloaded_file) = extract_res?;
-    extract_result.map_err(extract_error_with_code)?;
+    extract_result?;
     Ok(result_status)
 }
 
@@ -523,9 +526,9 @@ fn extract_in_authorized_environment(
     downloaded_file: &mut fs::File,
     cancel: &CancelSignal,
     before_bind: &mut dyn FnMut(),
-) -> Result<Result<(), String>, String> {
+) -> Result<Result<(), errcode::AppError>, errcode::AppError> {
     if !scope_ok(root_canon) || !scope_ok(tools_dir) {
-        return Err(errcode::BLOCKED_LOCATION.into());
+        return Err(errcode::AppError::new(errcode::BLOCKED_LOCATION));
     }
     environment.with_authorized_ge_install(root_canon, tools_dir, || Ok(()))?;
     extract_after_cancel_check(cancel, || {
@@ -546,9 +549,11 @@ fn extract_in_authorized_environment(
 // Die Phasen von `install_ge_proton_inner`: je ein zusammenhängender Block aus
 // demselben Code mit denselben Rückgaben und derselben Fehlerreihenfolge (r-10).
 
-fn leftover_name(entry: std::io::Result<fs::DirEntry>) -> Result<Option<String>, String> {
+fn leftover_name(
+    entry: std::io::Result<fs::DirEntry>,
+) -> Result<Option<String>, errcode::AppError> {
     let entry = entry.map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::code_for_io(&error),
             format!("read compatibilitytools.d entry: {error}"),
         )
@@ -568,20 +573,20 @@ fn resolve_ge_install_targets(
     download_url: &str,
     download_id: &str,
     scope_ok: &(dyn Fn(&Path) -> bool + Send + Sync),
-) -> Result<GeInstallTargets, String> {
+) -> Result<GeInstallTargets, errcode::AppError> {
     sanitize_path(steam_root, "steam root")?;
     let identity = validate_release_identity(target_arch, release_tag, download_url)?;
     validate_download_id(download_id)?;
 
     let root_canon = fs::canonicalize(steam_root).map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::code_for_io(&error),
             format!("steam root canonicalize: {error}"),
         )
     })?;
     let tools_dir = steam_layout::compatibilitytools(&root_canon);
     if !scope_ok(&tools_dir) || !scope_ok(&root_canon) {
-        return Err(errcode::BLOCKED_LOCATION.into());
+        return Err(errcode::AppError::new(errcode::BLOCKED_LOCATION));
     }
 
     // crash-reste früherer extraktionen (SIGKILL/Stromausfall zwischen temp
@@ -599,7 +604,7 @@ fn resolve_ge_install_targets(
             }
             if !leftovers.is_empty() {
                 leftovers.sort();
-                return Err(errcode::with_detail(
+                return Err(errcode::AppError::with_detail(
                     errcode::INCOMPLETE,
                     format!(
                         "incomplete extraction leftovers found: {}; remove them manually",
@@ -610,7 +615,7 @@ fn resolve_ge_install_targets(
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => {
-            return Err(errcode::with_detail(
+            return Err(errcode::AppError::with_detail(
                 errcode::code_for_io(&error),
                 format!("read compatibilitytools.d: {error}"),
             ))
@@ -619,7 +624,7 @@ fn resolve_ge_install_targets(
 
     let final_target = tools_dir.join(&identity.install_name);
     if exists_without_following(&final_target)? {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::TOOL_EXISTS,
             "target directory",
         ));
@@ -635,46 +640,46 @@ fn resolve_ge_install_targets(
 /// Phase „Download-Verzeichnis": bindet `<cache>/downloads` an die festgehaltene
 /// Identität, damit der anonyme Download-Descriptor nicht in einen
 /// ausgetauschten Ordner schreibt.
-fn open_downloads_directory(cache_dir: &Path) -> Result<(fs::File, (u64, u64)), String> {
+fn open_downloads_directory(cache_dir: &Path) -> Result<(fs::File, (u64, u64)), errcode::AppError> {
     // R5: ein per Discovery verengter Cache darf nicht offen neu entstehen,
     // wenn er geloescht wurde; Anlegen und Bestandsverengung laufen deshalb
     // ueber dieselbe private Anlage wie die uebrigen App-Verzeichnisse.
     crate::commands::scope::ensure_private_dir(cache_dir).map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::code_for_io(&error),
             format!("create app cache dir: {error}"),
         )
     })?;
     let cache_canon = fs::canonicalize(cache_dir).map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::code_for_io(&error),
             format!("app cache canonicalize: {error}"),
         )
     })?;
     let downloads_dir = cache_canon.join("downloads");
     crate::commands::scope::ensure_private_dir(&downloads_dir).map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::code_for_io(&error),
             format!("create downloads dir: {error}"),
         )
     })?;
     let downloads_dir = fs::canonicalize(&downloads_dir).map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::code_for_io(&error),
             format!("downloads dir canonicalize: {error}"),
         )
     })?;
     if !is_descendant_of(&downloads_dir, &cache_canon) {
-        return Err(errcode::BLOCKED_LOCATION.into());
+        return Err(errcode::AppError::new(errcode::BLOCKED_LOCATION));
     }
     let downloads_metadata = fs::symlink_metadata(&downloads_dir).map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::code_for_io(&error),
             format!("stat canonical downloads dir: {error}"),
         )
     })?;
     if downloads_metadata.file_type().is_symlink() || !downloads_metadata.is_dir() {
-        return Err(errcode::NOT_A_DIRECTORY.into());
+        return Err(errcode::AppError::new(errcode::NOT_A_DIRECTORY));
     }
     let expected_identity = crate::commands::download::metadata_identity(&downloads_metadata);
     #[cfg(target_os = "linux")]
@@ -682,7 +687,7 @@ fn open_downloads_directory(cache_dir: &Path) -> Result<(fs::File, (u64, u64)), 
         // r-13: dieselbe no-follow-open-kette wie fd::open_absolute_dir statt
         // eines dritten handgeschriebenen libc::open.
         let fd = crate::commands::fd::open_absolute_dir(&downloads_dir).map_err(|error| {
-            errcode::with_detail(
+            errcode::AppError::with_detail(
                 errcode::code_for_io(&error),
                 format!("open downloads directory: {error}"),
             )
@@ -708,12 +713,12 @@ async fn resolve_expected_checksum_with_fetcher<Fetch, FetchFut, Confirm, Confir
     dialog_locale: DialogLocale,
     mut fetch_sha512: Fetch,
     confirm_unverified: Confirm,
-) -> Result<ExpectedChecksum, String>
+) -> Result<ExpectedChecksum, errcode::AppError>
 where
     Fetch: FnMut(String, Arc<CancelSignal>) -> FetchFut,
     FetchFut: Future<Output = Result<String, Sha512FetchError>>,
     Confirm: FnMut(UnverifiedConfirmationRequest) -> ConfirmFut,
-    ConfirmFut: Future<Output = Result<bool, String>>,
+    ConfirmFut: Future<Output = Result<bool, errcode::AppError>>,
 {
     // Die Checksum-URL wird aus der backendvalidierten Release-Identität abgeleitet.
     let checksum_url = checksum_url(release_tag, identity);
@@ -721,7 +726,7 @@ where
         Ok(hash_text) => {
             let expected_hash = parse_sha512_hash(&hash_text, &identity.checksum_asset_name)?;
             if cancel_flag.is_cancelled() {
-                return Err(errcode::CANCELLED.into());
+                return Err(errcode::AppError::new(errcode::CANCELLED));
             }
             Ok(ExpectedChecksum::Expected(expected_hash))
         }
@@ -735,21 +740,24 @@ where
             )
             .await
             .map_err(|error| {
-                errcode::with_detail(
+                errcode::AppError::with_detail(
                     errcode::UNAVAILABLE,
                     format!("unverified installation confirmation failed: {error}"),
                 )
             })?;
             if cancel_flag.is_cancelled() {
-                return Err(errcode::CANCELLED.into());
+                return Err(errcode::AppError::new(errcode::CANCELLED));
             }
             if !confirmed {
-                return Err(errcode::UNVERIFIED_REJECTED.into());
+                return Err(errcode::AppError::new(errcode::UNVERIFIED_REJECTED));
             }
             Ok(ExpectedChecksum::UnverifiedConfirmed)
         }
-        Err(Sha512FetchError::Cancelled) => Err(errcode::CANCELLED.into()),
-        Err(error) => Err(errcode::with_detail(errcode::CHECKSUM_FAILED, error)),
+        Err(Sha512FetchError::Cancelled) => Err(errcode::AppError::new(errcode::CANCELLED)),
+        Err(error) => Err(errcode::AppError::with_detail(
+            errcode::CHECKSUM_FAILED,
+            error,
+        )),
     }
 }
 
@@ -769,14 +777,14 @@ async fn prepare_checksum_then_download<
     fetch_sha512: Fetch,
     confirm_unverified: Confirm,
     run_download: Download,
-) -> Result<(ExpectedChecksum, T), String>
+) -> Result<(ExpectedChecksum, T), errcode::AppError>
 where
     Fetch: FnMut(String, Arc<CancelSignal>) -> FetchFut,
     FetchFut: Future<Output = Result<String, Sha512FetchError>>,
     Confirm: FnMut(UnverifiedConfirmationRequest) -> ConfirmFut,
-    ConfirmFut: Future<Output = Result<bool, String>>,
+    ConfirmFut: Future<Output = Result<bool, errcode::AppError>>,
     Download: FnOnce() -> DownloadFut,
-    DownloadFut: Future<Output = Result<T, String>>,
+    DownloadFut: Future<Output = Result<T, errcode::AppError>>,
 {
     let expected = resolve_expected_checksum_with_fetcher(
         release_tag,
@@ -800,14 +808,14 @@ async fn verify_downloaded_artifact(
     stream_hash: String,
     expected: ExpectedChecksum,
     cancel_flag: &Arc<CancelSignal>,
-) -> Result<(InstallGeResult, fs::File), String> {
+) -> Result<(InstallGeResult, fs::File), errcode::AppError> {
     let result_status = match expected {
         ExpectedChecksum::Expected(expected_hash) => {
             if cancel_flag.is_cancelled() {
-                return Err(errcode::CANCELLED.into());
+                return Err(errcode::AppError::new(errcode::CANCELLED));
             }
             if stream_hash.to_ascii_lowercase() != expected_hash {
-                return Err(errcode::with_detail(
+                return Err(errcode::AppError::with_detail(
                     errcode::CHECKSUM_FAILED,
                     format!(
                         "SHA512 hash mismatch: stream ({stream_hash}) != expected ({expected_hash})"
@@ -840,13 +848,9 @@ async fn verify_downloaded_artifact(
     Ok((result_status, downloaded_file))
 }
 
-fn ge_target_arch_cmd() -> Result<String, String> {
-    Ok(compile_target_arch()?.as_str().to_string())
-}
-
 #[tauri::command]
 pub fn ge_target_arch() -> Result<String, errcode::AppError> {
-    ge_target_arch_cmd().map_err(errcode::AppError::from_text)
+    Ok(compile_target_arch()?.as_str().to_string())
 }
 
 #[derive(Serialize, Clone)]
@@ -860,8 +864,9 @@ struct InstallPhasePayload {
 /// würde die IPC fluten (r-11: die Schwelle war ein Literal).
 const PROGRESS_EMIT_STEP_BYTES: u64 = 1_000_000;
 
+#[tauri::command]
 #[allow(clippy::too_many_arguments)]
-async fn install_ge_proton_cmd(
+pub async fn install_ge_proton(
     app: AppHandle,
     state: tauri::State<'_, CancelRegistry>,
     environment: tauri::State<'_, crate::commands::scope::EnvironmentState>,
@@ -870,7 +875,7 @@ async fn install_ge_proton_cmd(
     download_url: String,
     download_id: String,
     locale: String,
-) -> Result<InstallGeResult, String> {
+) -> Result<InstallGeResult, errcode::AppError> {
     let dialog_locale = parse_dialog_locale(&locale)?;
     let target_arch = compile_target_arch()?;
     let environment_for_auth = environment.inner().clone();
@@ -884,7 +889,7 @@ async fn install_ge_proton_cmd(
         environment_for_scope.is_current_ge_install_path(path, &authorized_root, &authorized_tools)
     });
     let cache_dir = app.path().app_cache_dir().map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::UNAVAILABLE,
             format!("cannot resolve app cache dir: {error}"),
         )
@@ -949,32 +954,6 @@ async fn install_ge_proton_cmd(
     clear_registered_download(&state, &download_id);
 
     res
-}
-
-#[tauri::command]
-#[allow(clippy::too_many_arguments)]
-pub async fn install_ge_proton(
-    app: AppHandle,
-    state: tauri::State<'_, CancelRegistry>,
-    environment: tauri::State<'_, crate::commands::scope::EnvironmentState>,
-    steam_root: String,
-    release_tag: String,
-    download_url: String,
-    download_id: String,
-    locale: String,
-) -> Result<InstallGeResult, errcode::AppError> {
-    install_ge_proton_cmd(
-        app,
-        state,
-        environment,
-        steam_root,
-        release_tag,
-        download_url,
-        download_id,
-        locale,
-    )
-    .await
-    .map_err(errcode::AppError::from_text)
 }
 
 #[cfg(test)]

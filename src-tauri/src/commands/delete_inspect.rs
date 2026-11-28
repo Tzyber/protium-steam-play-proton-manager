@@ -91,36 +91,39 @@ pub(crate) enum DeleteReadStage {
     ConfigBeforeRead,
 }
 
-pub(super) fn validate_trash_target(canon_str: &str, meta: &fs::Metadata) -> Result<(), String> {
+pub(super) fn validate_trash_target(
+    canon_str: &str,
+    meta: &fs::Metadata,
+) -> Result<(), errcode::AppError> {
     // A-04: die live-ablehnungen dieser funktion tragen ihren kanonischen code;
     // als rohtext erschienen sie in der oberfläche als "unbekannt".
     if meta.file_type().is_symlink() {
-        return Err(errcode::SYMLINK_REJECTED.into());
+        return Err(errcode::AppError::new(errcode::SYMLINK_REJECTED));
     }
     if !meta.is_dir() {
-        return Err(errcode::NOT_A_DIRECTORY.into());
+        return Err(errcode::AppError::new(errcode::NOT_A_DIRECTORY));
     }
 
     let suffix = crate::commands::scope::suffix_after_steamapps(canon_str)?;
     let name = suffix
         .strip_prefix(".protium-trash/")
-        .ok_or_else(|| errcode::NOT_AN_ORPHAN.to_string())?;
+        .ok_or_else(|| errcode::AppError::new(errcode::NOT_AN_ORPHAN))?;
     if name.is_empty() || name.contains('/') {
-        return Err(errcode::NOT_AN_ORPHAN.into());
+        return Err(errcode::AppError::new(errcode::NOT_AN_ORPHAN));
     }
 
     let mut fields = name.split('_');
     let typ = fields
         .next()
-        .ok_or_else(|| errcode::INVALID_ID.to_string())?;
+        .ok_or_else(|| errcode::AppError::new(errcode::INVALID_ID))?;
     let app_id_str = fields
         .next()
-        .ok_or_else(|| errcode::INVALID_ID.to_string())?;
+        .ok_or_else(|| errcode::AppError::new(errcode::INVALID_ID))?;
     let timestamp_str = fields
         .next()
-        .ok_or_else(|| errcode::INVALID_ID.to_string())?;
+        .ok_or_else(|| errcode::AppError::new(errcode::INVALID_ID))?;
     if fields.next().is_some() {
-        return Err(errcode::INVALID_ID.into());
+        return Err(errcode::AppError::new(errcode::INVALID_ID));
     }
 
     crate::commands::scope::parse_compat_id((typ, app_id_str))?;
@@ -130,19 +133,19 @@ pub(super) fn validate_trash_target(canon_str: &str, meta: &fs::Metadata) -> Res
     // im bereich liegende, semantisch verbotene wert 0 bleibt eine bewusste
     // wert-ablehnung (wie „appId 0 rejected").
     if !crate::commands::scope::is_ascii_digits(timestamp_str) {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::UNREADABLE,
             format!("trash target has non-numeric timestamp: {timestamp_str}"),
         ));
     }
     let timestamp = timestamp_str.parse::<u64>().map_err(|_| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::UNREADABLE,
             format!("trash target timestamp out of range: {timestamp_str}"),
         )
     })?;
     if timestamp == 0 {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::INVALID_VALUE,
             "trash target timestamp must be positive",
         ));
@@ -159,7 +162,7 @@ pub(super) fn inspect_deletion_target(
     target_type: DeleteTargetType,
     target_path_str: &str,
     scope_ok: &(dyn Fn(&Path) -> bool + Send + Sync),
-) -> Result<DeletionInspection, String> {
+) -> Result<DeletionInspection, errcode::AppError> {
     let mut no_hook = |_: DeleteReadStage, _: Option<&mut std::fs::File>| {};
     inspect_deletion_target_linux_with_hook(
         steam_root_str,
@@ -210,7 +213,7 @@ impl DeleteTargetContext<'_> {
 }
 
 #[cfg(target_os = "linux")]
-fn read_verified_libraries(steam_root: &Path) -> Result<Vec<PathBuf>, String> {
+fn read_verified_libraries(steam_root: &Path) -> Result<Vec<PathBuf>, errcode::AppError> {
     let (libraries, unavailable) = read_library_folders_with_failures(steam_root)?;
     // fail-closed: ein scope- oder lesefehler einer gelisteten library
     // könnte ein installiertes spiel oder ein ziel außerhalb der erwarteten
@@ -220,7 +223,7 @@ fn read_verified_libraries(steam_root: &Path) -> Result<Vec<PathBuf>, String> {
         .iter()
         .find(|entry| entry.reason != LibraryUnavailableReason::PathMissing)
     {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::UNAVAILABLE,
             format!("library {} ({})", entry.path, entry.reason.as_str()),
         ));
@@ -237,17 +240,17 @@ fn inspect_orphan_target<F>(
     steam_root: &Path,
     steam_root_fd: &OwnedFd,
     hook: &mut F,
-) -> Result<DeletionInspection, String>
+) -> Result<DeletionInspection, errcode::AppError>
 where
     F: FnMut(DeleteReadStage, Option<&mut std::fs::File>),
 {
     if !context.meta.is_dir() {
-        return Err(errcode::NOT_A_DIRECTORY.into());
+        return Err(errcode::AppError::new(errcode::NOT_A_DIRECTORY));
     }
     let suffix = crate::commands::scope::suffix_after_steamapps(context.canon_str)?;
     let (typ, app_id_str) =
         crate::commands::scope::parse_compat_id(suffix.split_once('/').ok_or_else(|| {
-            errcode::with_detail(errcode::INVALID_VALUE, "invalid suffix structure")
+            errcode::AppError::with_detail(errcode::INVALID_VALUE, "invalid suffix structure")
         })?)?;
     let app_id = crate::commands::scope::parse_app_id(app_id_str)?;
 
@@ -256,7 +259,10 @@ where
     let lib_str = crate::commands::scope::library_of(context.canon_str)?;
     let lib_path = PathBuf::from(lib_str);
     if !libraries.iter().any(|l| l == &lib_path) {
-        return Err(errcode::with_detail(errcode::LIBRARY_NOT_LISTED, lib_str));
+        return Err(errcode::AppError::with_detail(
+            errcode::LIBRARY_NOT_LISTED,
+            lib_str,
+        ));
     }
 
     if let Some(game_name) =
@@ -267,7 +273,7 @@ where
         } else {
             game_name
         };
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::NOT_AN_ORPHAN,
             format!("game \"{display}\" ({app_id}) is currently installed"),
         ));
@@ -275,7 +281,7 @@ where
 
     let shortcut_ids = read_all_shortcut_app_ids_linux_with_hook(steam_root_fd, hook)?;
     if shortcut_ids.contains(&app_id) {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::NOT_AN_ORPHAN,
             format!("app {app_id} exists as a non-steam shortcut"),
         ));
@@ -290,7 +296,7 @@ where
             DeleteAction::PermanentDelete,
             format!("permanently delete app {app_id} shader cache"),
         ),
-        _ => return Err(errcode::UNSUPPORTED_TARGET.into()),
+        _ => return Err(errcode::AppError::new(errcode::UNSUPPORTED_TARGET)),
     };
 
     Ok(context.inspection(action, desc, Some(vec![app_id])))
@@ -302,7 +308,7 @@ where
 fn inspect_trash_target(
     context: &DeleteTargetContext<'_>,
     steam_root: &Path,
-) -> Result<DeletionInspection, String> {
+) -> Result<DeletionInspection, errcode::AppError> {
     validate_trash_target(context.canon_str, context.meta)?;
     let libraries = read_verified_libraries(steam_root)?;
     let lib_str = crate::commands::scope::library_of(context.canon_str)?;
@@ -310,7 +316,10 @@ fn inspect_trash_target(
         .iter()
         .any(|lib| context.canonical.parent() == Some(&steam_layout::trash_dir(lib)))
     {
-        return Err(errcode::with_detail(errcode::LIBRARY_NOT_LISTED, lib_str));
+        return Err(errcode::AppError::with_detail(
+            errcode::LIBRARY_NOT_LISTED,
+            lib_str,
+        ));
     }
     let description = format!(
         "permanently delete trash entry {}",
@@ -334,21 +343,23 @@ fn inspect_compat_tool_target<F>(
     steam_root: &Path,
     steam_root_fd: &OwnedFd,
     hook: &mut F,
-) -> Result<DeletionInspection, String>
+) -> Result<DeletionInspection, errcode::AppError>
 where
     F: FnMut(DeleteReadStage, Option<&mut std::fs::File>),
 {
     if !context.meta.is_dir() {
-        return Err(errcode::NOT_A_DIRECTORY.into());
+        return Err(errcode::AppError::new(errcode::NOT_A_DIRECTORY));
     }
     let tool_name = context
         .canonical
         .file_name()
         .and_then(|n| n.to_str())
-        .ok_or_else(|| errcode::with_detail(errcode::INVALID_VALUE, "invalid tool folder name"))?;
+        .ok_or_else(|| {
+            errcode::AppError::with_detail(errcode::INVALID_VALUE, "invalid tool folder name")
+        })?;
 
     if !is_managed_ge_name(tool_name) {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::NOT_A_MANAGED_TOOL,
             format!("got: {tool_name}"),
         ));
@@ -356,7 +367,7 @@ where
 
     let expected_parent = steam_layout::compatibilitytools(steam_root);
     if context.canonical.parent() != Some(&expected_parent) {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::BLOCKED_LOCATION,
             "compat tool must be directly inside compatibilitytools.d",
         ));
@@ -415,13 +426,13 @@ fn parse_extract_leftover_pid(name: &str) -> Option<u32> {
 fn inspect_extract_leftover_target(
     context: &DeleteTargetContext<'_>,
     steam_root: &Path,
-) -> Result<DeletionInspection, String> {
+) -> Result<DeletionInspection, errcode::AppError> {
     if !context.meta.is_dir() {
-        return Err(errcode::NOT_A_DIRECTORY.into());
+        return Err(errcode::AppError::new(errcode::NOT_A_DIRECTORY));
     }
     let expected_parent = steam_layout::compatibilitytools(steam_root);
     if context.canonical.parent() != Some(&expected_parent) {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::BLOCKED_LOCATION,
             "extract leftover must be directly inside compatibilitytools.d",
         ));
@@ -430,15 +441,17 @@ fn inspect_extract_leftover_target(
         .canonical
         .file_name()
         .and_then(|n| n.to_str())
-        .ok_or_else(|| errcode::with_detail(errcode::BLOCKED, "invalid leftover folder name"))?;
+        .ok_or_else(|| {
+            errcode::AppError::with_detail(errcode::BLOCKED, "invalid leftover folder name")
+        })?;
     let Some(pid) = parse_extract_leftover_pid(name) else {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::BLOCKED,
             format!("not an incomplete extraction leftover: {name}"),
         ));
     };
     if pid == std::process::id() && crate::commands::ge_install::has_active_ge_install() {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::BLOCKED,
             "extraction currently active in this process",
         ));
@@ -457,7 +470,7 @@ fn inspect_deletion_target_linux_with_hook<F>(
     target_path_str: &str,
     scope_ok: &(dyn Fn(&Path) -> bool + Send + Sync),
     hook: &mut F,
-) -> Result<DeletionInspection, String>
+) -> Result<DeletionInspection, errcode::AppError>
 where
     F: FnMut(DeleteReadStage, Option<&mut std::fs::File>),
 {
@@ -466,23 +479,23 @@ where
 
     let steam_root_input = Path::new(steam_root_str);
     if !scope_ok(steam_root_input) {
-        return Err(errcode::BLOCKED_LOCATION.into());
+        return Err(errcode::AppError::new(errcode::BLOCKED_LOCATION));
     }
     let steam_root = fs::canonicalize(steam_root_input).map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::code_for_io(&error),
             format!("cannot canonicalize Steam root: {error}"),
         )
     })?;
     if !scope_ok(&steam_root) {
-        return Err(errcode::BLOCKED_LOCATION.into());
+        return Err(errcode::AppError::new(errcode::BLOCKED_LOCATION));
     }
     let steam_root_fd = open_bound_root_fd(&steam_root, &mut || {})?;
 
     let canonical = crate::commands::path::canonicalize_no_symlink(target_path_str)?;
     let canon_str = canonical.to_string_lossy();
     if !is_safe_path(&canon_str) {
-        return Err(errcode::BLOCKED_LOCATION.into());
+        return Err(errcode::AppError::new(errcode::BLOCKED_LOCATION));
     }
 
     // das target selbst muss im scope liegen, nicht nur der root: sonst wäre
@@ -490,17 +503,17 @@ where
     // suffix-anchor reicht nicht). die scope_ok-closure ist backend-seitig
     // gegen den environment-snapshot gebunden (kein webview-fs-grant).
     if !scope_ok(&canonical) {
-        return Err(errcode::BLOCKED_LOCATION.into());
+        return Err(errcode::AppError::new(errcode::BLOCKED_LOCATION));
     }
 
     let meta = fs::symlink_metadata(&canonical).map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::code_for_io(&error),
             format!("cannot stat deletion target: {error}"),
         )
     })?;
     if meta.file_type().is_symlink() {
-        return Err(errcode::SYMLINK_REJECTED.into());
+        return Err(errcode::AppError::new(errcode::SYMLINK_REJECTED));
     }
 
     let (dev, ino) = {
@@ -539,7 +552,7 @@ pub(crate) fn inspect_deletion_target_with_test_hook<F>(
     target_path_str: &str,
     scope_ok: &(dyn Fn(&Path) -> bool + Send + Sync),
     hook: &mut F,
-) -> Result<DeletionInspection, String>
+) -> Result<DeletionInspection, errcode::AppError>
 where
     F: FnMut(DeleteReadStage, Option<&mut std::fs::File>),
 {

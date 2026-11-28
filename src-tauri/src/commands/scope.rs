@@ -73,7 +73,7 @@ pub(crate) enum ContentRead {
 pub(crate) struct AuthorizedBatchPath {
     pub(crate) requested: String,
     /// `Err`: nur dieser pfad ist nicht autorisiert, der rest des batches bleibt messbar.
-    pub(crate) real: Result<Option<PathBuf>, String>,
+    pub(crate) real: Result<Option<PathBuf>, errcode::AppError>,
 }
 
 struct AuthorizedPath {
@@ -229,16 +229,24 @@ impl EnvironmentState {
         self.replace(snapshot);
     }
 
-    pub(crate) fn current(&self) -> Result<EnvironmentSnapshot, String> {
+    pub(crate) fn current(&self) -> Result<EnvironmentSnapshot, errcode::AppError> {
         let current = self.current.lock().map_err(|_| {
-            errcode::with_detail(errcode::UNAVAILABLE, "environment snapshot lock poisoned")
+            errcode::AppError::with_detail(
+                errcode::UNAVAILABLE,
+                "environment snapshot lock poisoned",
+            )
         })?;
         Ok(require_snapshot(&current)?.clone())
     }
 
-    fn lock_current(&self) -> Result<MutexGuard<'_, Option<EnvironmentSnapshot>>, String> {
+    fn lock_current(
+        &self,
+    ) -> Result<MutexGuard<'_, Option<EnvironmentSnapshot>>, errcode::AppError> {
         self.current.lock().map_err(|_| {
-            errcode::with_detail(errcode::UNAVAILABLE, "environment snapshot lock poisoned")
+            errcode::AppError::with_detail(
+                errcode::UNAVAILABLE,
+                "environment snapshot lock poisoned",
+            )
         })
     }
 
@@ -247,13 +255,13 @@ impl EnvironmentState {
         raw: &str,
         label: &str,
         allow_missing: bool,
-    ) -> Result<AuthorizedPath, String> {
+    ) -> Result<AuthorizedPath, errcode::AppError> {
         sanitize_path(raw, label)?;
         let raw_path = Path::new(raw);
         // S-09: vor jedem stat/lstat lexikalisch pruefen, sonst leakt der
         // Fehlercode Existenz oder Symlink-Typ beliebiger fremder Pfade.
         if !is_safe_path(raw) || !snapshot.authorizes(raw_path) {
-            return Err(errcode::with_detail(
+            return Err(errcode::AppError::with_detail(
                 errcode::BLOCKED_LOCATION,
                 format!("outside snapshot: {raw}"),
             ));
@@ -262,7 +270,7 @@ impl EnvironmentState {
             Ok(metadata) => Some(metadata),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound && allow_missing => None,
             Err(error) => {
-                return Err(errcode::label_error(label, &error));
+                return Err(errcode::AppError::label_error(label, &error));
             }
         };
 
@@ -272,15 +280,19 @@ impl EnvironmentState {
         reject_symlink_components(raw_path, metadata.is_some(), label)?;
 
         let canonical = if metadata.is_some() {
-            fs::canonicalize(raw_path).map_err(|error| errcode::label_error(label, &error))?
+            fs::canonicalize(raw_path)
+                .map_err(|error| errcode::AppError::label_error(label, &error))?
         } else {
             canonicalize_nearest_ancestor(raw_path, label)?
         };
         if !is_safe_path(&canonical.to_string_lossy()) {
-            return Err(errcode::with_detail(errcode::BLOCKED_LOCATION, raw));
+            return Err(errcode::AppError::with_detail(
+                errcode::BLOCKED_LOCATION,
+                raw,
+            ));
         }
         if !snapshot.authorizes(&canonical) {
-            return Err(errcode::with_detail(
+            return Err(errcode::AppError::with_detail(
                 errcode::BLOCKED_LOCATION,
                 format!("outside snapshot: {raw}"),
             ));
@@ -296,15 +308,15 @@ impl EnvironmentState {
         raw: &str,
         label: &str,
         allow_missing: bool,
-    ) -> Result<PathBuf, String> {
+    ) -> Result<PathBuf, errcode::AppError> {
         Ok(Self::authorize_path_with_status(snapshot, raw, label, allow_missing)?.real)
     }
 
-    fn ensure_generation(&self, expected: u64) -> Result<(), String> {
+    fn ensure_generation(&self, expected: u64) -> Result<(), errcode::AppError> {
         let current = self.lock_current()?;
         let snapshot = require_snapshot(&current)?;
         if snapshot.generation != expected {
-            return Err(errcode::with_detail(
+            return Err(errcode::AppError::with_detail(
                 errcode::TARGET_CHANGED,
                 "environment snapshot replaced during operation",
             ));
@@ -319,10 +331,10 @@ impl EnvironmentState {
         &self,
         authorize: Auth,
         operation: Op,
-    ) -> Result<T, String>
+    ) -> Result<T, errcode::AppError>
     where
-        Auth: FnOnce(&EnvironmentSnapshot) -> Result<P, String>,
-        Op: FnOnce(P) -> Result<T, String>,
+        Auth: FnOnce(&EnvironmentSnapshot) -> Result<P, errcode::AppError>,
+        Op: FnOnce(P) -> Result<T, errcode::AppError>,
     {
         let snapshot = self.current()?;
         let prepared = authorize(&snapshot)?;
@@ -337,9 +349,9 @@ impl EnvironmentState {
         label: &str,
         allow_missing: bool,
         operation: F,
-    ) -> Result<T, String>
+    ) -> Result<T, errcode::AppError>
     where
-        F: FnOnce(AuthorizedPath) -> Result<T, String>,
+        F: FnOnce(AuthorizedPath) -> Result<T, errcode::AppError>,
     {
         self.run_unlocked_with_snapshot(
             |snapshot| Self::authorize_path_with_status(snapshot, raw, label, allow_missing),
@@ -352,9 +364,9 @@ impl EnvironmentState {
         raw: &str,
         label: &str,
         operation: F,
-    ) -> Result<T, String>
+    ) -> Result<T, errcode::AppError>
     where
-        F: FnOnce(PathBuf) -> Result<T, String>,
+        F: FnOnce(PathBuf) -> Result<T, errcode::AppError>,
     {
         self.with_authorized_path(raw, label, false, |authorized| operation(authorized.real))
     }
@@ -365,15 +377,15 @@ impl EnvironmentState {
         raw: &str,
         label: &str,
         operation: F,
-    ) -> Result<T, String>
+    ) -> Result<T, errcode::AppError>
     where
-        F: FnOnce(PathBuf, ContentRead) -> Result<T, String>,
+        F: FnOnce(PathBuf, ContentRead) -> Result<T, errcode::AppError>,
     {
         self.run_unlocked_with_snapshot(
             |snapshot| {
                 let authorized = Self::authorize_path_with_status(snapshot, raw, label, false)?;
                 let read = snapshot.content_read(&authorized.real).ok_or_else(|| {
-                    errcode::with_detail(
+                    errcode::AppError::with_detail(
                         errcode::BLOCKED_LOCATION,
                         format!("{label}: content not readable: {raw}"),
                     )
@@ -389,9 +401,9 @@ impl EnvironmentState {
         raw: &str,
         label: &str,
         operation: F,
-    ) -> Result<T, String>
+    ) -> Result<T, errcode::AppError>
     where
-        F: FnOnce(Option<PathBuf>) -> Result<T, String>,
+        F: FnOnce(Option<PathBuf>) -> Result<T, errcode::AppError>,
     {
         self.run_unlocked_with_snapshot(
             |snapshot| {
@@ -402,15 +414,19 @@ impl EnvironmentState {
         )
     }
 
-    pub(crate) fn with_authorized_library<T, F>(&self, raw: &str, operation: F) -> Result<T, String>
+    pub(crate) fn with_authorized_library<T, F>(
+        &self,
+        raw: &str,
+        operation: F,
+    ) -> Result<T, errcode::AppError>
     where
-        F: FnOnce(PathBuf) -> Result<T, String>,
+        F: FnOnce(PathBuf) -> Result<T, errcode::AppError>,
     {
         self.run_unlocked_with_snapshot(
             |snapshot| {
                 let real = Self::authorize_path_against(snapshot, raw, "library path", false)?;
                 if !snapshot.libraries.iter().any(|library| library == &real) {
-                    return Err(errcode::with_detail(
+                    return Err(errcode::AppError::with_detail(
                         errcode::BLOCKED_LOCATION,
                         format!("path is not a current Steam library: {raw}"),
                     ));
@@ -427,13 +443,13 @@ impl EnvironmentState {
     pub(crate) fn authorize_ge_install_paths(
         &self,
         raw_steam_root: &str,
-    ) -> Result<(PathBuf, PathBuf), String> {
+    ) -> Result<(PathBuf, PathBuf), errcode::AppError> {
         let current = self.lock_current()?;
         let snapshot = require_snapshot(&current)?;
         let steam_root =
             Self::authorize_path_against(snapshot, raw_steam_root, "steam root", false)?;
         if steam_root != snapshot.steam_root {
-            return Err(errcode::with_detail(
+            return Err(errcode::AppError::with_detail(
                 errcode::BLOCKED_LOCATION,
                 "steam root is not the current environment root",
             ));
@@ -485,16 +501,16 @@ impl EnvironmentState {
         steam_root: &Path,
         tools_dir: &Path,
         operation: F,
-    ) -> Result<T, String>
+    ) -> Result<T, errcode::AppError>
     where
-        F: FnOnce() -> Result<T, String>,
+        F: FnOnce() -> Result<T, errcode::AppError>,
     {
         let current = self.lock_current()?;
         let snapshot = require_snapshot(&current)?;
         if snapshot.steam_root != steam_root
             || tools_dir != steam_layout::compatibilitytools(steam_root)
         {
-            return Err(errcode::with_detail(
+            return Err(errcode::AppError::with_detail(
                 errcode::BLOCKED_LOCATION,
                 "steam root is not the current environment root",
             ));
@@ -512,9 +528,9 @@ impl EnvironmentState {
         &self,
         paths: &[String],
         operation: F,
-    ) -> Result<T, String>
+    ) -> Result<T, errcode::AppError>
     where
-        F: FnOnce(Vec<AuthorizedBatchPath>) -> Result<T, String>,
+        F: FnOnce(Vec<AuthorizedBatchPath>) -> Result<T, errcode::AppError>,
     {
         // Batch-Autorisierung und alle Größenläufe bilden eine Generation.
         self.run_unlocked_with_snapshot(
@@ -537,7 +553,7 @@ impl EnvironmentState {
         )
     }
 
-    pub(crate) fn environment_exists(&self, raw: &str) -> Result<bool, String> {
+    pub(crate) fn environment_exists(&self, raw: &str) -> Result<bool, errcode::AppError> {
         // r-16: die existenzangabe stammt aus der autorisierungs-stat; ein
         // zweites stat des roheingabepfads würde genau das fenster wieder
         // öffnen, das die autorisierung schließt
@@ -545,23 +561,26 @@ impl EnvironmentState {
     }
 
     #[cfg(test)]
-    pub(crate) fn authorize_for_test(&self, path: &Path) -> Result<PathBuf, String> {
+    pub(crate) fn authorize_for_test(&self, path: &Path) -> Result<PathBuf, errcode::AppError> {
         let current = self.lock_current()?;
         let snapshot = require_snapshot(&current)?;
         Self::authorize_path_against(snapshot, &path.to_string_lossy(), "test", true)
     }
 
     #[cfg(test)]
-    pub(crate) fn exists_for_test(&self, path: &Path) -> Result<bool, String> {
+    pub(crate) fn exists_for_test(&self, path: &Path) -> Result<bool, errcode::AppError> {
         let raw = path.to_string_lossy();
         let current = self.lock_current()?;
         let snapshot = require_snapshot(&current)?;
         Self::authorize_path_against(snapshot, &raw, "exists", true)?;
         match fs::symlink_metadata(path) {
             Ok(metadata) if !metadata.file_type().is_symlink() => Ok(true),
-            Ok(_) => Err("exists: symlink rejected".into()),
+            Ok(_) => Err(errcode::AppError::with_detail(
+                errcode::SYMLINK_REJECTED,
+                "exists: symlink rejected",
+            )),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
-            Err(error) => Err(format!("exists: {error}")),
+            Err(error) => Err(errcode::AppError::label_error("exists", &error)),
         }
     }
 
@@ -571,9 +590,9 @@ impl EnvironmentState {
         raw: &str,
         label: &str,
         operation: F,
-    ) -> Result<T, String>
+    ) -> Result<T, errcode::AppError>
     where
-        F: FnOnce(PathBuf) -> Result<T, String>,
+        F: FnOnce(PathBuf) -> Result<T, errcode::AppError>,
     {
         self.with_authorized_path(raw, label, false, |authorized| operation(authorized.real))
     }
@@ -591,9 +610,9 @@ impl EnvironmentState {
 /// und code stehen hier genau einmal.
 fn require_snapshot(
     snapshot: &Option<EnvironmentSnapshot>,
-) -> Result<&EnvironmentSnapshot, String> {
+) -> Result<&EnvironmentSnapshot, errcode::AppError> {
     snapshot.as_ref().ok_or_else(|| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::UNAVAILABLE,
             "steam environment has not been discovered",
         )
@@ -612,7 +631,7 @@ pub(super) fn reject_symlink_components(
     path: &Path,
     include_leaf: bool,
     label: &str,
-) -> Result<(), String> {
+) -> Result<(), errcode::AppError> {
     let mut current = PathBuf::from("/");
     let components: Vec<_> = path.components().collect();
     let end = if include_leaf {
@@ -624,7 +643,7 @@ pub(super) fn reject_symlink_components(
         current.push(component.as_os_str());
         match fs::symlink_metadata(&current) {
             Ok(metadata) if metadata.file_type().is_symlink() => {
-                return Err(errcode::with_detail(
+                return Err(errcode::AppError::with_detail(
                     errcode::SYMLINK_REJECTED,
                     format!("{label}: symlink component rejected"),
                 ));
@@ -644,7 +663,7 @@ pub(super) fn reject_symlink_components(
                 break
             }
             Err(error) => {
-                return Err(errcode::label_error(label, &error));
+                return Err(errcode::AppError::label_error(label, &error));
             }
         }
     }
@@ -777,11 +796,11 @@ pub(crate) fn prepare_app_dir(
     path: &Path,
     app_root: &Path,
     label: &str,
-) -> Result<PathBuf, String> {
+) -> Result<PathBuf, errcode::AppError> {
     let raw = path.to_string_lossy();
     sanitize_path(&raw, label)?;
     if !is_safe_path(&raw) {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::BLOCKED_LOCATION,
             format!("{path:?}"),
         ));
@@ -796,7 +815,7 @@ pub(crate) fn prepare_app_dir(
     // Der Root selbst ist kein App-Verzeichnis: er wuerde beim spaeteren
     // Verengen ein fremdes Elternverzeichnis treffen.
     if path == app_root {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::BLOCKED_LOCATION,
             format!("{label}: app root itself: {path:?}"),
         ));
@@ -807,16 +826,16 @@ pub(crate) fn prepare_app_dir(
     // `~/.local/share`); ein 0700 dort waere ein Eingriff in fremde Rechte. Die
     // Kindpfade laufen weiter ueber `create_private_dir_all` (0700).
     fs::create_dir_all(app_root).map_err(|error| {
-        errcode::with_detail(errcode::UNAVAILABLE, format!("{label} root: {error}"))
+        errcode::AppError::with_detail(errcode::UNAVAILABLE, format!("{label} root: {error}"))
     })?;
     let canonical_root = fs::canonicalize(app_root).map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::code_for_io(&error),
             format!("{label} root: {error}"),
         )
     })?;
     if !is_safe_path(&canonical_root.to_string_lossy()) {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::BLOCKED_LOCATION,
             format!("{app_root:?}"),
         ));
@@ -824,19 +843,19 @@ pub(crate) fn prepare_app_dir(
     // Der descendant-check läuft VOR dem anlegen: sonst entstünde schon ein
     // Verzeichnis außerhalb des App-Roots, bevor die Prüfung greift.
     let ancestor = next_existing_ancestor(path).ok_or_else(|| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::NOT_FOUND,
             format!("{label}: no existing ancestor for {path:?}"),
         )
     })?;
     let ancestor_canonical = fs::canonicalize(&ancestor).map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::code_for_io(&error),
             format!("{label} ancestor: {error}"),
         )
     })?;
     if !is_descendant_of(&ancestor_canonical, &canonical_root) {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::BLOCKED_LOCATION,
             format!("{label}: outside app root: {path:?}"),
         ));
@@ -851,19 +870,21 @@ pub(crate) fn prepare_app_dir(
     // `restrict_dir_to_owner` ein fremdes Verzeichnis. Beides ist ein
     // Restrisiko, nicht ausgeschlossen: Pfadpruefung und Dateizugriff sind
     // nicht atomar, und der Deskriptorweg deckt nur das Blatt ab.
-    create_private_dir_all(path)
-        .map_err(|error| errcode::with_detail(errcode::UNAVAILABLE, format!("{label}: {error}")))?;
-    let metadata =
-        fs::symlink_metadata(path).map_err(|error| errcode::label_error(label, &error))?;
+    create_private_dir_all(path).map_err(|error| {
+        errcode::AppError::with_detail(errcode::UNAVAILABLE, format!("{label}: {error}"))
+    })?;
+    let metadata = fs::symlink_metadata(path)
+        .map_err(|error| errcode::AppError::label_error(label, &error))?;
     if metadata.file_type().is_symlink() || !metadata.is_dir() {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::NOT_A_DIRECTORY,
             format!("{label}: not a regular directory"),
         ));
     }
-    let canonical = fs::canonicalize(path).map_err(|error| errcode::label_error(label, &error))?;
+    let canonical =
+        fs::canonicalize(path).map_err(|error| errcode::AppError::label_error(label, &error))?;
     if !is_safe_path(&canonical.to_string_lossy()) {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::BLOCKED_LOCATION,
             format!("{path:?}"),
         ));
@@ -871,7 +892,7 @@ pub(crate) fn prepare_app_dir(
     // Zweite Root-Pruefung: der lexikalische Check oben greift nicht, wenn sich
     // der Rohpfad erst durch die Kanonisierung auf den Root abbildet.
     if canonical == canonical_root {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::BLOCKED_LOCATION,
             format!("{label}: app root itself: {path:?}"),
         ));
@@ -879,7 +900,7 @@ pub(crate) fn prepare_app_dir(
     // Nach dem Anlegen erneut prüfen: eine Komponente kann zwischen den
     // beiden Läufen ausgetauscht worden sein.
     if !is_descendant_of(&canonical, &canonical_root) {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::BLOCKED_LOCATION,
             format!("{label}: outside app root: {path:?}"),
         ));
@@ -888,24 +909,25 @@ pub(crate) fn prepare_app_dir(
     Ok(canonical)
 }
 
-async fn discover_steam_environment_cmd(
+#[tauri::command]
+pub async fn discover_steam_environment(
     app: tauri::AppHandle,
     state: tauri::State<'_, EnvironmentState>,
-) -> Result<EnvironmentInfo, String> {
+) -> Result<EnvironmentInfo, errcode::AppError> {
     let home = app.path().home_dir().map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::UNAVAILABLE,
             format!("home directory unavailable: {error}"),
         )
     })?;
     let app_cache_dir = app.path().app_cache_dir().map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::UNAVAILABLE,
             format!("app cache directory unavailable: {error}"),
         )
     })?;
     let app_config_dir = app.path().app_config_dir().map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::UNAVAILABLE,
             format!("app config directory unavailable: {error}"),
         )
@@ -929,34 +951,24 @@ async fn discover_steam_environment_cmd(
     .await
 }
 
-#[tauri::command]
-pub async fn discover_steam_environment(
-    app: tauri::AppHandle,
-    state: tauri::State<'_, EnvironmentState>,
-) -> Result<EnvironmentInfo, errcode::AppError> {
-    discover_steam_environment_cmd(app, state)
-        .await
-        .map_err(errcode::AppError::from_text)
-}
-
 /// der einzige trennschnitt am letzten "/steamapps/" (FR-3): library davor,
 /// alles dahinter. `rfind` ist sicher, weil das folgende muster-check die echte
 /// anwendung garantiert.
-pub(super) fn split_after_steamapps(canon_str: &str) -> Result<(&str, &str), String> {
+pub(super) fn split_after_steamapps(canon_str: &str) -> Result<(&str, &str), errcode::AppError> {
     let marker = "/steamapps/";
     let idx = canon_str.rfind(marker).ok_or_else(|| {
-        errcode::with_detail(errcode::INVALID_VALUE, "path does not contain /steamapps/")
+        errcode::AppError::with_detail(errcode::INVALID_VALUE, "path does not contain /steamapps/")
     })?;
     Ok((&canon_str[..idx], &canon_str[idx + marker.len()..]))
 }
 
 /// extrahiert das library-verzeichnis (alles vor dem letzten "/steamapps/").
-pub(super) fn library_of(canon_str: &str) -> Result<&str, String> {
+pub(super) fn library_of(canon_str: &str) -> Result<&str, errcode::AppError> {
     Ok(split_after_steamapps(canon_str)?.0)
 }
 
 /// alles nach dem letzten "/steamapps/".
-pub(super) fn suffix_after_steamapps(canon_str: &str) -> Result<&str, String> {
+pub(super) fn suffix_after_steamapps(canon_str: &str) -> Result<&str, errcode::AppError> {
     Ok(split_after_steamapps(canon_str)?.1)
 }
 
@@ -966,10 +978,15 @@ pub(super) fn suffix_after_steamapps(canon_str: &str) -> Result<&str, String> {
 /// unterschiedliche fehlermeldungen). die appId-regel (ascii-digits, nicht
 /// leer) haelt allein `parse_app_id`; ein vorgelagerter guard waere dieselbe
 /// bedingung mit demselben text ein zweites mal (2.9).
-pub(super) fn parse_compat_id<'a>(pair: (&'a str, &'a str)) -> Result<(&'a str, &'a str), String> {
+pub(super) fn parse_compat_id<'a>(
+    pair: (&'a str, &'a str),
+) -> Result<(&'a str, &'a str), errcode::AppError> {
     let (typ, app_id_str) = pair;
     if typ != "compatdata" && typ != "shadercache" {
-        return Err(errcode::with_detail(errcode::UNSUPPORTED_TARGET, typ));
+        return Err(errcode::AppError::with_detail(
+            errcode::UNSUPPORTED_TARGET,
+            typ,
+        ));
     }
     // defense-in-depth: das JS-seitige findOrphans filtert appId 0 bereits,
     // aber ein direkter IPC-aufruf (oder zukünftiger code-pfad) darf nicht
@@ -980,15 +997,15 @@ pub(super) fn parse_compat_id<'a>(pair: (&'a str, &'a str)) -> Result<(&'a str, 
     Ok((typ, app_id_str))
 }
 
-pub(super) fn parse_app_id(app_id_str: &str) -> Result<u32, String> {
+pub(super) fn parse_app_id(app_id_str: &str) -> Result<u32, errcode::AppError> {
     if !is_ascii_digits(app_id_str) {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::UNREADABLE,
             format!("non-numeric appId: {app_id_str}"),
         ));
     }
     let app_id = app_id_str.parse::<u64>().map_err(|_| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::UNREADABLE,
             format!("appId out of range: {app_id_str}"),
         )
@@ -999,9 +1016,9 @@ pub(super) fn parse_app_id(app_id_str: &str) -> Result<u32, String> {
     if !(1..=u32::MAX as u64).contains(&app_id) {
         return Err(if app_id == 0 {
             // bewusste ablehnung des geprueften werts 0 (reserviert)
-            errcode::with_detail(errcode::INVALID_VALUE, "appId 0 rejected")
+            errcode::AppError::with_detail(errcode::INVALID_VALUE, "appId 0 rejected")
         } else {
-            errcode::with_detail(
+            errcode::AppError::with_detail(
                 errcode::UNREADABLE,
                 format!("appId out of range: {app_id_str}"),
             )

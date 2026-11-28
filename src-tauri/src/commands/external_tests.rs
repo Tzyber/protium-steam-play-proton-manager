@@ -179,6 +179,6 @@ fn faellt_auf_gio_zurueck_und_meldet_handler_unavailable() {
     };
     assert_eq!(
         open_directory_with_handler(&mut keiner, Path::new("/tmp")),
-        Err("handler-unavailable".to_owned())
+        Err(errcode::AppError::new(errcode::HANDLER_UNAVAILABLE))
     );
 }

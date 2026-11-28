@@ -47,7 +47,7 @@ fn defekte_libraryfolders_tragen_unreadable() {
         include_str!("../../../tests/fixtures/libraryfolders-parser-broken.vdf"),
     ] {
         let error = parse_library_folder_paths(text).unwrap_err();
-        assert!(errcode::has_code(&error, errcode::UNREADABLE), "{error}");
+        assert!(error.has_code(errcode::UNREADABLE), "{error}");
     }
 }
 
@@ -60,8 +60,11 @@ fn fehlender_steam_root_traegt_not_found() {
     let fehlend = root.join("kein-steam");
 
     let error = read_library_folders(&fehlend).unwrap_err();
-    assert!(errcode::has_code(&error, errcode::NOT_FOUND), "{error}");
-    assert!(error.contains("library path"), "detail verloren: {error}");
+    assert!(error.has_code(errcode::NOT_FOUND), "{error}");
+    assert!(
+        error.detail.contains("library path"),
+        "detail verloren: {error}"
+    );
 
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -76,7 +79,7 @@ fn steam_root_als_datei_traegt_unreadable() {
     std::fs::write(&datei, b"").unwrap();
 
     let error = read_library_folders(&datei).unwrap_err();
-    assert!(errcode::has_code(&error, errcode::UNREADABLE), "{error}");
+    assert!(error.has_code(errcode::UNREADABLE), "{error}");
 
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -86,12 +89,9 @@ fn steam_root_als_datei_traegt_unreadable() {
 #[test]
 fn blocklist_ablehnung_des_roots_bleibt_einfach_kodiert() {
     let error = read_library_folders(Path::new("/")).unwrap_err();
-    assert!(
-        errcode::has_code(&error, errcode::BLOCKED_LOCATION),
-        "{error}"
-    );
+    assert!(error.has_code(errcode::BLOCKED_LOCATION), "{error}");
     assert_eq!(
-        error.matches(errcode::BLOCKED_LOCATION).count(),
+        error.to_string().matches(errcode::BLOCKED_LOCATION).count(),
         1,
         "doppelt kodiert: {error}"
     );
@@ -106,20 +106,18 @@ fn blocklist_ablehnung_des_roots_bleibt_einfach_kodiert() {
 fn relativer_root_traegt_blocked_location_genau_einmal() {
     let error = read_library_folders(Path::new("protium-relativer-root/steam")).unwrap_err();
 
+    assert!(error.has_code(errcode::BLOCKED_LOCATION), "{error}");
+    let text = error.to_string();
     assert!(
-        errcode::has_code(&error, errcode::BLOCKED_LOCATION),
-        "{error}"
-    );
-    assert!(
-        !error.contains("blocked-location: blocked-location"),
+        !text.contains("blocked-location: blocked-location"),
         "doppelt kodiert: {error}"
     );
     assert!(
-        !error.contains("library path rejected"),
+        !text.contains("library path rejected"),
         "präfix ist zurück: {error}"
     );
     assert!(
-        error.contains("path must be absolute"),
+        error.detail.contains("path must be absolute"),
         "detail verloren: {error}"
     );
 }
@@ -145,13 +143,13 @@ fn read_library_folders_lehnt_symlink_und_nicht_regulaere_datei_ab() {
 
     std::os::unix::fs::symlink(&external_vdf, &target).unwrap();
     let error = read_library_folders(&steam).unwrap_err();
-    assert!(error.contains("symlink"), "error: {error}");
+    assert!(error.has_code(errcode::SYMLINK_REJECTED), "error: {error}");
     std::fs::remove_file(&target).unwrap();
 
     let dangling_target = root.join("missing-libraryfolders.vdf");
     std::os::unix::fs::symlink(&dangling_target, &target).unwrap();
     let error = read_library_folders(&steam).unwrap_err();
-    assert!(error.contains("symlink"), "error: {error}");
+    assert!(error.has_code(errcode::SYMLINK_REJECTED), "error: {error}");
     std::fs::remove_file(&target).unwrap();
 
     std::fs::create_dir(&target).unwrap();
@@ -162,7 +160,7 @@ fn read_library_folders_lehnt_symlink_und_nicht_regulaere_datei_ab() {
     std::fs::remove_file(&steamapps_vdf).unwrap();
     std::os::unix::fs::symlink(&external_vdf, &steamapps_vdf).unwrap();
     let error = read_library_folders(&steam).unwrap_err();
-    assert!(error.contains("symlink"), "error: {error}");
+    assert!(error.has_code(errcode::SYMLINK_REJECTED), "error: {error}");
     std::fs::remove_file(&steamapps_vdf).unwrap();
 
     std::fs::create_dir(&steamapps_vdf).unwrap();
@@ -199,7 +197,7 @@ fn read_library_folders_lehnt_dateien_ueber_dem_read_limit_ab() {
     file.set_len(16 * 1024 * 1024 + 1).unwrap();
 
     let error = read_library_folders(&steam).unwrap_err();
-    assert!(error.contains("size-limit-exceeded"), "error: {error}");
+    assert!(error.has_code(errcode::SIZE_LIMIT), "error: {error}");
 
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -246,7 +244,10 @@ fn getauschtes_verzeichnis_libraryfolders_wird_am_deskriptor_abgelehnt() {
     wake_worker.send(()).unwrap();
     let result = worker.join().unwrap();
     let error = result.unwrap_err();
-    assert!(error.contains("not a regular file"), "error: {error}");
+    assert!(
+        error.detail.contains("not a regular file"),
+        "error: {error}"
+    );
 
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -295,7 +296,10 @@ fn fifo_libraryfolders_blockiert_den_delete_pfad_nicht() {
         "FIFO libraryfolders.vdf blockierte den Aufruf"
     );
     let error = completed.unwrap().unwrap_err();
-    assert!(error.contains("not a regular file"), "error: {error}");
+    assert!(
+        error.detail.contains("not a regular file"),
+        "error: {error}"
+    );
 
     let _ = std::fs::remove_dir_all(&root);
 }

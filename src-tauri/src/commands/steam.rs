@@ -42,8 +42,8 @@ pub enum WriteResult {
 /// Ziel, damit `save_compat_tool` seine Tool-Autorität daran bindet.
 pub(super) struct GuardedWriteRequest<'a, F, P>
 where
-    F: FnMut() -> Result<bool, String>,
-    P: FnOnce(&Path, &str) -> Result<Option<String>, String>,
+    F: FnMut() -> Result<bool, errcode::AppError>,
+    P: FnOnce(&Path, &str) -> Result<Option<String>, errcode::AppError>,
 {
     pub(super) steam_root: &'a str,
     pub(super) allowed_steam_root: &'a Path,
@@ -61,10 +61,10 @@ where
 
 pub(super) fn run_guarded_write<F, P>(
     request: GuardedWriteRequest<'_, F, P>,
-) -> Result<WriteResult, String>
+) -> Result<WriteResult, errcode::AppError>
 where
-    F: FnMut() -> Result<bool, String>,
-    P: FnOnce(&Path, &str) -> Result<Option<String>, String>,
+    F: FnMut() -> Result<bool, errcode::AppError>,
+    P: FnOnce(&Path, &str) -> Result<Option<String>, errcode::AppError>,
 {
     let GuardedWriteRequest {
         steam_root,
@@ -84,17 +84,17 @@ where
     // Pfad hat keinen Account (FR-1).
     let is_invalid_account = |id: &str| id.parse::<u64>().map_or(true, |value| value == 0);
     if account_id.is_some_and(is_invalid_account) {
-        return Err(errcode::INVALID_ACCOUNT_ID.into());
+        return Err(errcode::AppError::new(errcode::INVALID_ACCOUNT_ID));
     }
     crate::commands::scope::parse_app_id(&app_id.to_string())
-        .map_err(|error| errcode::with_detail(errcode::INVALID_APPID, error))?;
+        .map_err(|error| errcode::AppError::with_detail(errcode::INVALID_APPID, error))?;
     ensure_size(value, MAX_PATCH_VALUE_BYTES, value_label)?;
     if process_reader()? {
-        return Err(errcode::STEAM_RUNNING.into());
+        return Err(errcode::AppError::new(errcode::STEAM_RUNNING));
     }
     let root = canonical_allowed_steam_root(steam_root, allowed_steam_root)?;
     let canon = fs::canonicalize(&target).map_err(|e| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::NOT_FOUND,
             format!("write target canonicalize: {e}"),
         )
@@ -117,9 +117,9 @@ pub(super) fn save_launch_options_inner<F>(
     backup_dir: &Path,
     allowed_steam_root: &Path,
     process_reader: &mut F,
-) -> Result<WriteResult, String>
+) -> Result<WriteResult, errcode::AppError>
 where
-    F: FnMut() -> Result<bool, String>,
+    F: FnMut() -> Result<bool, errcode::AppError>,
 {
     let app_id_str = app_id.to_string();
     run_guarded_write(GuardedWriteRequest {
@@ -170,9 +170,9 @@ pub(super) fn save_compat_tool_inner<F>(
     backup_dir: &Path,
     allowed_steam_root: &Path,
     process_reader: &mut F,
-) -> Result<WriteResult, String>
+) -> Result<WriteResult, errcode::AppError>
 where
-    F: FnMut() -> Result<bool, String>,
+    F: FnMut() -> Result<bool, errcode::AppError>,
 {
     let app_id_str = app_id.to_string();
     run_guarded_write(GuardedWriteRequest {
@@ -195,7 +195,7 @@ where
             let auth_root = target
                 .parent()
                 .and_then(Path::parent)
-                .ok_or_else(|| String::from(errcode::NOT_A_STEAM_CONFIG))?;
+                .ok_or_else(|| errcode::AppError::new(errcode::NOT_A_STEAM_CONFIG))?;
             #[cfg(target_os = "linux")]
             let steam_root_fd = open_bound_root_fd(auth_root, &mut || {})?;
             let base = steam_layout::compat_tool_mapping_path(&app_id_str);
@@ -212,7 +212,7 @@ where
                 }
                 Some(tool) => {
                     if !is_authorized_compat_tool(auth_root, &steam_root_fd, tool)? {
-                        return Err(errcode::UNKNOWN_TOOL.into());
+                        return Err(errcode::AppError::new(errcode::UNKNOWN_TOOL));
                     }
                     if current_name.as_deref() == Some(tool) {
                         return Ok(None);
@@ -234,8 +234,8 @@ where
 /// Meldung für eine fehlgeschlagene pfadbeschaffung der tauri-commands
 /// (home/app-cache). Der code `unavailable` ist der belegte präzedenzfall aus
 /// `open_backups_folder`; der rohe satz der runtime ist kein vertrag (A-04).
-fn path_resolution_error(label: &str, error: impl std::fmt::Display) -> String {
-    errcode::with_detail(
+fn path_resolution_error(label: &str, error: impl std::fmt::Display) -> errcode::AppError {
+    errcode::AppError::with_detail(
         errcode::UNAVAILABLE,
         format!("cannot resolve {label}: {error}"),
     )
@@ -243,14 +243,15 @@ fn path_resolution_error(label: &str, error: impl std::fmt::Display) -> String {
 
 /// Schreibt die startoptionen der app über das write-gate in die
 /// `localconfig.vdf` des accounts.
-async fn save_launch_options_cmd(
+#[tauri::command]
+pub async fn save_launch_options(
     app: tauri::AppHandle,
     env: tauri::State<'_, EnvironmentState>,
     steam_root: String,
     account_id: String,
     app_id: u32,
     launch_options: String,
-) -> Result<WriteResult, String> {
+) -> Result<WriteResult, errcode::AppError> {
     let backup_dir = app
         .path()
         .app_cache_dir()
@@ -273,26 +274,13 @@ async fn save_launch_options_cmd(
 }
 
 #[tauri::command]
-pub async fn save_launch_options(
-    app: tauri::AppHandle,
-    env: tauri::State<'_, EnvironmentState>,
-    steam_root: String,
-    account_id: String,
-    app_id: u32,
-    launch_options: String,
-) -> Result<WriteResult, errcode::AppError> {
-    save_launch_options_cmd(app, env, steam_root, account_id, app_id, launch_options)
-        .await
-        .map_err(errcode::AppError::from_text)
-}
-
-async fn save_compat_tool_cmd(
+pub async fn save_compat_tool(
     app: tauri::AppHandle,
     env: tauri::State<'_, EnvironmentState>,
     steam_root: String,
     app_id: u32,
     tool_name: Option<String>,
-) -> Result<WriteResult, String> {
+) -> Result<WriteResult, errcode::AppError> {
     let backup_dir = app
         .path()
         .app_cache_dir()
@@ -311,19 +299,6 @@ async fn save_compat_tool_cmd(
         )
     })
     .await
-}
-
-#[tauri::command]
-pub async fn save_compat_tool(
-    app: tauri::AppHandle,
-    env: tauri::State<'_, EnvironmentState>,
-    steam_root: String,
-    app_id: u32,
-    tool_name: Option<String>,
-) -> Result<WriteResult, errcode::AppError> {
-    save_compat_tool_cmd(app, env, steam_root, app_id, tool_name)
-        .await
-        .map_err(errcode::AppError::from_text)
 }
 
 /// Art eines config-backups. Der Wire-Name (`localconfig`, `config`) kommt aus
@@ -366,20 +341,20 @@ pub(crate) fn parse_backup_file_name(name: &str) -> Option<(ConfigBackupKind, St
 
 pub(super) fn list_config_backups_in_dir(
     backup_dir: &Path,
-) -> Result<Vec<ConfigBackupEntry>, String> {
+) -> Result<Vec<ConfigBackupEntry>, errcode::AppError> {
     // WARUM eigene Pruefung statt prepare_app_dir: die Liste darf nichts
     // anlegen (fehlender Ordner heisst "keine Backups") und muss einen
     // symlinkten Ordner als Blockade melden.
     match fs::symlink_metadata(backup_dir) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(errcode::with_detail(errcode::UNAVAILABLE, error)),
+        Err(error) => return Err(errcode::AppError::with_detail(errcode::UNAVAILABLE, error)),
         Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
-            return Err(errcode::BLOCKED.into());
+            return Err(errcode::AppError::new(errcode::BLOCKED));
         }
         Ok(_) => {}
     }
-    let entries =
-        fs::read_dir(backup_dir).map_err(|e| errcode::with_detail(errcode::UNREADABLE, e))?;
+    let entries = fs::read_dir(backup_dir)
+        .map_err(|e| errcode::AppError::with_detail(errcode::UNREADABLE, e))?;
     let mut results = Vec::new();
     for entry in entries.flatten() {
         // Ein defekter Eintrag darf die Liste nicht als Ganzes verhindern.
@@ -417,7 +392,10 @@ pub(super) fn list_config_backups_in_dir(
     Ok(results)
 }
 
-async fn list_config_backups_cmd(app: tauri::AppHandle) -> Result<Vec<ConfigBackupEntry>, String> {
+#[tauri::command]
+pub async fn list_config_backups(
+    app: tauri::AppHandle,
+) -> Result<Vec<ConfigBackupEntry>, errcode::AppError> {
     let backup_dir = app
         .path()
         .app_cache_dir()
@@ -427,19 +405,11 @@ async fn list_config_backups_cmd(app: tauri::AppHandle) -> Result<Vec<ConfigBack
 }
 
 #[tauri::command]
-pub async fn list_config_backups(
-    app: tauri::AppHandle,
-) -> Result<Vec<ConfigBackupEntry>, errcode::AppError> {
-    list_config_backups_cmd(app)
-        .await
-        .map_err(errcode::AppError::from_text)
-}
-
-async fn open_backups_folder_cmd(app: tauri::AppHandle) -> Result<(), String> {
+pub async fn open_backups_folder(app: tauri::AppHandle) -> Result<(), errcode::AppError> {
     let cache_dir = app
         .path()
         .app_cache_dir()
-        .map_err(|e| errcode::with_detail(errcode::UNAVAILABLE, e))?;
+        .map_err(|e| errcode::AppError::with_detail(errcode::UNAVAILABLE, e))?;
     #[cfg(target_os = "linux")]
     {
         // FR-7: anlegen und verengen sind blockierende io und laufen deshalb im
@@ -452,7 +422,7 @@ async fn open_backups_folder_cmd(app: tauri::AppHandle) -> Result<(), String> {
             // kanonischer Pfad, 0700). keine Wurzel heisst: der plattformpfad
             // ist unbrauchbar (interne Invariante), kein Nutzerfehler.
             let cache_root = cache_dir.parent().ok_or_else(|| {
-                errcode::with_detail(errcode::UNAVAILABLE, "app cache: no parent root")
+                errcode::AppError::with_detail(errcode::UNAVAILABLE, "app cache: no parent root")
             })?;
             let backup_dir = crate::commands::scope::prepare_app_dir(
                 &cache_dir.join("backups"),
@@ -466,13 +436,6 @@ async fn open_backups_folder_cmd(app: tauri::AppHandle) -> Result<(), String> {
         })
         .await
     }
-}
-
-#[tauri::command]
-pub async fn open_backups_folder(app: tauri::AppHandle) -> Result<(), errcode::AppError> {
-    open_backups_folder_cmd(app)
-        .await
-        .map_err(errcode::AppError::from_text)
 }
 
 #[cfg(test)]

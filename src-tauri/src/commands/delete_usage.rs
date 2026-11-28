@@ -47,12 +47,12 @@ fn read_fd_text_with_hook<F>(
     max_bytes: u64,
     hook: &mut F,
     stage: DeleteReadStage,
-) -> Result<String, String>
+) -> Result<String, errcode::AppError>
 where
     F: FnMut(DeleteReadStage, Option<&mut std::fs::File>),
 {
     let bytes = read_fd_bytes_with_hook(file, label, max_bytes, hook, stage)?;
-    String::from_utf8(bytes).map_err(|error| errcode::read_error(label, &error))
+    String::from_utf8(bytes).map_err(|error| errcode::AppError::read_error(label, &error))
 }
 
 #[cfg(target_os = "linux")]
@@ -62,7 +62,7 @@ fn read_fd_bytes_with_hook<F>(
     max_bytes: u64,
     hook: &mut F,
     stage: DeleteReadStage,
-) -> Result<Vec<u8>, String>
+) -> Result<Vec<u8>, errcode::AppError>
 where
     F: FnMut(DeleteReadStage, Option<&mut std::fs::File>),
 {
@@ -75,7 +75,7 @@ where
 fn is_app_installed_in_libraries(
     libraries: &[PathBuf],
     app_id: u32,
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, errcode::AppError> {
     let mut no_hook = |_: DeleteReadStage, _: Option<&mut std::fs::File>| {};
     is_app_installed_in_libraries_linux_with_hook(libraries, app_id, &mut no_hook)
 }
@@ -85,7 +85,7 @@ pub(super) fn is_app_installed_in_libraries_linux_with_hook<F>(
     libraries: &[PathBuf],
     app_id: u32,
     hook: &mut F,
-) -> Result<Option<String>, String>
+) -> Result<Option<String>, errcode::AppError>
 where
     F: FnMut(DeleteReadStage, Option<&mut std::fs::File>),
 {
@@ -94,7 +94,7 @@ where
             Ok(path) => path,
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => {
-                return Err(errcode::with_detail(
+                return Err(errcode::AppError::with_detail(
                     errcode::code_for_io(&error),
                     format!("cannot canonicalize Steam library: {error}"),
                 ))
@@ -108,7 +108,7 @@ where
             // manifeste tragen: überspringen statt fail (INV-2), kein fehler.
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => {
-                return Err(errcode::with_detail(
+                return Err(errcode::AppError::with_detail(
                     errcode::code_for_io(&error),
                     format!("cannot open Steam library steamapps: {error}"),
                 ))
@@ -116,14 +116,14 @@ where
         };
         let proc_dir = Path::new("/proc/self/fd").join(steamapps_fd.as_raw_fd().to_string());
         let entries = fs::read_dir(&proc_dir).map_err(|error| {
-            errcode::with_detail(
+            errcode::AppError::with_detail(
                 errcode::code_for_io(&error),
                 format!("cannot read manifest directory: {error}"),
             )
         })?;
         for entry in entries {
             let entry = entry.map_err(|error| {
-                errcode::with_detail(
+                errcode::AppError::with_detail(
                     errcode::code_for_io(&error),
                     format!("cannot read manifest entry: {error}"),
                 )
@@ -140,7 +140,7 @@ where
                 // F-04: der "wert" kommt aus dem dateisystem, nicht aus einer
                 // gepatchten eingabe; `invalid-value` zeigte der oberflaeche
                 // "unzulaessige zeichen" fuer eine fremde library-datei.
-                errcode::with_detail(
+                errcode::AppError::with_detail(
                     errcode::UNREADABLE,
                     format!("invalid app manifest filename: {name_string}"),
                 )
@@ -168,10 +168,9 @@ where
                 // Code erhalten: die Oberflaeche uebersetzt den Grund, das
                 // Detail (welche Datei) bleibt im Protokoll.
                 Err(error) => {
-                    return Err(errcode::remap_size_limit(
-                        error.into_message(),
-                        format!("manifest {name_string}"),
-                    ));
+                    return Err(error
+                        .into_error()
+                        .remap_size_limit(format!("manifest {name_string}")));
                 }
             }
         }
@@ -180,9 +179,9 @@ where
 }
 
 #[cfg(test)]
-fn read_all_shortcut_app_ids(steam_root: &Path) -> Result<HashSet<u32>, String> {
+fn read_all_shortcut_app_ids(steam_root: &Path) -> Result<HashSet<u32>, errcode::AppError> {
     let canonical_root = fs::canonicalize(steam_root).map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::code_for_io(&error),
             format!("cannot canonicalize Steam root: {error}"),
         )
@@ -202,18 +201,18 @@ fn shortcut_ids_for_account<F>(
     userdata_fd: &OwnedFd,
     entry: &fs::DirEntry,
     hook: &mut F,
-) -> Result<Option<HashSet<u32>>, String>
+) -> Result<Option<HashSet<u32>>, errcode::AppError>
 where
     F: FnMut(DeleteReadStage, Option<&mut std::fs::File>),
 {
     let entry_type = entry.file_type().map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::code_for_io(&error),
             format!("cannot inspect userdata entry: {error}"),
         )
     })?;
     if entry_type.is_symlink() {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::SYMLINK_REJECTED,
             format!("userdata entry {} is a symlink", entry.path().display()),
         ));
@@ -233,7 +232,7 @@ where
         Ok(fd) => fd,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => {
-            return Err(errcode::with_detail(
+            return Err(errcode::AppError::with_detail(
                 errcode::code_for_io(&error),
                 format!("cannot open userdata account: {error}"),
             ))
@@ -245,7 +244,7 @@ where
         // shortcuts beitragen kann.
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => {
-            return Err(errcode::with_detail(
+            return Err(errcode::AppError::with_detail(
                 errcode::code_for_io(&error),
                 format!("cannot open userdata config: {error}"),
             ))
@@ -258,7 +257,7 @@ where
         // fehlende shortcuts.vdf bleibt ein skip wie im bisherigen Pfad.
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => {
-            return Err(errcode::with_detail(
+            return Err(errcode::AppError::with_detail(
                 errcode::code_for_io(&error),
                 format!("cannot open shortcuts.vdf: {error}"),
             ))
@@ -273,18 +272,14 @@ where
         DeleteReadStage::ShortcutsBeforeRead,
     )
     .map_err(|error| {
-        if errcode::has_code(&error, errcode::SIZE_LIMIT) {
-            errcode::with_detail(errcode::SIZE_LIMIT, "shortcuts.vdf")
+        if error.has_code(errcode::SIZE_LIMIT) {
+            errcode::AppError::with_detail(errcode::SIZE_LIMIT, "shortcuts.vdf")
         } else {
-            errcode::with_detail(errcode::UNREADABLE, format!("shortcuts.vdf: {error}"))
+            errcode::AppError::with_detail(errcode::UNREADABLE, format!("shortcuts.vdf: {error}"))
         }
     })?;
-    let ids = parse_binary_shortcut_ids(&bytes).map_err(|error| {
-        errcode::with_detail(
-            errcode::UNREADABLE,
-            format!("failed to parse shortcuts.vdf: {error}"),
-        )
-    })?;
+    let ids = parse_binary_shortcut_ids(&bytes)
+        .map_err(|error| error.with_context("failed to parse shortcuts.vdf"))?;
     Ok(Some(ids))
 }
 
@@ -292,7 +287,7 @@ where
 pub(super) fn read_all_shortcut_app_ids_linux_with_hook<F>(
     steam_root_fd: &OwnedFd,
     hook: &mut F,
-) -> Result<HashSet<u32>, String>
+) -> Result<HashSet<u32>, errcode::AppError>
 where
     F: FnMut(DeleteReadStage, Option<&mut std::fs::File>),
 {
@@ -301,7 +296,7 @@ where
         // fehlendes userdata bedeutet, dass keine shortcuts bekannt sind.
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(HashSet::new()),
         Err(error) => {
-            return Err(errcode::with_detail(
+            return Err(errcode::AppError::with_detail(
                 errcode::code_for_io(&error),
                 format!("cannot open userdata directory: {error}"),
             ))
@@ -310,7 +305,7 @@ where
 
     let proc_dir = Path::new("/proc/self/fd").join(userdata_fd.as_raw_fd().to_string());
     let entries = fs::read_dir(&proc_dir).map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::code_for_io(&error),
             format!("cannot read userdata directory: {error}"),
         )
@@ -318,7 +313,7 @@ where
     let mut all_ids = HashSet::new();
     for entry in entries {
         let entry = entry.map_err(|error| {
-            errcode::with_detail(
+            errcode::AppError::with_detail(
                 errcode::code_for_io(&error),
                 format!("cannot read userdata entry: {error}"),
             )
@@ -336,9 +331,9 @@ where
 fn find_apps_using_compat_tool(
     steam_root: &Path,
     tool_name: &str,
-) -> Result<(Vec<u32>, bool), String> {
+) -> Result<(Vec<u32>, bool), errcode::AppError> {
     let canonical_root = fs::canonicalize(steam_root).map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::code_for_io(&error),
             format!("cannot canonicalize Steam root: {error}"),
         )
@@ -355,7 +350,7 @@ fn find_apps_using_compat_tool(
 fn find_block(
     tokens: &[vdf_patch::Token],
     base: &[&str],
-) -> Result<Option<(usize, usize)>, String> {
+) -> Result<Option<(usize, usize)>, errcode::AppError> {
     let (mut from, mut to) = (0, tokens.len());
     for key in base {
         let Some(entry) = vdf_patch::find_entry(tokens, from, to, key)? else {
@@ -380,7 +375,7 @@ fn collect_tool_apps(
     tool_names: &[&str],
     affected_apps: &mut Vec<u32>,
     global_default: &mut bool,
-) -> Result<(), String> {
+) -> Result<(), errcode::AppError> {
     for app_entry in vdf_patch::scan_entries(tokens, from, to)? {
         let vdf_patch::TokenKind::String(app_key) = &app_entry.key.kind else {
             continue;
@@ -428,7 +423,7 @@ pub(super) fn find_apps_using_compat_tool_linux_with_hook<F>(
     steam_root_fd: &OwnedFd,
     tool_names: &[&str],
     hook: &mut F,
-) -> Result<(Vec<u32>, bool), String>
+) -> Result<(Vec<u32>, bool), errcode::AppError>
 where
     F: FnMut(DeleteReadStage, Option<&mut std::fs::File>),
 {
@@ -436,7 +431,7 @@ where
         Ok(fd) => fd,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok((Vec::new(), false)),
         Err(error) => {
-            return Err(errcode::with_detail(
+            return Err(errcode::AppError::with_detail(
                 errcode::code_for_io(&error),
                 format!("cannot open config directory: {error}"),
             ))
@@ -447,7 +442,7 @@ where
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok((Vec::new(), false)),
         Err(error) => {
-            return Err(errcode::with_detail(
+            return Err(errcode::AppError::with_detail(
                 errcode::code_for_io(&error),
                 format!("cannot open config.vdf: {error}"),
             ))
@@ -461,10 +456,10 @@ where
         hook,
         DeleteReadStage::ConfigBeforeRead,
     )
-    .map_err(|error| errcode::remap_size_limit(error, "config.vdf"))?;
+    .map_err(|error| error.remap_size_limit("config.vdf"))?;
 
     let tokens = vdf_patch::tokenize(&content)
-        .map_err(|error| errcode::with_context("cannot tokenize config.vdf", &error))?;
+        .map_err(|error| error.with_context("cannot tokenize config.vdf"))?;
 
     let mut affected_apps = Vec::new();
     let mut global_default = false;

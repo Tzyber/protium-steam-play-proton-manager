@@ -112,7 +112,7 @@ fn environment_read_liefert_nur_freigegebene_inhalte() {
         "steamapps/common/g/game.cfg",
     ] {
         let error = read(rel).unwrap_err();
-        assert!(error.contains("blocked-location"), "{rel}: {error}");
+        assert!(error.has_code(errcode::BLOCKED_LOCATION), "{rel}: {error}");
     }
     let _ = std::fs::remove_dir_all(root);
 }
@@ -150,7 +150,7 @@ fn environment_read_file_erkennt_parent_tausch_vor_open() {
         &mut |_| {},
     );
     assert!(result.is_err(), "parent-tausch muss abbrechen: {result:?}");
-    assert!(result.unwrap_err().contains("changed while opening"));
+    assert!(result.unwrap_err().detail.contains("changed while opening"));
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(&old);
 }
@@ -191,7 +191,7 @@ fn environment_read_file_begrenzt_wachstum_des_geoeffneten_deskriptors() {
         &mut || {},
         &mut hook,
     );
-    assert!(result.unwrap_err().contains("size-limit-exceeded"));
+    assert!(result.unwrap_err().has_code(errcode::SIZE_LIMIT));
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -246,7 +246,7 @@ fn environment_read_dir_begrenzt_eintraege_auf_descriptor() {
 
     let result =
         read_environment_dir_with_hook(&state, library.to_str().unwrap(), "test", &mut || {});
-    assert!(result.unwrap_err().contains("size-limit-exceeded"));
+    assert!(result.unwrap_err().has_code(errcode::SIZE_LIMIT));
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -278,7 +278,7 @@ fn environment_read_dir_erkennt_verzeichnis_tausch_vor_open() {
         result.is_err(),
         "verzeichnis-tausch muss abbrechen: {result:?}"
     );
-    assert!(result.unwrap_err().contains("changed while opening"));
+    assert!(result.unwrap_err().detail.contains("changed while opening"));
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(&old);
 }

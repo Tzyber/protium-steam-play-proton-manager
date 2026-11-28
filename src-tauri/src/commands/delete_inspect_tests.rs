@@ -45,7 +45,7 @@ fn delete_livepruefung_verwirft_nachtraeglich_ungescopte_library() {
         &|path| path.starts_with(&steam_owned),
     )
     .unwrap_err();
-    assert!(error.contains("blocked-location"), "error: {error}");
+    assert!(error.has_code(errcode::BLOCKED_LOCATION), "error: {error}");
 
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -76,7 +76,7 @@ fn manifest_read_bleibt_am_geoeffneten_fd_bei_pfadtausch() {
         &mut before_open,
     )
     .unwrap_err();
-    assert!(error.contains("size-limit-exceeded"), "error: {error}");
+    assert!(error.has_code(errcode::SIZE_LIMIT), "error: {error}");
 
     std::fs::write(&manifest, "\"AppState\" { \"appid\" \"570\" }").unwrap();
     let after_path = manifest.clone();
@@ -155,9 +155,9 @@ fn inspect_deletion_target_schuetzt_vor_falschen_loeschungen() {
         &|_| true,
     )
     .unwrap_err();
-    assert!(err.contains("currently installed"), "err: {err}");
+    assert!(err.detail.contains("currently installed"), "err: {err}");
     assert!(
-        err.contains("Dota 2"),
+        err.detail.contains("Dota 2"),
         "fehler muss den spielnamen nennen: {err}"
     );
 
@@ -176,7 +176,7 @@ fn inspect_deletion_target_schuetzt_vor_falschen_loeschungen() {
         &|_| true,
     )
     .unwrap_err();
-    assert!(err2.contains("non-steam shortcut"), "err: {err2}");
+    assert!(err2.detail.contains("non-steam shortcut"), "err: {err2}");
 
     // 4. GE-Proton Tool Inspektion
     let tool = tools_dir.join("GE-Proton9-27");
@@ -286,10 +286,7 @@ fn compat_tool_vdf_als_verzeichnis_laesst_die_appliste_unbekannt() {
         "GE-Proton11-4-x86_64",
     )
     .unwrap_err();
-    assert!(
-        errcode::has_code(&error, errcode::NOT_A_DIRECTORY),
-        "{error}"
-    );
+    assert!(error.has_code(errcode::NOT_A_DIRECTORY), "{error}");
 
     let inspection = inspect_deletion_target(
         steam.to_str().unwrap(),
@@ -383,10 +380,7 @@ fn fremder_pfad_suffix_traegt_unsupported_target() {
         &|_| true,
     )
     .unwrap_err();
-    assert!(
-        errcode::has_code(&error, errcode::UNSUPPORTED_TARGET),
-        "{error}"
-    );
+    assert!(error.has_code(errcode::UNSUPPORTED_TARGET), "{error}");
 
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -409,7 +403,7 @@ fn inspect_deletion_target_lehnt_target_ausserhalb_scope_ab() {
         &|p| p == steam_root_path,
     );
     let err = result.unwrap_err();
-    assert!(err.contains("blocked-location"), "err: {err}");
+    assert!(err.has_code(errcode::BLOCKED_LOCATION), "err: {err}");
 
     // kontrast: scope der das target einschliesst → ok
     let steam_owned = steam.clone();
@@ -508,7 +502,10 @@ fn leerer_trash_timestamp_traegt_unreadable_mit_stabilem_detail() {
         validate_trash_target("/lib/steamapps/.protium-trash/compatdata_123_", &meta).unwrap_err();
     assert_eq!(
         error,
-        "unreadable: trash target has non-numeric timestamp: "
+        errcode::AppError::with_detail(
+            errcode::UNREADABLE,
+            "trash target has non-numeric timestamp: ",
+        )
     );
 
     let _ = std::fs::remove_dir_all(root);
@@ -577,7 +574,7 @@ fn orphan_inspektion_meldet_fremden_manifestnamen_als_unreadable() {
     )
     .unwrap_err();
 
-    assert!(errcode::has_code(&error, errcode::UNREADABLE), "{error}");
+    assert!(error.has_code(errcode::UNREADABLE), "{error}");
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -623,9 +620,9 @@ fn orphan_inspektion_bricht_bei_geschaedigter_gelisteter_library_ab() {
         &all_in_scope,
     )
     .unwrap_err();
-    assert!(error.contains("unavailable"), "error: {error}");
+    assert!(error.has_code(errcode::UNAVAILABLE), "error: {error}");
     assert!(
-        error.contains(broken.to_string_lossy().as_ref()),
+        error.detail.contains(broken.to_string_lossy().as_ref()),
         "error: {error}"
     );
 
@@ -684,10 +681,7 @@ fn trash_ziel_ablehnungen_tragen_ihren_code() {
     ];
     for (path, code) in &cases {
         let error = validate_trash_target(path, &meta).unwrap_err();
-        assert!(
-            errcode::has_code(&error, code),
-            "{path}: unerwarteter fehler: {error}"
-        );
+        assert!(error.has_code(code), "{path}: unerwarteter fehler: {error}");
     }
 
     // ein verzeichnis, das als symlink vorliegt (die funktion prüft die
@@ -698,7 +692,7 @@ fn trash_ziel_ablehnungen_tragen_ihren_code() {
     let error =
         validate_trash_target(&format!("{base}compatdata_570_100"), &link_meta).unwrap_err();
     assert!(
-        errcode::has_code(&error, errcode::SYMLINK_REJECTED),
+        error.has_code(errcode::SYMLINK_REJECTED),
         "unerwarteter fehler: {error}"
     );
 
@@ -708,7 +702,7 @@ fn trash_ziel_ablehnungen_tragen_ihren_code() {
     let file_meta = std::fs::symlink_metadata(&file).unwrap();
     assert_eq!(
         validate_trash_target(&format!("{base}compatdata_570_100"), &file_meta).unwrap_err(),
-        errcode::NOT_A_DIRECTORY
+        errcode::AppError::new(errcode::NOT_A_DIRECTORY)
     );
 
     let _ = std::fs::remove_dir_all(root);
@@ -786,10 +780,7 @@ fn trash_inspektion_prueft_gelistete_libraries_und_defekte_libraries_fail_closed
         &all_in_scope,
     )
     .unwrap_err();
-    assert!(
-        errcode::has_code(&non_num_err, errcode::UNREADABLE),
-        "{non_num_err}"
-    );
+    assert!(non_num_err.has_code(errcode::UNREADABLE), "{non_num_err}");
     let missing_err = inspect_deletion_target(
         steam.to_str().unwrap(),
         DeleteTargetType::Trash,
@@ -797,10 +788,7 @@ fn trash_inspektion_prueft_gelistete_libraries_und_defekte_libraries_fail_closed
         &all_in_scope,
     )
     .unwrap_err();
-    assert!(
-        errcode::has_code(&missing_err, errcode::NOT_FOUND),
-        "{missing_err}"
-    );
+    assert!(missing_err.has_code(errcode::NOT_FOUND), "{missing_err}");
     #[cfg(unix)]
     {
         let symlink_err = inspect_deletion_target(
@@ -811,7 +799,7 @@ fn trash_inspektion_prueft_gelistete_libraries_und_defekte_libraries_fail_closed
         )
         .unwrap_err();
         assert!(
-            errcode::has_code(&symlink_err, errcode::SYMLINK_REJECTED),
+            symlink_err.has_code(errcode::SYMLINK_REJECTED),
             "{symlink_err}"
         );
     }
@@ -826,7 +814,7 @@ fn trash_inspektion_prueft_gelistete_libraries_und_defekte_libraries_fail_closed
         )
         .unwrap_err();
         assert!(
-            errcode::has_code(&error, errcode::LIBRARY_NOT_LISTED),
+            error.has_code(errcode::LIBRARY_NOT_LISTED),
             "{}: {error}",
             target.display()
         );
@@ -841,12 +829,11 @@ fn trash_inspektion_prueft_gelistete_libraries_und_defekte_libraries_fail_closed
         &all_in_scope,
     )
     .unwrap_err();
+    assert!(broken_err.has_code(errcode::UNAVAILABLE), "{broken_err}");
     assert!(
-        errcode::has_code(&broken_err, errcode::UNAVAILABLE),
-        "{broken_err}"
-    );
-    assert!(
-        broken_err.contains(broken.to_string_lossy().as_ref()),
+        broken_err
+            .detail
+            .contains(broken.to_string_lossy().as_ref()),
         "{broken_err}"
     );
 
@@ -899,7 +886,7 @@ fn inspect_extract_leftover_prueft_muster_ort_symlink_und_aktiven_install() {
             &scope,
         )
         .unwrap_err();
-        assert!(errcode::has_code(&err, errcode::BLOCKED), "{bad:?}: {err}");
+        assert!(err.has_code(errcode::BLOCKED), "{bad:?}: {err}");
     }
 
     let loc_err = inspect_deletion_target(
@@ -909,10 +896,7 @@ fn inspect_extract_leftover_prueft_muster_ort_symlink_und_aktiven_install() {
         &scope,
     )
     .unwrap_err();
-    assert!(
-        errcode::has_code(&loc_err, errcode::BLOCKED_LOCATION),
-        "{loc_err}"
-    );
+    assert!(loc_err.has_code(errcode::BLOCKED_LOCATION), "{loc_err}");
 
     #[cfg(unix)]
     {
@@ -925,10 +909,7 @@ fn inspect_extract_leftover_prueft_muster_ort_symlink_und_aktiven_install() {
             &scope,
         )
         .unwrap_err();
-        assert!(
-            errcode::has_code(&sym_err, errcode::SYMLINK_REJECTED),
-            "{sym_err}"
-        );
+        assert!(sym_err.has_code(errcode::SYMLINK_REJECTED), "{sym_err}");
     }
 
     let own_leftover = tools.join(format!(
@@ -945,10 +926,7 @@ fn inspect_extract_leftover_prueft_muster_ort_symlink_und_aktiven_install() {
         &scope,
     )
     .unwrap_err();
-    assert!(
-        errcode::has_code(&active_err, errcode::BLOCKED),
-        "{active_err}"
-    );
+    assert!(active_err.has_code(errcode::BLOCKED), "{active_err}");
 
     let _ = std::fs::remove_dir_all(root);
 }

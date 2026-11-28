@@ -26,15 +26,15 @@ pub(super) const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
 #[cfg(target_os = "linux")]
 #[derive(Debug)]
 pub(super) enum ManifestReadError {
-    Blocked(String),
-    Unreadable(String),
+    Blocked(errcode::AppError),
+    Unreadable(errcode::AppError),
 }
 
 #[cfg(target_os = "linux")]
 impl ManifestReadError {
-    pub(super) fn into_message(self) -> String {
+    pub(super) fn into_error(self) -> errcode::AppError {
         match self {
-            Self::Blocked(message) | Self::Unreadable(message) => message,
+            Self::Blocked(error) | Self::Unreadable(error) => error,
         }
     }
 }
@@ -80,9 +80,12 @@ pub(super) fn read_app_manifest_with_hook(
             let message = format!("cannot open manifest {manifest_name}: {error}");
             return Err(
                 if matches!(error.raw_os_error(), Some(libc::ELOOP | libc::ENOTDIR)) {
-                    ManifestReadError::Blocked(errcode::with_detail(errcode::BLOCKED, message))
+                    ManifestReadError::Blocked(errcode::AppError::with_detail(
+                        errcode::BLOCKED,
+                        message,
+                    ))
                 } else {
-                    ManifestReadError::Unreadable(errcode::with_detail(
+                    ManifestReadError::Unreadable(errcode::AppError::with_detail(
                         errcode::code_for_io(&error),
                         message,
                     ))
@@ -98,12 +101,12 @@ pub(super) fn read_app_manifest_with_hook(
     })
     .map_err(unreadable)?;
     let content = String::from_utf8(bytes)
-        .map_err(|error| unreadable(errcode::read_error(&label, &error)))?;
+        .map_err(|error| unreadable(errcode::AppError::read_error(&label, &error)))?;
     // A-04: jede meldung dieses readers trägt den kanonischen code im leitfeld,
     // wie die zeile darüber (`cannot read {label}`); sonst fällt die
     // klassifikation in der oberfläche auf "unbekannt" zurück.
     let parse_error = |error| {
-        unreadable(errcode::with_detail(
+        unreadable(errcode::AppError::with_detail(
             errcode::UNREADABLE,
             format!("cannot parse manifest {manifest_name}: {error}"),
         ))
@@ -115,19 +118,19 @@ pub(super) fn read_app_manifest_with_hook(
         None => vdf_patch::get_vdf_value(&content, &["AppState", "AppId"]).map_err(parse_error)?,
     }
     .ok_or_else(|| {
-        unreadable(errcode::with_detail(
+        unreadable(errcode::AppError::with_detail(
             errcode::UNREADABLE,
             format!("manifest {manifest_name} has no AppState appid"),
         ))
     })?;
     let internal_id = crate::commands::scope::parse_app_id(internal_id.trim()).map_err(|_| {
-        unreadable(errcode::with_detail(
+        unreadable(errcode::AppError::with_detail(
             errcode::UNREADABLE,
             format!("manifest {manifest_name} has invalid appid"),
         ))
     })?;
     if internal_id != file_id {
-        return Err(ManifestReadError::Blocked(errcode::with_detail(
+        return Err(ManifestReadError::Blocked(errcode::AppError::with_detail(
             errcode::BLOCKED,
             format!(
                 "manifest {manifest_name} filename/appid mismatch ({file_id} != {internal_id})"
@@ -137,7 +140,7 @@ pub(super) fn read_app_manifest_with_hook(
     // der name wird erst nach belegter identität gelesen; die lookup-region ist
     // dieselbe wie bei `appid`, ein parsefehler hätte also schon dort gezogen.
     let name = vdf_patch::get_vdf_value(&content, &["AppState", "name"]).map_err(|error| {
-        unreadable(errcode::with_detail(
+        unreadable(errcode::AppError::with_detail(
             errcode::UNREADABLE,
             format!("cannot parse manifest name {manifest_name}: {error}"),
         ))

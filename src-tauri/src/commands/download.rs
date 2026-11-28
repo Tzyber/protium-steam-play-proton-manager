@@ -18,22 +18,25 @@ use tokio::sync::Notify;
 /// ohne das pinning wäre jede github.com-url ein download-ziel (cache-poisoning
 /// → beliebiger payload → extraktion → code-execution). redirect-ziele prüft
 /// `validate_redirect_url`, ein github.com-redirect wäre ein offener umweg.
-pub(super) fn validate_download_url(url: &str) -> Result<(), String> {
+pub(super) fn validate_download_url(url: &str) -> Result<(), errcode::AppError> {
     if url.contains('%') {
-        return Err(errcode::INVALID_URL.into());
+        return Err(errcode::AppError::new(errcode::INVALID_URL));
     }
     let parsed = reqwest::Url::parse(url).map_err(|e| {
-        errcode::with_detail(errcode::INVALID_URL, format!("invalid download URL: {e}"))
+        errcode::AppError::with_detail(errcode::INVALID_URL, format!("invalid download URL: {e}"))
     })?;
     validate_secure_url(&parsed)?;
     if parsed.query().is_some() || parsed.fragment().is_some() {
-        return Err(errcode::INVALID_URL.into());
+        return Err(errcode::AppError::new(errcode::INVALID_URL));
     }
-    let host = parsed
-        .host_str()
-        .ok_or_else(|| errcode::with_detail(errcode::INVALID_URL, "download URL has no host"))?;
+    let host = parsed.host_str().ok_or_else(|| {
+        errcode::AppError::with_detail(errcode::INVALID_URL, "download URL has no host")
+    })?;
     if !host.eq_ignore_ascii_case("github.com") {
-        return Err(errcode::with_detail(errcode::HOST_DISALLOWED, host));
+        return Err(errcode::AppError::with_detail(
+            errcode::HOST_DISALLOWED,
+            host,
+        ));
     }
 
     // pfad-pinning: GE hostet seine assets selbst; ein anderer github-pfad ist
@@ -49,14 +52,14 @@ pub(super) fn validate_download_url(url: &str) -> Result<(), String> {
         || !comps[DOWNLOAD_URL_LEADING_SEGMENT].is_empty()
         || comps[DOWNLOAD_URL_ASSET_INDEX].is_empty()
     {
-        return Err(errcode::INVALID_URL.into());
+        return Err(errcode::AppError::new(errcode::INVALID_URL));
     }
     let mut comps = comps.into_iter().skip(1);
     for expected in GE_PREFIX {
         match comps.next() {
             Some(c) if c == expected => {}
             _ => {
-                return Err(errcode::with_detail(
+                return Err(errcode::AppError::with_detail(
                     errcode::INVALID_URL,
                     "download URL outside GloriousEggroll/proton-ge-custom/releases/download",
                 ))
@@ -64,7 +67,7 @@ pub(super) fn validate_download_url(url: &str) -> Result<(), String> {
         }
     }
     if comps.next().is_none() || comps.next().is_none() || comps.next().is_some() {
-        return Err(errcode::INVALID_URL.into());
+        return Err(errcode::AppError::new(errcode::INVALID_URL));
     }
     Ok(())
 }
@@ -72,19 +75,22 @@ pub(super) fn validate_download_url(url: &str) -> Result<(), String> {
 /// redirect-ziele: nur HTTPS auf den zwei asset-CDN-hosts (redirect-pfade sind
 /// nicht steuerbar). github.com als redirect-ziel ausgeschlossen, sonst wäre
 /// das pfad-pinning über einen redirect umgehbar.
-pub(super) fn validate_redirect_url(url: &str) -> Result<(), String> {
+pub(super) fn validate_redirect_url(url: &str) -> Result<(), errcode::AppError> {
     let parsed = reqwest::Url::parse(url).map_err(|e| {
-        errcode::with_detail(errcode::INVALID_URL, format!("invalid redirect URL: {e}"))
+        errcode::AppError::with_detail(errcode::INVALID_URL, format!("invalid redirect URL: {e}"))
     })?;
     validate_secure_url(&parsed)?;
-    let host = parsed
-        .host_str()
-        .ok_or_else(|| errcode::with_detail(errcode::INVALID_URL, "redirect URL has no host"))?;
+    let host = parsed.host_str().ok_or_else(|| {
+        errcode::AppError::with_detail(errcode::INVALID_URL, "redirect URL has no host")
+    })?;
     let host = host.to_ascii_lowercase();
     if host == "objects.githubusercontent.com" || host == "release-assets.githubusercontent.com" {
         Ok(())
     } else {
-        Err(errcode::with_detail(errcode::HOST_DISALLOWED, host))
+        Err(errcode::AppError::with_detail(
+            errcode::HOST_DISALLOWED,
+            host,
+        ))
     }
 }
 
@@ -94,20 +100,20 @@ pub(super) fn validate_redirect_url(url: &str) -> Result<(), String> {
 /// Port-443-Zwang gilt nur für den Download-Pfad (`validate_secure_url`) und
 /// wird bewusst nicht auf external übertragen, dort wäre er eine
 /// Verhaltensänderung.
-pub(super) fn validate_https_credentials(parsed: &reqwest::Url) -> Result<(), String> {
+pub(super) fn validate_https_credentials(parsed: &reqwest::Url) -> Result<(), errcode::AppError> {
     if parsed.scheme() != "https" {
-        return Err(errcode::UNALLOWED_SCHEME.into());
+        return Err(errcode::AppError::new(errcode::UNALLOWED_SCHEME));
     }
     if !parsed.username().is_empty() || parsed.password().is_some() {
-        return Err(errcode::CREDENTIALS_DISALLOWED.into());
+        return Err(errcode::AppError::new(errcode::CREDENTIALS_DISALLOWED));
     }
     Ok(())
 }
 
-fn validate_secure_url(parsed: &reqwest::Url) -> Result<(), String> {
+fn validate_secure_url(parsed: &reqwest::Url) -> Result<(), errcode::AppError> {
     validate_https_credentials(parsed)?;
     if parsed.port_or_known_default() != Some(443) {
-        return Err(errcode::INVALID_URL.into());
+        return Err(errcode::AppError::new(errcode::INVALID_URL));
     }
     Ok(())
 }
@@ -188,14 +194,14 @@ const DOWNLOAD_URL_LEADING_SEGMENT: usize = 0;
 const DOWNLOAD_URL_ASSET_INDEX: usize = DOWNLOAD_URL_PATH_SEGMENTS - 1;
 const MAX_DOWNLOAD_ID_BYTES: usize = 128;
 
-pub(super) fn validate_download_id(download_id: &str) -> Result<(), String> {
+pub(super) fn validate_download_id(download_id: &str) -> Result<(), errcode::AppError> {
     if download_id.is_empty()
         || download_id.len() > MAX_DOWNLOAD_ID_BYTES
         || !download_id
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
     {
-        return Err(errcode::INVALID_ID.into());
+        return Err(errcode::AppError::new(errcode::INVALID_ID));
     }
     Ok(())
 }
@@ -203,11 +209,11 @@ pub(super) fn validate_download_id(download_id: &str) -> Result<(), String> {
 pub(super) fn register_download(
     registry: &CancelRegistry,
     download_id: &str,
-) -> Result<Arc<CancelSignal>, String> {
+) -> Result<Arc<CancelSignal>, errcode::AppError> {
     validate_download_id(download_id)?;
     let (mut map, _) = registry.lock_healing();
     if !map.is_empty() {
-        return Err(errcode::DOWNLOAD_ACTIVE.into());
+        return Err(errcode::AppError::new(errcode::DOWNLOAD_ACTIVE));
     }
     let cancel_flag = Arc::new(CancelSignal::new());
     map.insert(download_id.to_owned(), Arc::clone(&cancel_flag));
@@ -220,7 +226,7 @@ pub(super) fn register_download(
 /// github.com als redirect-ziel ausgeschlossen).
 fn build_client(
     redirect_ok: impl Fn(&str) -> bool + Send + Sync + 'static,
-) -> Result<reqwest::Client, String> {
+) -> Result<reqwest::Client, errcode::AppError> {
     const MAX_REDIRECTS: usize = 5;
 
     let policy = reqwest::redirect::Policy::custom(move |attempt| {
@@ -241,7 +247,7 @@ fn build_client(
         // intermittierend, daher die send-fehler nach retries/cancels
         .user_agent(concat!("protium/", env!("CARGO_PKG_VERSION")))
         .build()
-        .map_err(|e| errcode::with_detail(errcode::UNAVAILABLE, e))
+        .map_err(|e| errcode::AppError::with_detail(errcode::UNAVAILABLE, e))
 }
 
 /// download-kern ohne tauri-typen (cargo-testbar). crash-fest: jeder fehlerausgang
@@ -255,15 +261,16 @@ pub(super) async fn download_stream(
     cancel: &CancelSignal,
     on_progress: impl FnMut(u64, Option<u64>),
     max_bytes: u64,
-) -> Result<DownloadedFile, String> {
-    let parent = Path::new(dest)
-        .parent()
-        .ok_or_else(|| errcode::with_detail(errcode::UNAVAILABLE, "download path has no parent"))?;
-    fs::create_dir_all(parent).map_err(|e| errcode::with_detail(errcode::code_for_io(&e), e))?;
-    let directory =
-        fs::File::open(parent).map_err(|e| errcode::with_detail(errcode::code_for_io(&e), e))?;
-    let identity =
-        file_identity(&directory).map_err(|e| errcode::with_detail(errcode::code_for_io(&e), e))?;
+) -> Result<DownloadedFile, errcode::AppError> {
+    let parent = Path::new(dest).parent().ok_or_else(|| {
+        errcode::AppError::with_detail(errcode::UNAVAILABLE, "download path has no parent")
+    })?;
+    fs::create_dir_all(parent)
+        .map_err(|e| errcode::AppError::with_detail(errcode::code_for_io(&e), e))?;
+    let directory = fs::File::open(parent)
+        .map_err(|e| errcode::AppError::with_detail(errcode::code_for_io(&e), e))?;
+    let identity = file_identity(&directory)
+        .map_err(|e| errcode::AppError::with_detail(errcode::code_for_io(&e), e))?;
     download_stream_in_directory(
         url,
         redirect_ok,
@@ -288,29 +295,32 @@ pub(super) async fn download_stream_in_directory(
     cancel: &CancelSignal,
     mut on_progress: impl FnMut(u64, Option<u64>),
     storage: DownloadStorage<'_>,
-) -> Result<DownloadedFile, String> {
+) -> Result<DownloadedFile, errcode::AppError> {
     let client = build_client(redirect_ok)?;
     // stall-erkennung: sowohl der initiale header-abruf (S-06) als auch jede
     // stream-chunk-poll dürfen max. 120 s hängen, und cancel greift sofort.
     const STALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
     let resp = tokio::select! {
         biased;
-        _ = cancel.cancelled() => return Err(errcode::CANCELLED.to_owned()),
+        _ = cancel.cancelled() => return Err(errcode::AppError::new(errcode::CANCELLED)),
         result = tokio::time::timeout(STALL_TIMEOUT, client.get(url).send()) => {
             result
-                .map_err(|_| errcode::with_detail(errcode::INCOMPLETE, "download stalled"))?
-                .map_err(|e| errcode::with_detail(errcode::UNAVAILABLE, e))?
+                .map_err(|_| errcode::AppError::with_detail(errcode::INCOMPLETE, "download stalled"))?
+                .map_err(|e| errcode::AppError::with_detail(errcode::UNAVAILABLE, e))?
         }
     };
     if !resp.status().is_success() {
-        return Err(errcode::with_detail(errcode::UNAVAILABLE, resp.status()));
+        return Err(errcode::AppError::with_detail(
+            errcode::UNAVAILABLE,
+            resp.status(),
+        ));
     }
 
     // content-length-prüfung (server kann lügen, also zählt der streaming-loop
     // zusätzlich die tatsächlich geschriebenen bytes mit)
     if let Some(len) = resp.content_length() {
         if len > storage.max_bytes {
-            return Err(errcode::SIZE_LIMIT.into());
+            return Err(errcode::AppError::new(errcode::SIZE_LIMIT));
         }
     }
 
@@ -319,7 +329,7 @@ pub(super) async fn download_stream_in_directory(
         #[cfg(test)]
         storage.before_open,
     )
-    .map_err(|e| errcode::with_detail(errcode::code_for_io(&e), e))?;
+    .map_err(|e| errcode::AppError::with_detail(errcode::code_for_io(&e), e))?;
     let mut file = tokio::fs::File::from_std(std_file);
     let mut hasher = Sha512::new();
     let content_length = resp.content_length();
@@ -331,32 +341,33 @@ pub(super) async fn download_stream_in_directory(
         // (select auf das notify-signal statt nur synchroner flag-check)
         let chunk = tokio::select! {
             biased;
-            _ = cancel.cancelled() => return Err(errcode::CANCELLED.to_owned()),
+            _ = cancel.cancelled() => return Err(errcode::AppError::new(errcode::CANCELLED)),
             result = tokio::time::timeout(STALL_TIMEOUT, stream.next()) => {
-                result.map_err(|_| errcode::with_detail(errcode::INCOMPLETE, "download stalled"))?
+                result.map_err(|_| errcode::AppError::with_detail(errcode::INCOMPLETE, "download stalled"))?
             }
         };
         match chunk {
             None => break,
             Some(chunk) => {
-                let chunk = chunk.map_err(|e| errcode::with_detail(errcode::UNAVAILABLE, e))?;
+                let chunk =
+                    chunk.map_err(|e| errcode::AppError::with_detail(errcode::UNAVAILABLE, e))?;
 
                 downloaded += chunk.len() as u64;
                 if downloaded > storage.max_bytes {
-                    return Err(errcode::SIZE_LIMIT.into());
+                    return Err(errcode::AppError::new(errcode::SIZE_LIMIT));
                 }
 
                 hasher.update(&chunk);
                 file.write_all(&chunk)
                     .await
-                    .map_err(|e| errcode::with_detail(errcode::code_for_io(&e), e))?;
+                    .map_err(|e| errcode::AppError::with_detail(errcode::code_for_io(&e), e))?;
                 on_progress(downloaded, content_length);
             }
         }
     }
     file.flush()
         .await
-        .map_err(|e| errcode::with_detail(errcode::code_for_io(&e), e))?;
+        .map_err(|e| errcode::AppError::with_detail(errcode::code_for_io(&e), e))?;
     let hash = crate::commands::fd::hex_lower(&hasher.finalize());
     Ok(DownloadedFile {
         hash,
@@ -456,35 +467,28 @@ pub(super) fn clear_registered_download(registry: &CancelRegistry, download_id: 
 pub(super) fn cancel_registered_download(
     registry: &CancelRegistry,
     download_id: &str,
-) -> Result<(), String> {
+) -> Result<(), errcode::AppError> {
     let (map, poisoned) = registry.lock_healing();
     if poisoned {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::UNAVAILABLE,
             "download registry poisoned",
         ));
     }
     let Some(flag) = map.get(download_id) else {
-        return Err(errcode::NOT_FOUND.into());
+        return Err(errcode::AppError::new(errcode::NOT_FOUND));
     };
     flag.cancel();
     Ok(())
 }
 
 /// markiert einen download zum abbruch; setzt das flag im aktuell registrierten Arc.
-fn cancel_download_inner(
-    state: tauri::State<'_, CancelRegistry>,
-    download_id: String,
-) -> Result<(), String> {
-    cancel_registered_download(&state, &download_id)
-}
-
 #[tauri::command]
 pub fn cancel_download(
     state: tauri::State<'_, CancelRegistry>,
     download_id: String,
 ) -> Result<(), errcode::AppError> {
-    cancel_download_inner(state, download_id).map_err(errcode::AppError::from_text)
+    cancel_registered_download(&state, &download_id)
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -521,25 +525,25 @@ pub(super) async fn fetch_sha512_text(
     url: &str,
     cancel: Arc<CancelSignal>,
 ) -> Result<String, Sha512FetchError> {
-    validate_download_url(url).map_err(Sha512FetchError::Failed)?;
+    validate_download_url(url).map_err(|error| Sha512FetchError::Failed(error.to_string()))?;
 
     let fut = async {
-        let client =
-            build_client(|u| validate_redirect_url(u).is_ok()).map_err(Sha512FetchError::Failed)?;
+        let client = build_client(|u| validate_redirect_url(u).is_ok())
+            .map_err(|error| Sha512FetchError::Failed(error.to_string()))?;
         let mut resp = client
             .get(url)
             .send()
             .await
-            .map_err(|e| errcode::with_detail(errcode::UNAVAILABLE, e));
+            .map_err(|error| errcode::AppError::with_detail(errcode::UNAVAILABLE, error));
         if resp.is_err() {
             tokio::time::sleep(SHA512_RETRY_DELAY).await;
             resp = client
                 .get(url)
                 .send()
                 .await
-                .map_err(|e| errcode::with_detail(errcode::UNAVAILABLE, e));
+                .map_err(|error| errcode::AppError::with_detail(errcode::UNAVAILABLE, error));
         }
-        let resp = resp.map_err(Sha512FetchError::Failed)?;
+        let resp = resp.map_err(|error| Sha512FetchError::Failed(error.to_string()))?;
         if !resp.status().is_success() {
             return Err(Sha512FetchError::Http(resp.status().as_u16()));
         }
@@ -553,9 +557,9 @@ pub(super) async fn fetch_sha512_text(
         }
         let body = collect_limited_body(resp.bytes_stream(), MAX_HASH_BYTES)
             .await
-            .map_err(Sha512FetchError::Failed)?;
+            .map_err(|error| Sha512FetchError::Failed(error.to_string()))?;
         String::from_utf8(body)
-            .map_err(|e| Sha512FetchError::Failed(format!("hash asset is not UTF-8: {e}")))
+            .map_err(|error| Sha512FetchError::Failed(format!("hash asset is not UTF-8: {error}")))
     };
     select_with_cancel(
         async {
@@ -574,7 +578,10 @@ pub(super) const MAX_HASH_BYTES: usize = 64 * 1024;
 /// Prüfsummen-Abruf (r-11: die Wartezeit war ein magisches Literal).
 const SHA512_RETRY_DELAY: std::time::Duration = std::time::Duration::from_secs(2);
 
-async fn collect_limited_body<S, B, E>(stream: S, max_bytes: usize) -> Result<Vec<u8>, String>
+async fn collect_limited_body<S, B, E>(
+    stream: S,
+    max_bytes: usize,
+) -> Result<Vec<u8>, errcode::AppError>
 where
     S: futures_util::Stream<Item = Result<B, E>>,
     B: AsRef<[u8]>,
@@ -583,14 +590,14 @@ where
     futures_util::pin_mut!(stream);
     let mut body = Vec::new();
     while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|e| errcode::with_detail(errcode::UNAVAILABLE, e))?;
+        let chunk =
+            chunk.map_err(|error| errcode::AppError::with_detail(errcode::UNAVAILABLE, error))?;
         let chunk = chunk.as_ref();
-        let next_len = body
-            .len()
-            .checked_add(chunk.len())
-            .ok_or_else(|| "hash asset exceeds size limit".to_string())?;
+        let next_len = body.len().checked_add(chunk.len()).ok_or_else(|| {
+            errcode::AppError::with_detail(errcode::SIZE_LIMIT, "hash asset exceeds size limit")
+        })?;
         if next_len > max_bytes {
-            return Err(errcode::SIZE_LIMIT.into());
+            return Err(errcode::AppError::new(errcode::SIZE_LIMIT));
         }
         body.extend_from_slice(chunk);
     }

@@ -87,17 +87,18 @@ fn write_atomic_at(
     target_name: &str,
     content: &[u8],
     label: &str,
-) -> Result<(), String> {
-    let dir_fd = fd::open_absolute_dir(dir).map_err(|error| errcode::label_error(label, &error))?;
+) -> Result<(), errcode::AppError> {
+    let dir_fd = fd::open_absolute_dir(dir)
+        .map_err(|error| errcode::AppError::label_error(label, &error))?;
     let tmp_name = OsString::from(format!(".{target_name}.{}.tmp", random_suffix()));
     let mut file = fd::create_exclusive_at(dir_fd.as_raw_fd(), &tmp_name, 0o600)
-        .map_err(|error| errcode::label_error(label, &error))?;
+        .map_err(|error| errcode::AppError::label_error(label, &error))?;
 
     let write_result = file.write_all(content).and_then(|()| file.sync_all());
     drop(file);
     if let Err(error) = write_result {
         let _ = fd::unlink_at(dir_fd.as_raw_fd(), &tmp_name);
-        return Err(errcode::label_error(label, &error));
+        return Err(errcode::AppError::label_error(label, &error));
     }
 
     if let Err(error) = fd::rename_at(
@@ -107,10 +108,11 @@ fn write_atomic_at(
         OsStr::new(target_name),
     ) {
         let _ = fd::unlink_at(dir_fd.as_raw_fd(), &tmp_name);
-        return Err(errcode::label_error(label, &error));
+        return Err(errcode::AppError::label_error(label, &error));
     }
 
-    fd::sync_dir_fd(dir_fd.as_raw_fd()).map_err(|error| errcode::label_error(label, &error))?;
+    fd::sync_dir_fd(dir_fd.as_raw_fd())
+        .map_err(|error| errcode::AppError::label_error(label, &error))?;
     Ok(())
 }
 
@@ -138,7 +140,7 @@ pub(crate) fn save_window_setting_at(
     dir: &Path,
     physical: (u32, u32),
     scale: f64,
-) -> Result<(), String> {
+) -> Result<(), errcode::AppError> {
     if physical.0 == 0 || physical.1 == 0 {
         return Ok(());
     }
@@ -146,61 +148,36 @@ pub(crate) fn save_window_setting_at(
     write_atomic_at(dir, WINDOW_FILE_NAME, formatted.as_bytes(), "window size")
 }
 
-pub(super) fn load_settings_at(dir: &Path) -> Result<Option<String>, String> {
-    let dir_fd =
-        fd::open_absolute_dir(dir).map_err(|error| errcode::label_error("app settings", &error))?;
+pub(super) fn load_settings_at(dir: &Path) -> Result<Option<String>, errcode::AppError> {
+    let dir_fd = fd::open_absolute_dir(dir)
+        .map_err(|error| errcode::AppError::label_error("app settings", &error))?;
     let mut file = match fd::open_file_at(dir_fd.as_raw_fd(), OsStr::new(SETTINGS_FILE_NAME)) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(errcode::label_error("app settings", &error)),
+        Err(error) => return Err(errcode::AppError::label_error("app settings", &error)),
     };
     fd::read_fd_text(&mut file, "app settings", MAX_SETTINGS_BYTES).map(Some)
 }
 
-pub(super) fn save_settings_at(dir: &Path, value: &str) -> Result<(), String> {
+pub(super) fn save_settings_at(dir: &Path, value: &str) -> Result<(), errcode::AppError> {
     ensure_size(value, MAX_SETTINGS_BYTES, "app settings")?;
     write_atomic_at(dir, SETTINGS_FILE_NAME, value.as_bytes(), "app settings")
 }
 
-async fn load_app_settings_cmd(app: tauri::AppHandle) -> Result<Option<String>, String> {
-    let config_dir = app
-        .path()
-        .app_config_dir()
-        .map_err(|error| errcode::with_detail(errcode::UNAVAILABLE, error))?;
-    {
-        spawn_blocking_io(move || {
-            let config_root = config_dir.parent().ok_or_else(|| {
-                errcode::with_detail(errcode::UNAVAILABLE, "app config: no parent root")
-            })?;
-            let prepared = prepare_app_dir(&config_dir, config_root, "app config")?;
-            load_settings_at(&prepared)
-        })
-        .await
-    }
-}
-
 #[tauri::command]
 pub async fn load_app_settings(app: tauri::AppHandle) -> Result<Option<String>, errcode::AppError> {
-    load_app_settings_cmd(app)
-        .await
-        .map_err(errcode::AppError::from_text)
-}
-
-async fn save_app_settings_cmd(app: tauri::AppHandle, value: String) -> Result<(), String> {
     let config_dir = app
         .path()
         .app_config_dir()
-        .map_err(|error| errcode::with_detail(errcode::UNAVAILABLE, error))?;
-    {
-        spawn_blocking_io(move || {
-            let config_root = config_dir.parent().ok_or_else(|| {
-                errcode::with_detail(errcode::UNAVAILABLE, "app config: no parent root")
-            })?;
-            let prepared = prepare_app_dir(&config_dir, config_root, "app config")?;
-            save_settings_at(&prepared, &value)
-        })
-        .await
-    }
+        .map_err(|error| errcode::AppError::with_detail(errcode::UNAVAILABLE, error))?;
+    spawn_blocking_io(move || {
+        let config_root = config_dir.parent().ok_or_else(|| {
+            errcode::AppError::with_detail(errcode::UNAVAILABLE, "app config: no parent root")
+        })?;
+        let prepared = prepare_app_dir(&config_dir, config_root, "app config")?;
+        load_settings_at(&prepared)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -208,9 +185,18 @@ pub async fn save_app_settings(
     app: tauri::AppHandle,
     value: String,
 ) -> Result<(), errcode::AppError> {
-    save_app_settings_cmd(app, value)
-        .await
-        .map_err(errcode::AppError::from_text)
+    let config_dir = app
+        .path()
+        .app_config_dir()
+        .map_err(|error| errcode::AppError::with_detail(errcode::UNAVAILABLE, error))?;
+    spawn_blocking_io(move || {
+        let config_root = config_dir.parent().ok_or_else(|| {
+            errcode::AppError::with_detail(errcode::UNAVAILABLE, "app config: no parent root")
+        })?;
+        let prepared = prepare_app_dir(&config_dir, config_root, "app config")?;
+        save_settings_at(&prepared, &value)
+    })
+    .await
 }
 
 #[cfg(test)]

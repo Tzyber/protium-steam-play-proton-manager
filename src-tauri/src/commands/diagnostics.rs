@@ -89,7 +89,11 @@ fn restrict_log_file_to_owner(file: &fs::File) {
     }
 }
 
-pub fn append_log_entry(log_dir: &Path, level: &str, message: &str) -> Result<(), String> {
+pub fn append_log_entry(
+    log_dir: &Path,
+    level: &str,
+    message: &str,
+) -> Result<(), errcode::AppError> {
     let _guard = lock_log();
     write_log_line(log_dir, level, message, true)
 }
@@ -252,7 +256,12 @@ fn clean_log_message(
         .replace('\n', " ")
 }
 
-fn write_log_line(log_dir: &Path, level: &str, message: &str, rotate: bool) -> Result<(), String> {
+fn write_log_line(
+    log_dir: &Path,
+    level: &str,
+    message: &str,
+    rotate: bool,
+) -> Result<(), errcode::AppError> {
     // r-14: die codes kommen als konstante aus errcode, nicht handgeformt
     // als praefix im format-string.
     //
@@ -260,15 +269,15 @@ fn write_log_line(log_dir: &Path, level: &str, message: &str, rotate: bool) -> R
     // scheitert `ensure_private_dir` beim mkdir und der Vorgang endet als
     // `unavailable` (die app-wurzel steht nicht bereit), nicht als lesefehler.
     ensure_private_dir(log_dir)
-        .map_err(|error| errcode::with_detail(errcode::UNAVAILABLE, error))?;
+        .map_err(|error| errcode::AppError::with_detail(errcode::UNAVAILABLE, error))?;
     if rotate {
         rotate_logs_if_needed(log_dir);
     }
     let main_log = log_dir.join("protium.log");
     let mut file = open_log_file(&main_log)
-        .map_err(|error| errcode::with_detail(errcode::UNREADABLE, error))?;
+        .map_err(|error| errcode::AppError::with_detail(errcode::UNREADABLE, error))?;
     if !file.metadata().map(|m| m.is_file()).unwrap_or(false) {
-        return Err(errcode::BLOCKED.into());
+        return Err(errcode::AppError::new(errcode::BLOCKED));
     }
     restrict_log_file_to_owner(&file);
 
@@ -289,7 +298,7 @@ fn write_log_line(log_dir: &Path, level: &str, message: &str, rotate: bool) -> R
         user.as_deref(),
     );
     writeln!(file, "[{now}] [{clean_level}] {clean_msg}").map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::UNAVAILABLE,
             format!("cannot write to log file: {error}"),
         )
@@ -304,7 +313,7 @@ pub const MAX_LOG_TAIL_BYTES: u64 = 32 * 1024;
 /// nichts passiert), kein Fehler; ein Symlink oder Nicht-Datei ist blockiert.
 /// Der Start liegt auf einer beliebigen Byteposition: begonnene Zeilen werden
 /// verworfen, statt mitten in einer UTF-8-Sequenz zu scheitern.
-pub fn read_log_tail_from_dir(log_dir: &Path) -> Result<String, String> {
+pub fn read_log_tail_from_dir(log_dir: &Path) -> Result<String, errcode::AppError> {
     let _guard = lock_log();
     let main_log = log_dir.join("protium.log");
     let metadata = match fs::symlink_metadata(&main_log) {
@@ -312,25 +321,25 @@ pub fn read_log_tail_from_dir(log_dir: &Path) -> Result<String, String> {
         // r-10: ENOTDIR bleibt `unreadable` - anders als `write_log_line`, weil
         // das tail nichts anlegt; ein Nicht-Verzeichnis als `log_dir` ist damit
         // ein echter lesefehler des angeforderten pfads, keine fehlende app-wurzel.
-        Err(error) => return Err(errcode::with_detail(errcode::UNREADABLE, error)),
+        Err(error) => return Err(errcode::AppError::with_detail(errcode::UNREADABLE, error)),
         Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
-            return Err(errcode::BLOCKED.into());
+            return Err(errcode::AppError::new(errcode::BLOCKED));
         }
         Ok(metadata) => metadata,
     };
 
     let mut file = open_log_file_for_read(&main_log)
-        .map_err(|error| errcode::with_detail(errcode::UNREADABLE, error))?;
+        .map_err(|error| errcode::AppError::with_detail(errcode::UNREADABLE, error))?;
     let length = metadata.len();
     let start = length.saturating_sub(MAX_LOG_TAIL_BYTES);
     if start > 0 {
         file.seek(SeekFrom::Start(start))
-            .map_err(|error| errcode::with_detail(errcode::UNREADABLE, error))?;
+            .map_err(|error| errcode::AppError::with_detail(errcode::UNREADABLE, error))?;
     }
     let mut bytes = Vec::new();
     file.take(MAX_LOG_TAIL_BYTES)
         .read_to_end(&mut bytes)
-        .map_err(|error| errcode::with_detail(errcode::UNREADABLE, error))?;
+        .map_err(|error| errcode::AppError::with_detail(errcode::UNREADABLE, error))?;
     let slice = if start > 0 {
         match bytes.iter().position(|byte| *byte == b'\n') {
             Some(newline) => &bytes[newline + 1..],
@@ -342,11 +351,12 @@ pub fn read_log_tail_from_dir(log_dir: &Path) -> Result<String, String> {
     Ok(String::from_utf8_lossy(slice).into_owned())
 }
 
-async fn read_log_tail_cmd(app: tauri::AppHandle) -> Result<String, String> {
+#[tauri::command]
+pub async fn read_log_tail(app: tauri::AppHandle) -> Result<String, errcode::AppError> {
     let data_dir = app
         .path()
         .app_local_data_dir()
-        .map_err(|error| errcode::with_detail(errcode::UNAVAILABLE, error))?;
+        .map_err(|error| errcode::AppError::with_detail(errcode::UNAVAILABLE, error))?;
     spawn_blocking_io(move || {
         // FR-7: anlegen und verengen sind blockierende io und laufen deshalb im
         // blocking-pool statt auf dem Tokio-Worker.
@@ -354,13 +364,6 @@ async fn read_log_tail_cmd(app: tauri::AppHandle) -> Result<String, String> {
         read_log_tail_from_dir(&log_dir)
     })
     .await
-}
-
-#[tauri::command]
-pub async fn read_log_tail(app: tauri::AppHandle) -> Result<String, errcode::AppError> {
-    read_log_tail_cmd(app)
-        .await
-        .map_err(errcode::AppError::from_text)
 }
 
 /// Panic-Hook: schreibt in dieselbe rotierende Datei, aber nie blockierend
@@ -372,15 +375,16 @@ pub fn install_panic_hook(log_dir: std::path::PathBuf) {
     }));
 }
 
-async fn log_diagnostic_cmd(
+#[tauri::command]
+pub async fn log_diagnostic(
     app: tauri::AppHandle,
     level: String,
     message: String,
-) -> Result<(), String> {
+) -> Result<(), errcode::AppError> {
     let data_dir = app
         .path()
         .app_local_data_dir()
-        .map_err(|error| errcode::with_detail(errcode::UNAVAILABLE, error))?;
+        .map_err(|error| errcode::AppError::with_detail(errcode::UNAVAILABLE, error))?;
     spawn_blocking_io(move || {
         let log_dir = prepare_app_dir(&data_dir.join("logs"), &data_dir, "app logs")?;
         append_log_entry(&log_dir, &level, &message)
@@ -389,21 +393,11 @@ async fn log_diagnostic_cmd(
 }
 
 #[tauri::command]
-pub async fn log_diagnostic(
-    app: tauri::AppHandle,
-    level: String,
-    message: String,
-) -> Result<(), errcode::AppError> {
-    log_diagnostic_cmd(app, level, message)
-        .await
-        .map_err(errcode::AppError::from_text)
-}
-
-async fn open_logs_folder_cmd(app: tauri::AppHandle) -> Result<(), String> {
+pub async fn open_logs_folder(app: tauri::AppHandle) -> Result<(), errcode::AppError> {
     let data_dir = app
         .path()
         .app_local_data_dir()
-        .map_err(|error| errcode::with_detail(errcode::UNAVAILABLE, error))?;
+        .map_err(|error| errcode::AppError::with_detail(errcode::UNAVAILABLE, error))?;
     #[cfg(target_os = "linux")]
     {
         spawn_blocking_io(move || {
@@ -412,13 +406,6 @@ async fn open_logs_folder_cmd(app: tauri::AppHandle) -> Result<(), String> {
         })
         .await
     }
-}
-
-#[tauri::command]
-pub async fn open_logs_folder(app: tauri::AppHandle) -> Result<(), errcode::AppError> {
-    open_logs_folder_cmd(app)
-        .await
-        .map_err(errcode::AppError::from_text)
 }
 
 #[cfg(test)]

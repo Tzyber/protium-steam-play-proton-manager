@@ -124,7 +124,7 @@ fn append_mit_datei_als_log_dir_ist_unavailable() {
 
     let error = append_log_entry(&blocker, "info", "x").unwrap_err();
 
-    assert!(errcode::has_code(&error, errcode::UNAVAILABLE), "{error}");
+    assert!(error.has_code(errcode::UNAVAILABLE), "{error}");
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -138,7 +138,7 @@ fn log_tail_mit_datei_als_log_dir_ist_unreadable() {
 
     let error = read_log_tail_from_dir(&blocker).unwrap_err();
 
-    assert!(errcode::has_code(&error, errcode::UNREADABLE), "{error}");
+    assert!(error.has_code(errcode::UNREADABLE), "{error}");
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -205,7 +205,10 @@ fn log_tail_lehnt_symlink_ab() {
     fs::write(root.join("echt.log"), b"x").unwrap();
     std::os::unix::fs::symlink(root.join("echt.log"), log_dir.join("protium.log")).unwrap();
 
-    assert_eq!(read_log_tail_from_dir(&log_dir).unwrap_err(), "blocked");
+    assert_eq!(
+        read_log_tail_from_dir(&log_dir).unwrap_err(),
+        errcode::AppError::new(errcode::BLOCKED)
+    );
     let _ = fs::remove_dir_all(&root);
 }
 

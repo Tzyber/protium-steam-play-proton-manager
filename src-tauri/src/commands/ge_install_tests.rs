@@ -116,27 +116,20 @@ fn normalisiert(source: &str) -> String {
     source.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// P15/FR-2 (Review P2-1): die pipeline klopft das verschachtelte Result in
-/// dieser reihenfolge flach: der äußere fehler (scope, autorisierung, cancel)
-/// geht unverändert durch, der innere (extraktion) bekommt seinen code über
-/// `extract_error_with_code`. Ein echter pipeline-lauf ist nicht herstellbar,
-/// weil `validate_release_identity` die download-URL auf github.com pinnt und
-/// der download vor der extraktion liegt (kein lokaler server); der pin hält
-/// deshalb die stelle fest, die map selbst deckt
-/// `extract_fehler_behalten_ihren_code_statt_unavailable` ab.
+/// P15/FR-2 (Review P2-1): die pipeline reicht sowohl den äußeren fehler
+/// (scope, autorisierung, cancel) als auch den inneren fehler (extraktion) als
+/// typisierten `AppError` mit seinem kanonischen code unverändert durch, ohne
+/// einen pauschalen `unavailable`-umschluss.
 #[test]
-fn extract_pipeline_mappt_nur_den_inneren_fehler_auf_seinen_code() {
+fn extract_pipeline_reicht_beide_apperror_ebenen_unveraendert_durch() {
     let production = crate::commands::test_util::production_source(include_str!("ge_install.rs"));
     let rumpf = normalisiert(crate::commands::test_util::funktion_body(
         production,
         "async fn install_ge_proton_inner",
     ));
     assert!(
-        rumpf.contains(
-            "let (extract_result, _downloaded_file) = extract_res?; \
-             extract_result.map_err(extract_error_with_code)?;"
-        ),
-        "innerer extract-fehler läuft durch die code-map, der äußere unverändert"
+        rumpf.contains("let (extract_result, _downloaded_file) = extract_res?; extract_result?;"),
+        "äußerer und innerer AppError müssen unverändert durchgereicht werden: {rumpf}"
     );
 }
 
@@ -201,7 +194,7 @@ fn run_authorized_extract(
     root: &Path,
     tools: &Path,
     during_extract: &mut dyn FnMut(),
-) -> Result<Result<(), String>, String> {
+) -> Result<Result<(), errcode::AppError>, errcode::AppError> {
     let mut handle = ge_archive(root);
     extract_in_authorized_environment(
         state,
@@ -318,7 +311,7 @@ fn root_wechsel_waehrend_der_extraktion_verhindert_den_rename() {
 
     let error = result.unwrap().unwrap_err();
     assert!(
-        errcode::has_code(&error, errcode::BLOCKED_LOCATION),
+        error.has_code(errcode::BLOCKED_LOCATION),
         "root-wechsel muss vor dem rename abbrechen: {error}"
     );
     assert!(!tools.join(GE_NAME).exists());
@@ -457,7 +450,7 @@ fn verify_file_hash_on_disk_bricht_bei_cancel_ab() {
 
     cancel.cancel();
     let error = verify_file_hash_on_disk(&mut file, &good_hash, &cancel).unwrap_err();
-    assert_eq!(error, "cancelled");
+    assert_eq!(error, errcode::AppError::new(errcode::CANCELLED));
 
     let _ = fs::remove_dir_all(&temp_dir);
 }
@@ -482,7 +475,10 @@ fn cancel_nach_sha_vor_extract_raeumt_datei_und_registry_auf() {
 
     cancel.cancel();
     let result = cancel_before_extract(&cancel);
-    assert_eq!(result.unwrap_err(), "cancelled");
+    assert_eq!(
+        result.unwrap_err(),
+        errcode::AppError::new(errcode::CANCELLED)
+    );
     assert!(
         path.exists(),
         "cancel vor extract darf keinen später angelegten pfad löschen"
@@ -518,7 +514,7 @@ fn cancel_nach_guard_check_verhindert_extract_mutation() {
         worker_entered.wait();
         worker_release.wait();
         extract_after_cancel_check(&worker_cancel, || {
-            fs::create_dir_all(&worker_tools).map_err(|e| e.to_string())?;
+            fs::create_dir_all(&worker_tools)?;
             Ok(())
         })
     });
@@ -527,7 +523,10 @@ fn cancel_nach_guard_check_verhindert_extract_mutation() {
     cancel.cancel();
     release_closure.wait();
     let result = worker.join().unwrap();
-    assert_eq!(result.unwrap_err(), "cancelled");
+    assert_eq!(
+        result.unwrap_err(),
+        errcode::AppError::new(errcode::CANCELLED)
+    );
     assert!(!tools.exists(), "cancel vor extract darf kein ziel anlegen");
 
     let mut map = registry.0.lock().unwrap();
@@ -662,7 +661,7 @@ async fn install_ge_proton_validiert_release_tag() {
     .await;
 
     assert!(res.is_err(), "non-GE tag muss abgewiesen werden: {res:?}");
-    assert!(res.unwrap_err().contains("invalid-id"));
+    assert!(res.unwrap_err().has_code(errcode::INVALID_ID));
 
     let _ = fs::remove_dir_all(&temp_dir);
 }
@@ -734,7 +733,7 @@ async fn install_ge_proton_lehnt_existierendes_ziel_ab() {
         res.is_err(),
         "bereits existierendes Ziel muss abgewiesen werden: {res:?}"
     );
-    assert!(res.unwrap_err().contains("tool-already-exists"));
+    assert!(res.unwrap_err().has_code(errcode::TOOL_EXISTS));
 
     let _ = fs::remove_dir_all(&temp_dir);
 }
@@ -775,10 +774,13 @@ async fn install_ge_proton_meldet_extract_crash_reste_und_loescht_nicht() {
 
     let err = res.unwrap_err();
     assert!(
-        errcode::has_code(&err, errcode::INCOMPLETE),
+        err.has_code(errcode::INCOMPLETE),
         "crash-reste müssen als incomplete gemeldet werden: {err}"
     );
-    assert!(err.contains(steam_layout::EXTRACT_PREFIX), "err: {err}");
+    assert!(
+        err.detail.contains(steam_layout::EXTRACT_PREFIX),
+        "err: {err}"
+    );
     assert!(
         leftover.exists(),
         "crash-rest darf nie automatisch gelöscht werden"
@@ -789,24 +791,20 @@ async fn install_ge_proton_meldet_extract_crash_reste_und_loescht_nicht() {
 #[test]
 fn extract_fehler_behalten_ihren_code_statt_unavailable() {
     // r-09: der frühere pauschale umschluss auf unavailable hat einem abbruch
-    // oder einem belegten ziel die klasse genommen; die oberfläche zeigte
-    // "nicht verfügbar" statt "abgebrochen" oder "tool existiert bereits".
-    for code in [
-        errcode::CANCELLED,
-        errcode::TOOL_EXISTS,
-        errcode::SIZE_LIMIT,
-        errcode::SYMLINK_REJECTED,
-        errcode::BLOCKED_LOCATION,
-    ] {
-        assert_eq!(extract_error_with_code(code.to_string()), code);
-        let with_detail = errcode::with_detail(code, "detail");
-        assert_eq!(extract_error_with_code(with_detail.clone()), with_detail);
-    }
-    // ein echter restfehler ohne code bleibt unavailable mit detail
-    assert_eq!(
-        extract_error_with_code("boese".to_string()),
-        errcode::with_detail(errcode::UNAVAILABLE, "boese")
-    );
+    // oder einem belegten ziel die klasse genommen; mit AppError tragen alle
+    // extract-fehler ihren kanonischen code typsicher ohne umschluss.
+    let root = std::env::temp_dir().join(format!("test-ge-extract-codes-{}", random_suffix()));
+    let tools = root.join("compatibilitytools.d");
+    fs::create_dir_all(tools.join(GE_NAME)).unwrap();
+    let state = EnvironmentState::for_test(ge_snapshot(&root));
+
+    let exists_err = run_authorized_extract(&state, &root, &tools, &mut || {})
+        .unwrap()
+        .unwrap_err();
+    assert!(exists_err.has_code(errcode::TOOL_EXISTS), "{exists_err}");
+    assert!(!exists_err.has_code(errcode::UNAVAILABLE), "{exists_err}");
+
+    let _ = fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
@@ -840,7 +838,7 @@ async fn install_ge_proton_lehnt_unscoped_steam_root_ab() {
         res.is_err(),
         "unscoped steam_root muss abgewiesen werden: {res:?}"
     );
-    assert!(res.unwrap_err().contains("blocked-location"));
+    assert!(res.unwrap_err().has_code(errcode::BLOCKED_LOCATION));
 
     let _ = fs::remove_dir_all(&temp_dir);
 }
@@ -849,7 +847,7 @@ async fn install_ge_proton_lehnt_unscoped_steam_root_ab() {
 
 const GE_RELEASE_URL: &str = "https://github.com/GloriousEggroll/proton-ge-custom/releases/download/GE-Proton11-5/GE-Proton11-5-x86_64.tar.gz";
 
-fn ge_resolve(root: &Path) -> Result<GeInstallTargets, String> {
+fn ge_resolve(root: &Path) -> Result<GeInstallTargets, errcode::AppError> {
     resolve_ge_install_targets(
         root.to_str().unwrap(),
         TargetArch::X86_64,
@@ -872,7 +870,7 @@ fn resolve_zaehlt_einen_toten_symlink_als_belegtes_ziel() {
 
     let error = ge_resolve(&root).err().expect("fehler erwartet");
 
-    assert!(errcode::has_code(&error, errcode::TOOL_EXISTS), "{error}");
+    assert!(error.has_code(errcode::TOOL_EXISTS), "{error}");
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -898,7 +896,7 @@ fn resolve_meldet_eacces_des_zielpfads_als_unreadable() {
         return;
     }
     let error = result.err().expect("fehler erwartet");
-    assert!(errcode::has_code(&error, errcode::UNREADABLE), "{error}");
+    assert!(error.has_code(errcode::UNREADABLE), "{error}");
 }
 
 /// Ein unlesbares `compatibilitytools.d` ist ein fehler, nicht "keine reste".
@@ -919,9 +917,9 @@ fn resolve_meldet_eacces_des_toolverzeichnisses_als_unreadable() {
 
     let error = ge_resolve(&root).err().expect("fehler erwartet");
 
-    assert!(errcode::has_code(&error, errcode::UNREADABLE), "{error}");
+    assert!(error.has_code(errcode::UNREADABLE), "{error}");
     assert!(
-        error.contains("read compatibilitytools.d"),
+        error.detail.contains("read compatibilitytools.d"),
         "read_dir-zweig nicht getroffen: {error}"
     );
     let _ = fs::set_permissions(&tools, fs::Permissions::from_mode(0o700));
@@ -935,7 +933,7 @@ fn eintragsfehler_im_toolverzeichnis_wird_kodiert() {
     )))
     .unwrap_err();
 
-    assert!(errcode::has_code(&error, errcode::UNREADABLE), "{error}");
+    assert!(error.has_code(errcode::UNREADABLE), "{error}");
 }
 
 #[tokio::test]
@@ -958,16 +956,13 @@ async fn prepare_checksum_lehnt_404_ohne_bestaetigung_vor_download_ab() {
         |_| std::future::ready(Ok(false)),
         || async move {
             downloads_spy.fetch_add(1, Ordering::SeqCst);
-            Ok::<(), String>(())
+            Ok::<(), errcode::AppError>(())
         },
     )
     .await
     .unwrap_err();
 
-    assert!(
-        errcode::has_code(&err, errcode::UNVERIFIED_REJECTED),
-        "{err}"
-    );
+    assert!(err.has_code(errcode::UNVERIFIED_REJECTED), "{err}");
     assert_eq!(downloads.load(Ordering::SeqCst), 0);
 }
 
@@ -997,7 +992,7 @@ async fn prepare_checksum_laedt_nach_404_bestaetigung_und_verifiziert_unverified
         |_| std::future::ready(Ok(true)),
         || async move {
             downloads_spy.fetch_add(1, Ordering::SeqCst);
-            Ok::<fs::File, String>(fs::File::open(&path_for_dl).unwrap())
+            Ok::<fs::File, errcode::AppError>(fs::File::open(&path_for_dl).unwrap())
         },
     )
     .await
@@ -1033,15 +1028,12 @@ async fn prepare_checksum_bricht_bei_http_500_und_defektem_hash_vor_download_ab(
         |_| std::future::ready(Ok(true)),
         || async move {
             dl.fetch_add(1, Ordering::SeqCst);
-            Ok::<(), String>(())
+            Ok::<(), errcode::AppError>(())
         },
     )
     .await
     .unwrap_err();
-    assert!(
-        errcode::has_code(&http_err, errcode::CHECKSUM_FAILED),
-        "{http_err}"
-    );
+    assert!(http_err.has_code(errcode::CHECKSUM_FAILED), "{http_err}");
 
     let dl = Arc::clone(&downloads);
     let parse_err = prepare_checksum_then_download(
@@ -1053,15 +1045,12 @@ async fn prepare_checksum_bricht_bei_http_500_und_defektem_hash_vor_download_ab(
         |_| std::future::ready(Ok(true)),
         || async move {
             dl.fetch_add(1, Ordering::SeqCst);
-            Ok::<(), String>(())
+            Ok::<(), errcode::AppError>(())
         },
     )
     .await
     .unwrap_err();
-    assert!(
-        errcode::has_code(&parse_err, errcode::CHECKSUM_FAILED),
-        "{parse_err}"
-    );
+    assert!(parse_err.has_code(errcode::CHECKSUM_FAILED), "{parse_err}");
     assert_eq!(downloads.load(Ordering::SeqCst), 0);
 }
 
@@ -1104,7 +1093,7 @@ async fn prepare_checksum_laedt_bei_gueltigem_hash_und_verifiziert_auf_disk() {
         |_| std::future::ready(Ok(false)),
         || async move {
             dl.fetch_add(1, Ordering::SeqCst);
-            Ok::<fs::File, String>(fs::File::open(&path_for_dl).unwrap())
+            Ok::<fs::File, errcode::AppError>(fs::File::open(&path_for_dl).unwrap())
         },
     )
     .await

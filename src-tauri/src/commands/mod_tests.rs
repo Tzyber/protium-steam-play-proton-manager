@@ -6,11 +6,11 @@ use crate::commands::errcode;
 /// rohfehler in der oberfläche.
 #[tokio::test(flavor = "current_thread")]
 async fn join_error_traegt_unavailable() {
-    let error = spawn_blocking_io(|| -> Result<(), String> { panic!("pool kaputt") })
+    let error = spawn_blocking_io(|| -> Result<(), errcode::AppError> { panic!("pool kaputt") })
         .await
         .unwrap_err();
 
-    assert!(errcode::has_code(&error, errcode::UNAVAILABLE), "{error}");
+    assert!(error.has_code(errcode::UNAVAILABLE), "{error}");
 }
 
 // ---- B1-Pins: nur im Quelltext prüfbare Zweige und Platzierungen ----
@@ -113,27 +113,27 @@ fn prepare_app_dir_laeuft_im_blocking_pool() {
     for (source, command) in [
         (
             include_str!("diagnostics.rs"),
-            "async fn read_log_tail_cmd(",
+            "pub async fn read_log_tail(",
         ),
         (
             include_str!("diagnostics.rs"),
-            "async fn log_diagnostic_cmd(",
+            "pub async fn log_diagnostic(",
         ),
         (
             include_str!("diagnostics.rs"),
-            "async fn open_logs_folder_cmd(",
+            "pub async fn open_logs_folder(",
         ),
         (
             include_str!("steam.rs"),
-            "async fn open_backups_folder_cmd(",
+            "pub async fn open_backups_folder(",
         ),
         (
             include_str!("settings.rs"),
-            "async fn load_app_settings_cmd(",
+            "pub async fn load_app_settings(",
         ),
         (
             include_str!("settings.rs"),
-            "async fn save_app_settings_cmd(",
+            "pub async fn save_app_settings(",
         ),
     ] {
         let start = source
@@ -162,6 +162,100 @@ fn prepare_app_dir_laeuft_im_blocking_pool() {
             body.matches("prepare_app_dir(").count(),
             1,
             "prepare_app_dir mehrfach in {command}"
+        );
+    }
+}
+
+fn forbidden_transition_glue_hits(production: &str) -> Vec<&'static str> {
+    // Suchmuster über concat!, damit der Pin sich selbst nicht trifft.
+    let needles: [(&'static str, &'static str); 5] = [
+        ("cmd-wrapper", concat!("_c", "md(")),
+        ("from-text", concat!("from_", "text")),
+        ("has-known-code", concat!("has_known_", "code")),
+        ("from-string", concat!("From<String>", " for AppError")),
+        ("into-string", concat!("From<AppError>", " for String")),
+    ];
+    needles
+        .into_iter()
+        .filter_map(|(label, needle)| production.contains(needle).then_some(label))
+        .collect()
+}
+
+/// Stufe B Pin: kein Produktionsmodul unter `src-tauri/src/commands/` darf
+/// Übergangsbrücken (Command-Suffix-Wrapper, Text-Erkenner, String-Konvertierungen)
+/// oder die früheren freien String-Helfer in `errcode.rs` wiedereinführen.
+#[test]
+fn kein_string_error_wrapper_im_quelltext() {
+    // Gegenprobe: die Prüflogik erkennt jedes verbotene Muster zuverlässig.
+    assert_eq!(
+        forbidden_transition_glue_hits(concat!("fn foo_c", "md() {}")),
+        vec!["cmd-wrapper"]
+    );
+    assert_eq!(
+        forbidden_transition_glue_hits(concat!("AppError::from_", "text(x)")),
+        vec!["from-text"]
+    );
+    assert_eq!(
+        forbidden_transition_glue_hits(concat!("errcode::has_known_", "code(x)")),
+        vec!["has-known-code"]
+    );
+    assert_eq!(
+        forbidden_transition_glue_hits(concat!("impl From<String>", " for AppError {}")),
+        vec!["from-string"]
+    );
+    assert_eq!(
+        forbidden_transition_glue_hits(concat!("impl From<AppError>", " for String {}")),
+        vec!["into-string"]
+    );
+
+    let commands_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/commands");
+    let mut visited = 0usize;
+    let mut offenders = Vec::new();
+    for entry in std::fs::read_dir(&commands_dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(std::ffi::OsStr::to_str) != Some("rs") {
+            continue;
+        }
+        let file_name = path.file_name().unwrap().to_string_lossy();
+        if file_name.ends_with("_tests.rs") || file_name == "test_util.rs" {
+            continue;
+        }
+        visited += 1;
+        let text = std::fs::read_to_string(&path).unwrap();
+        let has_test_module = text.contains("\n#[cfg(test)]\n#[path =")
+            || text.contains("\n#[cfg(test)]\nmod tests {")
+            || text.contains("\n#[cfg(all(test, target_os = \"linux\"))]\n#[path =");
+        let production = if has_test_module {
+            crate::commands::test_util::production_source(&text)
+        } else {
+            text.as_str()
+        };
+        let hits = forbidden_transition_glue_hits(production);
+        if !hits.is_empty() {
+            offenders.push((file_name.into_owned(), hits));
+        }
+    }
+    assert!(
+        visited >= 25,
+        "erwartet alle Command-Module, besucht: {visited}"
+    );
+    assert!(
+        offenders.is_empty(),
+        "verbotene String-Error-Übergangsbrücken gefunden: {offenders:?}"
+    );
+
+    let errcode_prod = crate::commands::test_util::production_source(include_str!("errcode.rs"));
+    for helper in [
+        "pub(crate) fn with_detail(",
+        "pub(crate) fn has_code(",
+        "pub(crate) fn with_context(",
+        "pub(crate) fn label_error(",
+        "pub(crate) fn read_error(",
+        "pub(crate) fn remap_size_limit(",
+    ] {
+        assert!(
+            !errcode_prod.contains(helper),
+            "freier String-Helfer darf nicht zurückkehren: {helper}"
         );
     }
 }

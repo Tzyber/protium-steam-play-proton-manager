@@ -99,19 +99,19 @@ pub(super) fn open_or_create_dir_at(parent_fd: RawFd, component: &OsStr) -> io::
 pub(super) fn regular_file_usage(
     file: &std::fs::File,
     label: &str,
-) -> Result<(FdIdentity, u64), String> {
+) -> Result<(FdIdentity, u64), errcode::AppError> {
     use std::os::unix::fs::MetadataExt;
     let metadata = file.metadata().map_err(|error| {
-        errcode::with_detail(errcode::UNREADABLE, format!("cannot stat {label}: {error}"))
+        errcode::AppError::with_detail(errcode::UNREADABLE, format!("cannot stat {label}: {error}"))
     })?;
     if !metadata.is_file() {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::NOT_A_DIRECTORY,
             format!("{label} is not a regular file"),
         ));
     }
     let used_bytes = metadata.blocks().checked_mul(512).ok_or_else(|| {
-        errcode::with_detail(errcode::SIZE_LIMIT, format!("{label} block size overflows"))
+        errcode::AppError::with_detail(errcode::SIZE_LIMIT, format!("{label} block size overflows"))
     })?;
     Ok((FdIdentity::of(&metadata), used_bytes))
 }
@@ -199,18 +199,21 @@ pub(super) fn open_absolute_dir(path: &Path) -> io::Result<OwnedFd> {
     Ok(unsafe { OwnedFd::from_raw_fd(fd) })
 }
 
-pub(super) fn open_bound_root_fd<F>(canonical: &Path, hook: &mut F) -> Result<OwnedFd, String>
+pub(super) fn open_bound_root_fd<F>(
+    canonical: &Path,
+    hook: &mut F,
+) -> Result<OwnedFd, errcode::AppError>
 where
     F: FnMut() + ?Sized,
 {
     let metadata = fs::metadata(canonical).map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::code_for_io(&error),
             format!("cannot stat {} before open: {error}", canonical.display()),
         )
     })?;
     if !metadata.is_dir() {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::NOT_A_DIRECTORY,
             format!("{} is not a directory", canonical.display()),
         ));
@@ -218,13 +221,13 @@ where
     let expected = FdIdentity::of(&metadata);
     hook();
     let fd = open_absolute_dir(canonical).map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::UNREADABLE,
             format!("{} descriptor open: {error}", canonical.display()),
         )
     })?;
     let actual = fd_identity(fd.as_raw_fd()).map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::UNREADABLE,
             format!(
                 "cannot stat descriptor for {}: {error}",
@@ -233,7 +236,7 @@ where
         )
     })?;
     if actual != expected {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::TARGET_CHANGED,
             format!("{} changed while opening descriptor", canonical.display()),
         ));
@@ -314,21 +317,20 @@ pub(super) fn entry_snapshot_at(parent_fd: RawFd, name: &OsStr) -> io::Result<En
 }
 
 /// Reine Abbildung eines `readlink`-Fehlers auf einen kanonischen Code.
-pub(super) fn fd_path_error(error: &io::Error) -> String {
-    match error.kind() {
+pub(super) fn fd_path_error(error: &io::Error) -> errcode::AppError {
+    errcode::AppError::new(match error.kind() {
         io::ErrorKind::NotFound => errcode::NOT_FOUND,
         io::ErrorKind::PermissionDenied => errcode::UNREADABLE,
         _ => errcode::BLOCKED,
-    }
-    .to_string()
+    })
 }
 
 /// Prüft die rohen Bytes eines fd-Pfads. Diese Regel lebt allein hier: ein NUL
 /// oder ein `" (deleted)"`-Suffix bedeutet, dass der Deskriptor keinen
 /// benennbaren Ort mehr bezeichnet.
-pub(super) fn validate_fd_path_bytes(bytes: &[u8]) -> Result<PathBuf, String> {
+pub(super) fn validate_fd_path_bytes(bytes: &[u8]) -> Result<PathBuf, errcode::AppError> {
     if bytes.contains(&0) || bytes.ends_with(b" (deleted)") {
-        return Err(errcode::BLOCKED.to_string());
+        return Err(errcode::AppError::new(errcode::BLOCKED));
     }
     Ok(PathBuf::from(OsStr::from_bytes(bytes)))
 }
@@ -336,7 +338,7 @@ pub(super) fn validate_fd_path_bytes(bytes: &[u8]) -> Result<PathBuf, String> {
 /// Pfad eines geöffneten Deskriptors über `/proc/self/fd/<fd>`. Der Pfad ist
 /// nur eine Diagnose des Deskriptors, kein neuer Zugriffspfad: Aufrufer, die
 /// gebunden lesen wollen, lesen über `/proc/self/fd/<fd>` selbst.
-pub(super) fn read_fd_path(fd: &impl AsFd) -> Result<PathBuf, String> {
+pub(super) fn read_fd_path(fd: &impl AsFd) -> Result<PathBuf, errcode::AppError> {
     let link = Path::new("/proc/self/fd").join(fd.as_fd().as_raw_fd().to_string());
     let target = fs::read_link(&link).map_err(|error| fd_path_error(&error))?;
     validate_fd_path_bytes(target.as_os_str().as_bytes())
@@ -380,12 +382,15 @@ pub(super) fn fd_identity(fd: RawFd) -> io::Result<FdIdentity> {
     Ok(FdIdentity::from_stat(&stat))
 }
 
-pub(super) fn ensure_regular_fd(file: &std::fs::File, label: &str) -> Result<u64, String> {
+pub(super) fn ensure_regular_fd(
+    file: &std::fs::File,
+    label: &str,
+) -> Result<u64, errcode::AppError> {
     let metadata = file.metadata().map_err(|error| {
-        errcode::with_detail(errcode::UNREADABLE, format!("cannot stat {label}: {error}"))
+        errcode::AppError::with_detail(errcode::UNREADABLE, format!("cannot stat {label}: {error}"))
     })?;
     if !metadata.is_file() {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::NOT_A_DIRECTORY,
             format!("{label} is not a regular file"),
         ));
@@ -402,23 +407,23 @@ pub(super) fn read_fd_bytes(
     label: &str,
     max_bytes: u64,
     before_read: &mut dyn FnMut(&mut std::fs::File),
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, errcode::AppError> {
     let length = ensure_regular_fd(file, label)?;
     if length > max_bytes {
-        return Err(errcode::with_detail(errcode::SIZE_LIMIT, label));
+        return Err(errcode::AppError::with_detail(errcode::SIZE_LIMIT, label));
     }
     // R-03 (Audit 2026-11-17): ein interner größenüberlauf ist ein size-limit,
     // kein syntaktisch falscher identifier.
     let read_limit = max_bytes.checked_add(1).ok_or_else(|| {
-        errcode::with_detail(errcode::SIZE_LIMIT, format!("{label} read limit overflows"))
+        errcode::AppError::with_detail(errcode::SIZE_LIMIT, format!("{label} read limit overflows"))
     })?;
     before_read(file);
     let mut bytes = Vec::new();
     file.take(read_limit)
         .read_to_end(&mut bytes)
-        .map_err(|error| errcode::read_error(label, &error))?;
+        .map_err(|error| errcode::AppError::read_error(label, &error))?;
     if bytes.len() as u64 > max_bytes {
-        return Err(errcode::with_detail(errcode::SIZE_LIMIT, label));
+        return Err(errcode::AppError::with_detail(errcode::SIZE_LIMIT, label));
     }
     Ok(bytes)
 }
@@ -427,9 +432,9 @@ pub(super) fn read_fd_text(
     file: &mut std::fs::File,
     label: &str,
     max_bytes: u64,
-) -> Result<String, String> {
+) -> Result<String, errcode::AppError> {
     let bytes = read_fd_bytes(file, label, max_bytes, &mut |_| {})?;
-    String::from_utf8(bytes).map_err(|error| errcode::read_error(label, &error))
+    String::from_utf8(bytes).map_err(|error| errcode::AppError::read_error(label, &error))
 }
 
 /// Bytes als kleingeschriebener Hex-String. Drei Stellen (Token-Generierung,

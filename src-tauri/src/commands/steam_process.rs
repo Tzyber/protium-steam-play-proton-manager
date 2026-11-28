@@ -14,7 +14,7 @@ use sysinfo::{ProcessRefreshKind, RefreshKind, System};
 /// async + spawn_blocking: sync commands laufen bei tauri v2 auf dem main-thread,
 /// und dieser check steht vor JEDEM write-gate.
 #[cfg(target_os = "linux")]
-pub(super) fn is_steam_running_sync() -> Result<bool, String> {
+pub(super) fn is_steam_running_sync() -> Result<bool, errcode::AppError> {
     probe_proc(Path::new("/proc"))?;
     // nur die prozessliste refreshen, new_all() baute eine komplette
     // system-inventur (CPU/RAM/disks/netzwerk) für einen namens-check.
@@ -24,7 +24,7 @@ pub(super) fn is_steam_running_sync() -> Result<bool, String> {
         RefreshKind::nothing().with_processes(ProcessRefreshKind::nothing()),
     )
     .map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::STEAM_CHECK_UNAVAILABLE,
             format!("sysinfo process scan: {error}"),
         )
@@ -46,9 +46,9 @@ pub(super) fn is_steam_running_sync() -> Result<bool, String> {
 fn steam_running_from<'a>(
     own_pid_visible: bool,
     names: impl IntoIterator<Item = &'a OsStr>,
-) -> Result<bool, String> {
+) -> Result<bool, errcode::AppError> {
     if !own_pid_visible {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::STEAM_CHECK_UNAVAILABLE,
             format!("process list without own pid {}", std::process::id()),
         ));
@@ -59,8 +59,8 @@ fn steam_running_from<'a>(
 /// Fehlerform jedes nicht belegten Probe-Zustands: Code plus Pfad/Zustand im
 /// Detail, damit das Log den Grund zeigt und die Klasse `unavailable` bleibt.
 #[cfg(target_os = "linux")]
-fn probe_error(path: &Path, state: impl std::fmt::Display) -> String {
-    errcode::with_detail(
+fn probe_error(path: &Path, state: impl std::fmt::Display) -> errcode::AppError {
+    errcode::AppError::with_detail(
         errcode::STEAM_CHECK_UNAVAILABLE,
         format!("probe {}: {state}", path.display()),
     )
@@ -84,7 +84,7 @@ fn comm_is_kthreadd(comm: &str) -> bool {
 /// über sysinfo verwirft einzelne unlesbare Prozesse still; die Probe bleibt
 /// deshalb eine Plausibilitätsprüfung und keine Vollständigkeitsaussage.
 #[cfg(target_os = "linux")]
-fn probe_proc(root: &Path) -> Result<(), String> {
+fn probe_proc(root: &Path) -> Result<(), errcode::AppError> {
     fs::read_dir(root).map_err(|error| probe_error(root, error))?;
 
     let init = root.join("2");
@@ -139,7 +139,7 @@ fn exe_error_is_expected(kind: std::io::ErrorKind) -> bool {
 /// Parent wie `exe`. Die Entscheidung selbst liegt deshalb in
 /// `exe_error_is_expected`.
 #[cfg(target_os = "linux")]
-fn probe_exe_not_resolvable(exe: &Path) -> Result<(), String> {
+fn probe_exe_not_resolvable(exe: &Path) -> Result<(), errcode::AppError> {
     match fs::read_link(exe) {
         Err(error) if exe_error_is_expected(error.kind()) => Ok(()),
         Err(error) => Err(probe_error(exe, error)),
@@ -177,9 +177,7 @@ fn is_steam_process_name(name: &OsStr) -> bool {
 
 #[tauri::command]
 pub async fn is_steam_running() -> Result<bool, errcode::AppError> {
-    spawn_blocking_io(is_steam_running_sync)
-        .await
-        .map_err(errcode::AppError::from_text)
+    spawn_blocking_io(is_steam_running_sync).await
 }
 
 #[cfg(test)]

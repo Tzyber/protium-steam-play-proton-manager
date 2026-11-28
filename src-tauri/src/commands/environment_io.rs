@@ -19,7 +19,7 @@ const MAX_ENVIRONMENT_DIR_ENTRIES: usize = 8192;
 /// sie als zwei Wurzeln. Fremde Teilbäume (Login-Tokens und Ähnliches) fallen
 /// weg (INV-7, S-03).
 #[cfg(target_os = "linux")]
-fn reduce_compat_config(text: &str) -> Result<String, String> {
+fn reduce_compat_config(text: &str) -> Result<String, errcode::AppError> {
     vdf_patch::extract_vdf_blocks(text, &steam_layout::COMPAT_TOOL_MAPPING_BASE_PATHS)
 }
 
@@ -35,7 +35,7 @@ fn read_environment_file(
     state: &EnvironmentState,
     path: &str,
     label: &str,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, errcode::AppError> {
     read_environment_file_with_hook(state, path, label, &mut || {}, &mut |_| {})
 }
 
@@ -52,28 +52,28 @@ fn read_environment_file_with_hook(
     label: &str,
     before_open: &mut dyn FnMut(),
     after_open: &mut dyn FnMut(&mut std::fs::File),
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, errcode::AppError> {
     state.with_authorized_content(path, label, |real, read| {
         let parent = real.parent().ok_or_else(|| {
-            errcode::with_detail(
+            errcode::AppError::with_detail(
                 errcode::UNAVAILABLE,
                 format!("{label}: no parent directory"),
             )
         })?;
         let file_name = real.file_name().ok_or_else(|| {
-            errcode::with_detail(errcode::UNAVAILABLE, format!("{label}: no file name"))
+            errcode::AppError::with_detail(errcode::UNAVAILABLE, format!("{label}: no file name"))
         })?;
-        let parent_fd = open_bound_root_fd(parent, before_open)
-            .map_err(|error| errcode::with_context(label, &error))?;
+        let parent_fd =
+            open_bound_root_fd(parent, before_open).map_err(|error| error.with_context(label))?;
         let mut file = open_file_at(parent_fd.as_raw_fd(), file_name)
-            .map_err(|error| errcode::label_error(label, &error))?;
+            .map_err(|error| errcode::AppError::label_error(label, &error))?;
         after_open(&mut file);
         let bytes = read_fd_bytes(&mut file, label, MAX_ENVIRONMENT_READ_BYTES, &mut |_| {})?;
         let reduce_utf8 = |raw: Vec<u8>,
-                           reducer: fn(&str) -> Result<String, String>|
-         -> Result<Vec<u8>, String> {
+                           reducer: fn(&str) -> Result<String, errcode::AppError>|
+         -> Result<Vec<u8>, errcode::AppError> {
             let text = String::from_utf8(raw).map_err(|error| {
-                errcode::with_detail(errcode::UNREADABLE, format!("{label}: {error}"))
+                errcode::AppError::with_detail(errcode::UNREADABLE, format!("{label}: {error}"))
             })?;
             Ok(reducer(&text)?.into_bytes())
         };
@@ -91,42 +91,38 @@ fn read_environment_file_with_hook(
 pub async fn environment_exists(
     state: State<'_, EnvironmentState>,
     path: String,
-) -> Result<bool, crate::commands::errcode::AppError> {
+) -> Result<bool, errcode::AppError> {
     let state = state.inner().clone();
-    spawn_blocking_io(move || state.environment_exists(&path))
-        .await
-        .map_err(crate::commands::errcode::AppError::from_text)
+    spawn_blocking_io(move || state.environment_exists(&path)).await
 }
 
 #[tauri::command]
 pub async fn environment_read_text(
     state: State<'_, EnvironmentState>,
     path: String,
-) -> Result<String, crate::commands::errcode::AppError> {
+) -> Result<String, errcode::AppError> {
     let state = state.inner().clone();
     spawn_blocking_io(move || {
         let bytes = read_environment_file(&state, &path, "environment read text")?;
         String::from_utf8(bytes).map_err(|error| {
-            errcode::with_detail(
+            errcode::AppError::with_detail(
                 errcode::UNREADABLE,
                 format!("environment read text: {error}"),
             )
         })
     })
     .await
-    .map_err(crate::commands::errcode::AppError::from_text)
 }
 
 #[tauri::command]
 pub async fn environment_read_binary(
     state: State<'_, EnvironmentState>,
     path: String,
-) -> Result<tauri::ipc::Response, crate::commands::errcode::AppError> {
+) -> Result<tauri::ipc::Response, errcode::AppError> {
     let state = state.inner().clone();
     let bytes =
         spawn_blocking_io(move || read_environment_file(&state, &path, "environment read binary"))
-            .await
-            .map_err(crate::commands::errcode::AppError::from_text)?;
+            .await?;
     // binäre ipc-response statt serde-json-zahlen-array: cover-bytes (~100 KB)
     // wären als json-array 3-5× so groß und müssten im webview geparst werden.
     Ok(tauri::ipc::Response::new(bytes))
@@ -136,13 +132,12 @@ pub async fn environment_read_binary(
 pub async fn environment_read_dir(
     state: State<'_, EnvironmentState>,
     path: String,
-) -> Result<Vec<EnvironmentDirEntry>, crate::commands::errcode::AppError> {
+) -> Result<Vec<EnvironmentDirEntry>, errcode::AppError> {
     let state = state.inner().clone();
     spawn_blocking_io(move || {
         read_environment_dir_with_hook(&state, &path, "environment read dir", &mut || {})
     })
     .await
-    .map_err(crate::commands::errcode::AppError::from_text)
 }
 
 /// Liest eine autorisierte Verzeichnisliste unter Linux über einen gebundenen
@@ -154,23 +149,23 @@ fn read_environment_dir_with_hook(
     path: &str,
     label: &str,
     before_open: &mut dyn FnMut(),
-) -> Result<Vec<EnvironmentDirEntry>, String> {
+) -> Result<Vec<EnvironmentDirEntry>, errcode::AppError> {
     state.with_authorized_existing(path, label, |real| {
-        let dir_fd = open_bound_root_fd(&real, before_open)
-            .map_err(|error| errcode::with_context(label, &error))?;
+        let dir_fd =
+            open_bound_root_fd(&real, before_open).map_err(|error| error.with_context(label))?;
         let proc_path = Path::new("/proc/self/fd").join(dir_fd.as_raw_fd().to_string());
         let mut entries = Vec::new();
         for (index, entry) in fs::read_dir(&proc_path)
-            .map_err(|error| errcode::label_error(label, &error))?
+            .map_err(|error| errcode::AppError::label_error(label, &error))?
             .enumerate()
         {
             if index >= MAX_ENVIRONMENT_DIR_ENTRIES {
-                return Err(errcode::with_detail(errcode::SIZE_LIMIT, label));
+                return Err(errcode::AppError::with_detail(errcode::SIZE_LIMIT, label));
             }
-            let entry = entry.map_err(|error| errcode::label_error(label, &error))?;
+            let entry = entry.map_err(|error| errcode::AppError::label_error(label, &error))?;
             let file_type = entry
                 .file_type()
-                .map_err(|error| errcode::label_error(label, &error))?;
+                .map_err(|error| errcode::AppError::label_error(label, &error))?;
             entries.push(EnvironmentDirEntry {
                 name: entry.file_name().to_string_lossy().into_owned(),
                 is_directory: file_type.is_dir(),
@@ -197,16 +192,12 @@ pub(crate) struct PathIdentity {
 pub async fn path_identity(
     state: State<'_, EnvironmentState>,
     path: String,
-) -> Result<PathIdentity, crate::commands::errcode::AppError> {
+) -> Result<PathIdentity, errcode::AppError> {
     let state = state.inner().clone();
     spawn_blocking_io(move || {
         state.with_authorized_existing(&path, "path_identity", |real| {
-            let md = fs::metadata(&real).map_err(|error| {
-                errcode::with_detail(
-                    errcode::code_for_io(&error),
-                    format!("path_identity: {error}"),
-                )
-            })?;
+            let md = fs::metadata(&real)
+                .map_err(|error| errcode::AppError::label_error("path_identity", &error))?;
             use std::os::unix::fs::MetadataExt;
             let identity = (md.dev().to_string(), md.ino().to_string());
             Ok(PathIdentity {
@@ -217,7 +208,6 @@ pub async fn path_identity(
         })
     })
     .await
-    .map_err(crate::commands::errcode::AppError::from_text)
 }
 
 #[cfg(test)]

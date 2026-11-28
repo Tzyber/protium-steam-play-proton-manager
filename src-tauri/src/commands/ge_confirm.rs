@@ -14,11 +14,14 @@ pub(super) enum DialogLocale {
 
 /// Der Webview wählt nur die Sprache. Ein anderer Wert darf keinen eigenen
 /// Dialogtext einschleusen und wird nicht in die Fehlermeldung übernommen.
-pub(super) fn parse_dialog_locale(raw: &str) -> Result<DialogLocale, String> {
+pub(super) fn parse_dialog_locale(raw: &str) -> Result<DialogLocale, errcode::AppError> {
     match raw {
         "de" => Ok(DialogLocale::De),
         "en" => Ok(DialogLocale::En),
-        _ => Err(errcode::with_detail(errcode::INVALID_VALUE, "locale")),
+        _ => Err(errcode::AppError::with_detail(
+            errcode::INVALID_VALUE,
+            "locale",
+        )),
     }
 }
 
@@ -60,9 +63,9 @@ pub(super) async fn confirm_unverified_installation<Fut>(
     checksum_url: &str,
     locale: DialogLocale,
     show: impl FnOnce(UnverifiedConfirmationRequest) -> Fut,
-) -> Result<bool, String>
+) -> Result<bool, errcode::AppError>
 where
-    Fut: Future<Output = Result<bool, String>>,
+    Fut: Future<Output = Result<bool, errcode::AppError>>,
 {
     show(unverified_confirmation_request(
         release_tag,
@@ -79,7 +82,7 @@ where
 pub(super) async fn show_native_unverified_confirmation(
     app: AppHandle,
     request: UnverifiedConfirmationRequest,
-) -> Result<bool, String> {
+) -> Result<bool, errcode::AppError> {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
     let (tx, rx) = tokio::sync::oneshot::channel();
@@ -92,7 +95,7 @@ pub(super) async fn show_native_unverified_confirmation(
             let _ = tx.send(confirmed);
         });
     rx.await.map_err(|_| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::UNAVAILABLE,
             "unverified installation confirmation dropped",
         )

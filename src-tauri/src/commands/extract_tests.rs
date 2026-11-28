@@ -214,7 +214,7 @@ fn handle_extractor_parent_tausch_vor_rename_installiert_in_gebundenen_parent() 
     fs::create_dir_all(&evil).unwrap();
     let mut handle = File::open(&source).unwrap();
     let no_cancel = CancelSignal::new();
-    let mut guard_rename = |rename: &mut dyn FnMut() -> Result<(), String>| {
+    let mut guard_rename = |rename: &mut dyn FnMut() -> Result<(), errcode::AppError>| {
         fs::rename(&destination, &moved).unwrap();
         symlink(&evil, &destination).unwrap();
         assert!(!moved.join("GE-Proton11-5-x86_64").exists());
@@ -278,7 +278,7 @@ fn handle_extractor_parent_tausch_zwischen_stat_und_open_bricht_ab() {
         "tausch zwischen stat und open muss abbrechen: {result:?}"
     );
     assert!(
-        result.unwrap_err().contains("changed while opening"),
+        result.unwrap_err().detail.contains("changed while opening"),
         "meldung soll die bindung nennen"
     );
     assert!(!moved.join("GE-Proton11-5-x86_64").exists());
@@ -313,7 +313,10 @@ fn handle_extractor_cancel_raeumt_temp_auf_und_laesst_kein_ziel() {
         &mut before_bind,
         &mut |rename| rename(),
     );
-    assert_eq!(result.unwrap_err(), "cancelled");
+    assert_eq!(
+        result.unwrap_err(),
+        errcode::AppError::new(errcode::CANCELLED)
+    );
     assert!(!destination.join("GE-Proton11-5-x86_64").exists());
     let leftovers: Vec<_> = fs::read_dir(&destination)
         .unwrap()
@@ -347,7 +350,7 @@ fn installations_rename_synchronisiert_das_zielverzeichnis() {
 
 // ---- erster durchgang: link-ziele, pfadguard und der größen-cap ----
 
-fn first_pass(source: &Path, tag: &str, cap: u64) -> Result<(), String> {
+fn first_pass(source: &Path, tag: &str, cap: u64) -> Result<(), errcode::AppError> {
     let mut handle = File::open(source).unwrap();
     let no_cancel = CancelSignal::new();
     validate_archive_entries(&mut handle, tag, cap, MAX_ENTRIES, &no_cancel).map(|_total| ())
@@ -361,8 +364,8 @@ fn freier_platz_vergleich_lehnt_zu_wenig_platz_ab() {
     assert!(check_unpack_fits(1025, 1024).is_ok());
 
     let error = check_unpack_fits(1023, 1024).unwrap_err();
-    assert!(errcode::has_code(&error, errcode::SIZE_LIMIT), "{error}");
-    assert!(error.contains("insufficient free space"), "{error}");
+    assert!(error.has_code(errcode::SIZE_LIMIT), "{error}");
+    assert!(error.detail.contains("insufficient free space"), "{error}");
 }
 
 /// 6.9: geprüft wird nach der größenvalidierung (der bedarf ist die validierte
@@ -457,7 +460,7 @@ fn erster_durchgang_lehnt_hardlink_ausbruch_ab() {
     });
 
     let error = first_pass(&source, "GE-Proton11-5-x86_64", 1024).unwrap_err();
-    assert!(errcode::has_code(&error, errcode::INCOMPLETE), "{error}");
+    assert!(error.has_code(errcode::INCOMPLETE), "{error}");
     let _ = fs::remove_dir_all(source.parent().unwrap());
 }
 
@@ -523,8 +526,8 @@ fn eintrags_cap_stoppt_leere_eintraege_vor_dem_entpacken() {
             assert!(result.is_ok(), "{result:?}");
         } else {
             let error = result.unwrap_err();
-            assert!(errcode::has_code(&error, errcode::SIZE_LIMIT), "{error}");
-            assert!(error.contains("too many archive entries"), "{error}");
+            assert!(error.has_code(errcode::SIZE_LIMIT), "{error}");
+            assert!(error.detail.contains("too many archive entries"), "{error}");
             assert!(!destination.join("GE-Proton11-5-x86_64").exists());
         }
         assert_no_extract_leftovers(&destination);
@@ -553,7 +556,7 @@ fn erster_durchgang_haelt_den_groessen_cap_exakt_ein() {
             assert!(result.is_ok(), "{result:?}");
         } else {
             let error = result.unwrap_err();
-            assert!(errcode::has_code(&error, errcode::SIZE_LIMIT), "{error}");
+            assert!(error.has_code(errcode::SIZE_LIMIT), "{error}");
         }
         let _ = fs::remove_dir_all(source.parent().unwrap());
     }
@@ -590,7 +593,7 @@ fn erster_durchgang_lehnt_pfad_ausserhalb_der_wurzel_ab() {
     );
 
     let error = first_pass(&source, "GE-Proton11-5-x86_64", 1024).unwrap_err();
-    assert!(errcode::has_code(&error, errcode::INCOMPLETE), "{error}");
+    assert!(error.has_code(errcode::INCOMPLETE), "{error}");
     let _ = fs::remove_dir_all(source.parent().unwrap());
 }
 
@@ -612,7 +615,7 @@ fn erster_durchgang_lehnt_symlink_ausbruch_ab() {
     });
 
     let error = first_pass(&source, "GE-Proton11-5-x86_64", 1024).unwrap_err();
-    assert!(errcode::has_code(&error, errcode::INCOMPLETE), "{error}");
+    assert!(error.has_code(errcode::INCOMPLETE), "{error}");
     let _ = fs::remove_dir_all(source.parent().unwrap());
 }
 
@@ -636,7 +639,7 @@ fn erster_durchgang_meldet_leeres_linkziel_mit_code() {
         });
 
         let error = first_pass(&source, "GE-Proton11-5-x86_64", 1024).unwrap_err();
-        assert!(errcode::has_code(&error, errcode::INCOMPLETE), "{error}");
+        assert!(error.has_code(errcode::INCOMPLETE), "{error}");
         let _ = fs::remove_dir_all(source.parent().unwrap());
     }
 }
@@ -681,8 +684,11 @@ fn link_target_liefert_ziel_und_meldet_fehlendes_ziel() {
     let error = with_entry(&ohne_ziel, |entry| {
         link_target(entry, "hardlink").unwrap_err()
     });
-    assert!(errcode::has_code(&error, errcode::INCOMPLETE), "{error}");
-    assert!(error.contains("hardlink target is missing"), "{error}");
+    assert!(error.has_code(errcode::INCOMPLETE), "{error}");
+    assert!(
+        error.detail.contains("hardlink target is missing"),
+        "{error}"
+    );
 }
 
 /// Die vier prüfungen des ersten durchgangs liegen in `validate_entry_type`:
@@ -723,8 +729,11 @@ fn validate_entry_type_prueft_art_modus_und_link() {
         )
     })
     .unwrap_err();
-    assert!(errcode::has_code(&error, errcode::INCOMPLETE), "{error}");
-    assert!(error.contains("directory mode lacks 0o700"), "{error}");
+    assert!(error.has_code(errcode::INCOMPLETE), "{error}");
+    assert!(
+        error.detail.contains("directory mode lacks 0o700"),
+        "{error}"
+    );
 
     let mut top = tar::Header::new_gnu();
     top.set_path("GE-Proton11-5-x86_64").unwrap();
@@ -740,10 +749,7 @@ fn validate_entry_type_prueft_art_modus_und_link() {
         )
     })
     .unwrap_err();
-    assert!(
-        errcode::has_code(&error, errcode::SYMLINK_REJECTED),
-        "{error}"
-    );
+    assert!(error.has_code(errcode::SYMLINK_REJECTED), "{error}");
 
     // pin: das link-ziel wird vor der top-level-prüfung gelesen. derselbe
     // top-level-symlink ohne ziel meldet darum `incomplete` und nicht
@@ -764,11 +770,8 @@ fn validate_entry_type_prueft_art_modus_und_link() {
         )
     })
     .unwrap_err();
-    assert!(errcode::has_code(&error, errcode::INCOMPLETE), "{error}");
-    assert!(
-        !errcode::has_code(&error, errcode::SYMLINK_REJECTED),
-        "{error}"
-    );
+    assert!(error.has_code(errcode::INCOMPLETE), "{error}");
+    assert!(!error.has_code(errcode::SYMLINK_REJECTED), "{error}");
 
     let mut fifo = tar::Header::new_gnu();
     fifo.set_path("GE-Proton11-5-x86_64/fifo").unwrap();
@@ -783,8 +786,8 @@ fn validate_entry_type_prueft_art_modus_und_link() {
         )
     })
     .unwrap_err();
-    assert!(errcode::has_code(&error, errcode::INCOMPLETE), "{error}");
-    assert!(error.contains("unsupported entry type"), "{error}");
+    assert!(error.has_code(errcode::INCOMPLETE), "{error}");
+    assert!(error.detail.contains("unsupported entry type"), "{error}");
 }
 
 /// A-04/8, pin: ein kaputter eintragskopf wird als codiertes `unreadable`
@@ -805,7 +808,7 @@ fn erster_durchgang_meldet_kaputten_eintragskopf_mit_code() {
     });
 
     let error = first_pass(&source, "GE-Proton11-5-x86_64", 1024).unwrap_err();
-    assert!(errcode::has_code(&error, errcode::UNREADABLE), "{error}");
+    assert!(error.has_code(errcode::UNREADABLE), "{error}");
     let _ = fs::remove_dir_all(source.parent().unwrap());
 }
 
@@ -858,10 +861,7 @@ fn erster_durchgang_zaehlt_pax_groesse_gegen_den_cap() {
     assert_payload_header_zero_pax_4096(&source);
 
     let limited = first_pass(&source, "GE-Proton11-5-x86_64", 1024).unwrap_err();
-    assert!(
-        errcode::has_code(&limited, errcode::SIZE_LIMIT),
-        "{limited}"
-    );
+    assert!(limited.has_code(errcode::SIZE_LIMIT), "{limited}");
 
     let allowed = first_pass(&source, "GE-Proton11-5-x86_64", 4096);
     assert!(allowed.is_ok(), "{allowed:?}");
@@ -887,8 +887,8 @@ fn zweiter_durchgang_lehnt_pax_groesse_vor_dem_entpacken_ab() {
         &mut |rename| rename(),
     )
     .unwrap_err();
-    assert!(errcode::has_code(&error, errcode::SIZE_LIMIT), "{error}");
-    assert!(!errcode::has_code(&error, errcode::UNREADABLE), "{error}");
+    assert!(error.has_code(errcode::SIZE_LIMIT), "{error}");
+    assert!(!error.has_code(errcode::UNREADABLE), "{error}");
     assert!(!destination
         .join("GE-Proton11-5-x86_64/payload.bin")
         .exists());
@@ -978,8 +978,8 @@ fn erster_durchgang_lehnt_verzeichnis_ohne_0700_ab() {
             .unwrap();
     });
     let error = first_pass(&source, "GE-Proton11-5-x86_64", 1024).unwrap_err();
-    assert!(errcode::has_code(&error, errcode::INCOMPLETE), "{error}");
-    assert!(error.contains("0o700"), "{error}");
+    assert!(error.has_code(errcode::INCOMPLETE), "{error}");
+    assert!(error.detail.contains("0o700"), "{error}");
 
     let mut handle = File::open(&source).unwrap();
     let no_cancel = CancelSignal::new();
@@ -992,10 +992,7 @@ fn erster_durchgang_lehnt_verzeichnis_ohne_0700_ab() {
         &no_cancel,
     );
     let installed = installed.unwrap_err();
-    assert!(
-        errcode::has_code(&installed, errcode::INCOMPLETE),
-        "{installed}"
-    );
+    assert!(installed.has_code(errcode::INCOMPLETE), "{installed}");
     assert!(!destination.join("GE-Proton11-5-x86_64").exists());
     assert_no_extract_leftovers(&destination);
     let _ = fs::remove_dir_all(source.parent().unwrap());
@@ -1114,11 +1111,11 @@ fn entpacken_lehnt_symlink_kette_aus_dem_baum_ab() {
         &no_cancel,
     )
     .unwrap_err();
+    assert!(error.has_code(errcode::SYMLINK_REJECTED), "{error}");
     assert!(
-        errcode::has_code(&error, errcode::SYMLINK_REJECTED),
+        error.detail.contains("symlink target leaves archive"),
         "{error}"
     );
-    assert!(error.contains("symlink target leaves archive"), "{error}");
     assert!(!destination.join("GE-Proton11-5-x86_64").exists());
     assert!(
         destination.exists(),
@@ -1162,11 +1159,8 @@ fn entpacken_lehnt_dangling_symlink_ab() {
         &no_cancel,
     )
     .unwrap_err();
-    assert!(
-        errcode::has_code(&error, errcode::SYMLINK_REJECTED),
-        "{error}"
-    );
-    assert!(error.contains("resolve symlink"), "{error}");
+    assert!(error.has_code(errcode::SYMLINK_REJECTED), "{error}");
+    assert!(error.detail.contains("resolve symlink"), "{error}");
     assert!(!destination.join("GE-Proton11-5-x86_64").exists());
     assert_no_extract_leftovers(&destination);
     let _ = fs::remove_dir_all(source.parent().unwrap());

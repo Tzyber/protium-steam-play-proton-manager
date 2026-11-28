@@ -109,7 +109,7 @@ fn open_bound_root_fd_meldet_fehlenden_ordner_als_not_found() {
     let fixture = Fixture::new("bound-missing");
     let missing = fixture.root.join("fehlt");
     let error = open_bound_root_fd(&missing, &mut || {}).unwrap_err();
-    assert!(errcode::has_code(&error, errcode::NOT_FOUND), "{error}");
+    assert!(error.has_code(errcode::NOT_FOUND), "{error}");
 }
 
 #[test]
@@ -118,10 +118,7 @@ fn open_bound_root_fd_meldet_eine_datei_als_not_a_directory() {
     let file = fixture.root.join("datei");
     fs::write(&file, "x").unwrap();
     let error = open_bound_root_fd(&file, &mut || {}).unwrap_err();
-    assert!(
-        errcode::has_code(&error, errcode::NOT_A_DIRECTORY),
-        "{error}"
-    );
+    assert!(error.has_code(errcode::NOT_A_DIRECTORY), "{error}");
 }
 
 #[test]
@@ -135,7 +132,7 @@ fn open_bound_root_fd_lehnt_einen_symlink_als_wurzel_ab() {
     // metadata folgt dem verweis, der O_NOFOLLOW-open nicht: der aufruf muss
     // fehlschlagen statt einen deskriptor mit fremder identitaet zu liefern.
     let error = open_bound_root_fd(&link, &mut || {}).unwrap_err();
-    assert!(errcode::has_code(&error, errcode::UNREADABLE), "{error}");
+    assert!(error.has_code(errcode::UNREADABLE), "{error}");
 }
 
 #[test]
@@ -173,10 +170,7 @@ fn open_bound_root_fd_bricht_bei_identitaetswechsel_ab() {
     })
     .unwrap_err();
 
-    assert!(
-        errcode::has_code(&error, errcode::TARGET_CHANGED),
-        "{error}"
-    );
+    assert!(error.has_code(errcode::TARGET_CHANGED), "{error}");
 }
 
 #[test]
@@ -201,8 +195,8 @@ fn read_fd_bytes_lehnt_eine_datei_ueber_max_bytes_ab() {
     let mut file = fs::File::open(&path).unwrap();
     let error = read_fd_bytes(&mut file, "fixture", 16, &mut |_| {}).unwrap_err();
 
-    assert!(errcode::has_code(&error, errcode::SIZE_LIMIT), "{error}");
-    assert!(error.contains("fixture"), "{error}");
+    assert!(error.has_code(errcode::SIZE_LIMIT), "{error}");
+    assert!(error.detail.contains("fixture"), "{error}");
 }
 
 #[test]
@@ -216,7 +210,7 @@ fn read_fd_bytes_meldet_einen_internen_overflow_als_size_limit() {
     // produktionsaufrufer bleiben darunter, der zweig ist nur hier erreichbar.
     let error = read_fd_bytes(&mut file, "fixture", u64::MAX, &mut |_| {}).unwrap_err();
 
-    assert!(errcode::has_code(&error, errcode::SIZE_LIMIT), "{error}");
+    assert!(error.has_code(errcode::SIZE_LIMIT), "{error}");
 }
 
 #[test]
@@ -248,7 +242,7 @@ fn read_fd_bytes_prueft_die_groesse_nach_dem_lesen_erneut() {
     })
     .unwrap_err();
 
-    assert!(errcode::has_code(&error, errcode::SIZE_LIMIT), "{error}");
+    assert!(error.has_code(errcode::SIZE_LIMIT), "{error}");
 }
 
 #[test]
@@ -258,10 +252,7 @@ fn read_fd_bytes_lehnt_ein_verzeichnis_ab() {
 
     let error = read_fd_bytes(&mut dir, "fixture", 16, &mut |_| {}).unwrap_err();
 
-    assert!(
-        errcode::has_code(&error, errcode::NOT_A_DIRECTORY),
-        "{error}"
-    );
+    assert!(error.has_code(errcode::NOT_A_DIRECTORY), "{error}");
 }
 
 #[test]
@@ -424,18 +415,21 @@ fn read_fd_path_meldet_ein_geloeschtes_verzeichnis_als_blocked() {
     let fd = open_absolute_dir(&dir).unwrap();
     fs::remove_dir(&dir).unwrap();
 
-    assert_eq!(read_fd_path(&fd).unwrap_err(), errcode::BLOCKED);
+    assert_eq!(
+        read_fd_path(&fd).unwrap_err(),
+        errcode::AppError::new(errcode::BLOCKED)
+    );
 }
 
 #[test]
 fn validate_fd_path_bytes_lehnt_nul_und_deleted_ab() {
     assert_eq!(
         validate_fd_path_bytes(b"/a\0b").unwrap_err(),
-        errcode::BLOCKED
+        errcode::AppError::new(errcode::BLOCKED)
     );
     assert_eq!(
         validate_fd_path_bytes(b"/a (deleted)").unwrap_err(),
-        errcode::BLOCKED
+        errcode::AppError::new(errcode::BLOCKED)
     );
     assert_eq!(validate_fd_path_bytes(b"/a").unwrap(), Path::new("/a"));
 }
@@ -447,7 +441,11 @@ fn fd_path_error_mappt_not_found_permission_und_sonstige() {
         (io::ErrorKind::PermissionDenied, errcode::UNREADABLE),
         (io::ErrorKind::BrokenPipe, errcode::BLOCKED),
     ] {
-        assert_eq!(fd_path_error(&io::Error::from(kind)), expected, "{kind:?}");
+        assert_eq!(
+            fd_path_error(&io::Error::from(kind)),
+            errcode::AppError::new(expected),
+            "{kind:?}"
+        );
     }
 }
 
@@ -583,10 +581,7 @@ fn regular_file_usage_liefert_identitaet_und_bloecke_und_weist_nicht_regulaere_a
     // Verzeichnis wird abgewiesen.
     let dir_handle = fs::File::open(&dir).unwrap();
     let dir_err = regular_file_usage(&dir_handle, "verzeichnis").unwrap_err();
-    assert!(
-        errcode::has_code(&dir_err, errcode::NOT_A_DIRECTORY),
-        "{dir_err}"
-    );
+    assert!(dir_err.has_code(errcode::NOT_A_DIRECTORY), "{dir_err}");
 
     // Symlink-Deskriptor (O_PATH | O_NOFOLLOW) wird ebenfalls abgewiesen.
     let link_path = dir.join("verweis");
@@ -604,8 +599,5 @@ fn regular_file_usage_liefert_identitaet_und_bloecke_und_weist_nicht_regulaere_a
     assert!(raw_link_fd >= 0, "O_PATH-Open auf Symlink muss gelingen");
     let link_file = unsafe { fs::File::from_raw_fd(raw_link_fd) };
     let link_err = regular_file_usage(&link_file, "verweis").unwrap_err();
-    assert!(
-        errcode::has_code(&link_err, errcode::NOT_A_DIRECTORY),
-        "{link_err}"
-    );
+    assert!(link_err.has_code(errcode::NOT_A_DIRECTORY), "{link_err}");
 }

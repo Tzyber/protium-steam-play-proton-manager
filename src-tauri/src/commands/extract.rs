@@ -13,11 +13,11 @@ use std::path::{Component, Path, PathBuf};
 /// Freier-Platz-Regel (6.9): die validierten Entpack-Bytes müssen am Ziel frei
 /// sein. Rein rechnerisch und damit ohne Syscall testbar; `free_bytes_at`
 /// liefert nur die Zahl. Gleich viel Platz bleibt erlaubt.
-fn check_unpack_fits(free_bytes: u64, needed_bytes: u64) -> Result<(), String> {
+fn check_unpack_fits(free_bytes: u64, needed_bytes: u64) -> Result<(), errcode::AppError> {
     if free_bytes >= needed_bytes {
         return Ok(());
     }
-    Err(errcode::with_detail(
+    Err(errcode::AppError::with_detail(
         errcode::SIZE_LIMIT,
         format!("insufficient free space: {free_bytes} < {needed_bytes}"),
     ))
@@ -27,18 +27,18 @@ fn check_unpack_fits(free_bytes: u64, needed_bytes: u64) -> Result<(), String> {
 /// ist nicht injizierbar: gepinnt ist ausschließlich `check_unpack_fits`, der
 /// Wrapper selbst bleibt ungetestet.
 #[cfg(target_os = "linux")]
-fn free_bytes_at(path: &Path) -> Result<u64, String> {
+fn free_bytes_at(path: &Path) -> Result<u64, errcode::AppError> {
     use std::os::unix::ffi::OsStrExt;
 
     let raw = std::ffi::CString::new(path.as_os_str().as_bytes()).map_err(|error| {
-        errcode::with_detail(errcode::UNREADABLE, format!("statvfs path: {error}"))
+        errcode::AppError::with_detail(errcode::UNREADABLE, format!("statvfs path: {error}"))
     })?;
     // SAFETY: `raw` ist ein gültiger NUL-terminierter Pfad und `stat` ein
     // vollständig initialisierter `statvfs`-Puffer; `statvfs` schreibt nur
     // hinein.
     let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
     if unsafe { libc::statvfs(raw.as_ptr(), &mut stat) } != 0 {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::UNREADABLE,
             format!("statvfs {:?}: {}", path, std::io::Error::last_os_error()),
         ));
@@ -51,21 +51,25 @@ fn free_bytes_at(path: &Path) -> Result<u64, String> {
 /// Prüft den freien Platz am Entpackziel. Ein nicht belegbarer Platz ist ein
 /// Fehler mit Detail, kein Freibrief.
 #[cfg(target_os = "linux")]
-fn require_free_space(dest: &Path, needed_bytes: u64) -> Result<(), String> {
+fn require_free_space(dest: &Path, needed_bytes: u64) -> Result<(), errcode::AppError> {
     check_unpack_fits(free_bytes_at(dest)?, needed_bytes)
 }
 
 /// Bekommt den finalen Installations-Rename und führt ihn aus; der Aufrufer
 /// legt die Sperre darum (A-10).
-type RenameGuard<'a> = dyn FnMut(&mut dyn FnMut() -> Result<(), String>) -> Result<(), String> + 'a;
+type RenameGuard<'a> = dyn FnMut(&mut dyn FnMut() -> Result<(), errcode::AppError>) -> Result<(), errcode::AppError>
+    + 'a;
 
 fn archive_entry_path(
     entry: &tar::Entry<'_, flate2::read::GzDecoder<&mut fs::File>>,
-) -> Result<PathBuf, String> {
+) -> Result<PathBuf, errcode::AppError> {
     let path = entry
         .path()
         .map_err(|error| {
-            errcode::with_detail(errcode::UNREADABLE, format!("read archive path: {error}"))
+            errcode::AppError::with_detail(
+                errcode::UNREADABLE,
+                format!("read archive path: {error}"),
+            )
         })?
         .into_owned();
     if path.as_os_str().is_empty()
@@ -74,7 +78,7 @@ fn archive_entry_path(
             .components()
             .any(|component| matches!(component, Component::ParentDir))
     {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::INCOMPLETE,
             format!(
                 "archive path is not relative and confined: {}",
@@ -90,12 +94,17 @@ fn archive_entry_path(
 /// `Symlink` ist relativ zum verzeichnis des links, das eines tar-`Link`
 /// (hardlink) dagegen archivwurzel-relativ. mit `path.parent()` für beide war
 /// die vorfilterung für hardlinks wirkungslos.
-fn validate_link_target(base: &Path, path: &Path, target: &Path, kind: &str) -> Result<(), String> {
+fn validate_link_target(
+    base: &Path,
+    path: &Path,
+    target: &Path,
+    kind: &str,
+) -> Result<(), errcode::AppError> {
     if target.as_os_str().is_empty() {
-        return Err(errcode::with_detail(errcode::INCOMPLETE, kind));
+        return Err(errcode::AppError::with_detail(errcode::INCOMPLETE, kind));
     }
     if target.is_absolute() || !link_target_stays_inside(base, target) {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::INCOMPLETE,
             format!(
                 "{kind} target leaves archive: {} -> {}",
@@ -116,17 +125,20 @@ fn is_archive_metadata(entry_type: tar::EntryType) -> bool {
 
 /// Link-Ziel eines eintrags; der fehlende Block war für hardlink und symlink
 /// doppelt, deshalb trägt `kind` die meldung.
-fn link_target<R: std::io::Read>(entry: &tar::Entry<'_, R>, kind: &str) -> Result<PathBuf, String> {
+fn link_target<R: std::io::Read>(
+    entry: &tar::Entry<'_, R>,
+    kind: &str,
+) -> Result<PathBuf, errcode::AppError> {
     let target = entry
         .link_name()
         .map_err(|error| {
-            errcode::with_detail(
+            errcode::AppError::with_detail(
                 errcode::code_for_io(&error),
                 format!("read {kind} target: {error}"),
             )
         })?
         .ok_or_else(|| {
-            errcode::with_detail(errcode::INCOMPLETE, format!("{kind} target is missing"))
+            errcode::AppError::with_detail(errcode::INCOMPLETE, format!("{kind} target is missing"))
         })?;
     Ok(target.into_owned())
 }
@@ -138,7 +150,7 @@ fn validate_entry_type<R: std::io::Read>(
     entry: &tar::Entry<'_, R>,
     entry_type: tar::EntryType,
     path: &Path,
-) -> Result<(), String> {
+) -> Result<(), errcode::AppError> {
     match entry_type {
         tar::EntryType::Regular => Ok(()),
         tar::EntryType::Directory => {
@@ -149,7 +161,7 @@ fn validate_entry_type<R: std::io::Read>(
             // leeres mode-feld lässt `mode()` scheitern; tar chmodet
             // dann nicht, mkdir behält u+rwx.
             match entry.header().mode() {
-                Ok(mode) if mode & 0o700 != 0o700 => Err(errcode::with_detail(
+                Ok(mode) if mode & 0o700 != 0o700 => Err(errcode::AppError::with_detail(
                     errcode::INCOMPLETE,
                     format!("directory mode lacks 0o700: {}", path.display()),
                 )),
@@ -170,11 +182,11 @@ fn validate_entry_type<R: std::io::Read>(
                 "symlink",
             )?;
             if path.components().count() == 1 {
-                return Err(errcode::SYMLINK_REJECTED.into());
+                return Err(errcode::AppError::new(errcode::SYMLINK_REJECTED));
             }
             Ok(())
         }
-        _ => Err(errcode::with_detail(
+        _ => Err(errcode::AppError::with_detail(
             errcode::INCOMPLETE,
             format!("archive contains unsupported entry type: {entry_type:?}"),
         )),
@@ -184,9 +196,9 @@ fn validate_entry_type<R: std::io::Read>(
 /// a-09: `link_target_stays_inside` ist lexikalisch und sieht die kette
 /// `a/l -> ..`, `m -> a/l/..` nicht. nach dem entpacken muss jedes aufgelöste
 /// ziel unter `root` (`<temp>/<tag>`) bleiben, sonst abbruch.
-fn ensure_extracted_symlinks_stay_inside(root: &Path) -> Result<(), String> {
+fn ensure_extracted_symlinks_stay_inside(root: &Path) -> Result<(), errcode::AppError> {
     let root_canon = fs::canonicalize(root).map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::code_for_io(&error),
             format!("canonicalize extracted tool: {error}"),
         )
@@ -194,21 +206,21 @@ fn ensure_extracted_symlinks_stay_inside(root: &Path) -> Result<(), String> {
     let mut pending = vec![root.to_path_buf()];
     while let Some(dir) = pending.pop() {
         let entries = fs::read_dir(&dir).map_err(|error| {
-            errcode::with_detail(
+            errcode::AppError::with_detail(
                 errcode::code_for_io(&error),
                 format!("read extracted tree: {error}"),
             )
         })?;
         for entry in entries {
             let entry = entry.map_err(|error| {
-                errcode::with_detail(
+                errcode::AppError::with_detail(
                     errcode::code_for_io(&error),
                     format!("read extracted entry: {error}"),
                 )
             })?;
             let path = entry.path();
             let metadata = fs::symlink_metadata(&path).map_err(|error| {
-                errcode::with_detail(
+                errcode::AppError::with_detail(
                     errcode::code_for_io(&error),
                     format!("inspect extracted entry: {error}"),
                 )
@@ -217,13 +229,13 @@ fn ensure_extracted_symlinks_stay_inside(root: &Path) -> Result<(), String> {
                 // derselbe code wie die lexikalische ablehnung, sonst wirkt ein
                 // ausbruch wie ein unvollständiges archiv.
                 let resolved = fs::canonicalize(&path).map_err(|error| {
-                    errcode::with_detail(
+                    errcode::AppError::with_detail(
                         errcode::SYMLINK_REJECTED,
                         format!("resolve symlink: {error}"),
                     )
                 })?;
                 if !is_descendant_of(&resolved, &root_canon) {
-                    return Err(errcode::with_detail(
+                    return Err(errcode::AppError::with_detail(
                         errcode::SYMLINK_REJECTED,
                         format!(
                             "symlink target leaves archive: {} -> {}",
@@ -250,7 +262,7 @@ pub(super) fn extract_blocking_with_tag(
     max_unpack_bytes: u64,
     scope_ok: &dyn Fn(&Path) -> bool,
     cancel: &CancelSignal,
-) -> Result<(), String> {
+) -> Result<(), errcode::AppError> {
     extract_blocking_with_tag_with_hook(
         file,
         dest_dir,
@@ -276,12 +288,12 @@ fn validate_archive_entries(
     max_unpack_bytes: u64,
     max_entries: usize,
     cancel: &CancelSignal,
-) -> Result<u64, String> {
+) -> Result<u64, errcode::AppError> {
     use flate2::read::GzDecoder;
     use tar::Archive;
 
     file.seek(SeekFrom::Start(0)).map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::code_for_io(&error),
             format!("rewind archive before validation: {error}"),
         )
@@ -293,16 +305,16 @@ fn validate_archive_entries(
         let decoder = GzDecoder::new(&mut *file);
         let mut archive = Archive::new(decoder);
         for entry_result in archive.entries().map_err(|error| {
-            errcode::with_detail(
+            errcode::AppError::with_detail(
                 errcode::code_for_io(&error),
                 format!("read archive: {error}"),
             )
         })? {
             if cancel.is_cancelled() {
-                return Err(errcode::CANCELLED.into());
+                return Err(errcode::AppError::new(errcode::CANCELLED));
             }
             let entry = entry_result.map_err(|error| {
-                errcode::with_detail(
+                errcode::AppError::with_detail(
                     errcode::code_for_io(&error),
                     format!("read archive entry: {error}"),
                 )
@@ -313,7 +325,7 @@ fn validate_archive_entries(
             }
             entries += 1;
             if entries > max_entries {
-                return Err(errcode::with_detail(
+                return Err(errcode::AppError::with_detail(
                     errcode::SIZE_LIMIT,
                     "too many archive entries",
                 ));
@@ -321,14 +333,17 @@ fn validate_archive_entries(
             let path = archive_entry_path(&entry)?;
             let mut components = path.components();
             let Some(Component::Normal(root)) = components.next() else {
-                return Err(errcode::INCOMPLETE.into());
+                return Err(errcode::AppError::new(errcode::INCOMPLETE));
             };
             if root != expected_tag {
-                return Err(errcode::with_detail(errcode::INCOMPLETE, expected_tag));
+                return Err(errcode::AppError::with_detail(
+                    errcode::INCOMPLETE,
+                    expected_tag,
+                ));
             }
             if components.next().is_none() {
                 if entry_type != tar::EntryType::Directory || root_seen {
-                    return Err(errcode::INCOMPLETE.into());
+                    return Err(errcode::AppError::new(errcode::INCOMPLETE));
                 }
                 root_seen = true;
             }
@@ -337,15 +352,15 @@ fn validate_archive_entries(
 
             // header().size() ignoriert die pax-größe, entry.size() nicht.
             total = total.checked_add(entry.size()).ok_or_else(|| {
-                errcode::with_detail(errcode::SIZE_LIMIT, "archive size overflow")
+                errcode::AppError::with_detail(errcode::SIZE_LIMIT, "archive size overflow")
             })?;
             if total > max_unpack_bytes {
-                return Err(errcode::with_detail(errcode::SIZE_LIMIT, total));
+                return Err(errcode::AppError::with_detail(errcode::SIZE_LIMIT, total));
             }
         }
     }
     if !root_seen {
-        return Err(errcode::INCOMPLETE.into());
+        return Err(errcode::AppError::new(errcode::INCOMPLETE));
     }
     Ok(total)
 }
@@ -366,30 +381,30 @@ pub(super) fn extract_blocking_with_tag_with_hook(
     cancel: &CancelSignal,
     before_bind: &mut dyn FnMut(),
     guard_rename: &mut RenameGuard<'_>,
-) -> Result<(), String> {
+) -> Result<(), errcode::AppError> {
     let dest = Path::new(dest_dir);
     let dest_ancestor_canon = canonicalize_nearest_ancestor(dest, "extract dest")?;
     if !scope_ok(&dest_ancestor_canon) {
-        return Err(errcode::BLOCKED_LOCATION.into());
+        return Err(errcode::AppError::new(errcode::BLOCKED_LOCATION));
     }
     fs::create_dir_all(dest).map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::code_for_io(&error),
             format!("create extract destination: {error}"),
         )
     })?;
     let dest_canon = fs::canonicalize(dest).map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::code_for_io(&error),
             format!("canonicalize extract destination: {error}"),
         )
     })?;
     if !dest_canon.is_dir() || !is_safe_path(&dest_canon.to_string_lossy()) {
-        return Err(errcode::BLOCKED_LOCATION.into());
+        return Err(errcode::AppError::new(errcode::BLOCKED_LOCATION));
     }
 
     let expected_tag = expected_tag.ok_or_else(|| {
-        errcode::with_detail(errcode::INVALID_ID, "archive install name is required")
+        errcode::AppError::with_detail(errcode::INVALID_ID, "archive install name is required")
     })?;
     if expected_tag.is_empty()
         || expected_tag.contains('\0')
@@ -403,11 +418,14 @@ pub(super) fn extract_blocking_with_tag_with_hook(
             [Component::Normal(_)]
         )
     {
-        return Err(errcode::INVALID_ID.into());
+        return Err(errcode::AppError::new(errcode::INVALID_ID));
     }
     let target = dest_canon.join(expected_tag);
     if exists_without_following(&target)? {
-        return Err(errcode::with_detail(errcode::TOOL_EXISTS, "extract target"));
+        return Err(errcode::AppError::with_detail(
+            errcode::TOOL_EXISTS,
+            "extract target",
+        ));
     }
 
     validate_archive_entries(file, expected_tag, max_unpack_bytes, max_entries, cancel)
@@ -442,7 +460,7 @@ fn extract_archive_into_bound_parent(
     cancel: &CancelSignal,
     before_bind: &mut dyn FnMut(),
     guard_rename: &mut RenameGuard<'_>,
-) -> Result<(), String> {
+) -> Result<(), errcode::AppError> {
     use crate::commands::delete_ops::renameat2_no_replace;
     use crate::commands::fd::{open_bound_root_fd, sync_dir_fd};
     use crate::commands::steam_layout::EXTRACT_PREFIX;
@@ -452,21 +470,21 @@ fn extract_archive_into_bound_parent(
     use tar::Archive;
 
     let dest_fd = open_bound_root_fd(dest_canon, before_bind)
-        .map_err(|error| errcode::with_context("bind extract destination", &error))?;
+        .map_err(|error| error.with_context("bind extract destination"))?;
     let dest_dir_file = fs::File::from(dest_fd);
     let temp_name = format!("{EXTRACT_PREFIX}{}-{}", std::process::id(), random_suffix());
     let temp_path = Path::new("/proc/self/fd")
         .join(dest_dir_file.as_raw_fd().to_string())
         .join(&temp_name);
     fs::create_dir(&temp_path).map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::code_for_io(&error),
             format!("create extract temp directory: {error}"),
         )
     })?;
-    let result = (|| -> Result<(), String> {
+    let result = (|| -> Result<(), errcode::AppError> {
         file.seek(SeekFrom::Start(0)).map_err(|error| {
-            errcode::with_detail(
+            errcode::AppError::with_detail(
                 errcode::code_for_io(&error),
                 format!("rewind archive before extraction: {error}"),
             )
@@ -478,16 +496,16 @@ fn extract_archive_into_bound_parent(
         archive.set_mask(0o022);
         let mut total = 0u64;
         for entry_result in archive.entries().map_err(|error| {
-            errcode::with_detail(
+            errcode::AppError::with_detail(
                 errcode::code_for_io(&error),
                 format!("read archive: {error}"),
             )
         })? {
             if cancel.is_cancelled() {
-                return Err(errcode::CANCELLED.into());
+                return Err(errcode::AppError::new(errcode::CANCELLED));
             }
             let mut entry = entry_result.map_err(|error| {
-                errcode::with_detail(
+                errcode::AppError::with_detail(
                     errcode::code_for_io(&error),
                     format!("read archive entry: {error}"),
                 )
@@ -496,34 +514,34 @@ fn extract_archive_into_bound_parent(
                 continue;
             }
             total = total.checked_add(entry.size()).ok_or_else(|| {
-                errcode::with_detail(errcode::SIZE_LIMIT, "archive size overflow")
+                errcode::AppError::with_detail(errcode::SIZE_LIMIT, "archive size overflow")
             })?;
             if total > max_unpack_bytes {
-                return Err(errcode::with_detail(errcode::SIZE_LIMIT, total));
+                return Err(errcode::AppError::with_detail(errcode::SIZE_LIMIT, total));
             }
             entry.unpack_in(&temp_path).map_err(|error| {
-                errcode::with_detail(
+                errcode::AppError::with_detail(
                     errcode::code_for_io(&error),
                     format!("unpack archive entry: {error}"),
                 )
             })?;
         }
         if cancel.is_cancelled() {
-            return Err(errcode::CANCELLED.into());
+            return Err(errcode::AppError::new(errcode::CANCELLED));
         }
         let unpacked = temp_path.join(expected_tag);
         let metadata = fs::symlink_metadata(&unpacked).map_err(|error| {
-            errcode::with_detail(
+            errcode::AppError::with_detail(
                 errcode::code_for_io(&error),
                 format!("inspect extracted top-level directory: {error}"),
             )
         })?;
         if !metadata.is_dir() || metadata.file_type().is_symlink() {
-            return Err(errcode::INCOMPLETE.into());
+            return Err(errcode::AppError::new(errcode::INCOMPLETE));
         }
         ensure_extracted_symlinks_stay_inside(&unpacked)?;
         if exists_without_following(&dest_canon.join(expected_tag))? {
-            return Err(errcode::TOOL_EXISTS.into());
+            return Err(errcode::AppError::new(errcode::TOOL_EXISTS));
         }
         let mut relative_source = PathBuf::from(&temp_name);
         relative_source.push(expected_tag);
@@ -535,7 +553,7 @@ fn extract_archive_into_bound_parent(
                 std::ffi::OsStr::from_bytes(expected_tag.as_bytes()),
             )
             .map_err(|error| {
-                errcode::with_detail(
+                errcode::AppError::with_detail(
                     errcode::code_for_io(&error),
                     format!("atomically install extracted tool: {error}"),
                 )
@@ -548,7 +566,7 @@ fn extract_archive_into_bound_parent(
         // es direkt danach entfernt wird. ein sync-fehler meldet die möglich
         // angewandte mutation statt "nichts passiert"
         sync_dir_fd(dest_dir_file.as_raw_fd()).map_err(|error| {
-            errcode::with_detail(
+            errcode::AppError::with_detail(
                 errcode::WRITE_UNCERTAIN,
                 format!("extract target sync: {error}"),
             )

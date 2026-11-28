@@ -40,28 +40,28 @@ impl Fixture {
             .join(TRASH_DIR_NAME)
     }
 
-    fn list(&self) -> Result<TrashListing, String> {
+    fn list(&self) -> Result<TrashListing, errcode::AppError> {
         list_trash_entries_at(&self.library())
     }
 
     fn list_with_hook(
         &self,
         hook: &mut dyn FnMut(TrashListingStage),
-    ) -> Result<TrashListing, String> {
+    ) -> Result<TrashListing, errcode::AppError> {
         list_trash_entries_at_with_hook(&self.library(), hook)
     }
 
-    fn list_with_cap(&self, max_entries: usize) -> Result<TrashListing, String> {
+    fn list_with_cap(&self, max_entries: usize) -> Result<TrashListing, errcode::AppError> {
         list_trash_entries_at_with_cap(&self.library(), max_entries)
     }
 
-    fn error_of(&self) -> String {
+    fn error_of(&self) -> errcode::AppError {
         self.list()
             .err()
             .expect("das papierkorb-listing muss fehlschlagen")
     }
 
-    fn error_with_hook(&self, hook: &mut dyn FnMut(TrashListingStage)) -> String {
+    fn error_with_hook(&self, hook: &mut dyn FnMut(TrashListingStage)) -> errcode::AppError {
         self.list_with_hook(hook)
             .err()
             .expect("das papierkorb-listing muss fehlschlagen")
@@ -98,14 +98,17 @@ fn fehlende_library_ist_not_found_ohne_detail() {
     let error = list_trash_entries_at(&missing)
         .err()
         .expect("fehlende library muss fehlschlagen");
-    assert_eq!(error, errcode::NOT_FOUND);
+    assert_eq!(error, errcode::AppError::new(errcode::NOT_FOUND));
 }
 
 #[test]
 fn fehlendes_steamapps_ist_not_found_ohne_detail() {
     let fixture = Fixture::new("missing-steamapps");
     fs::remove_dir(fixture.steamapps()).unwrap();
-    assert_eq!(fixture.error_of(), errcode::NOT_FOUND);
+    assert_eq!(
+        fixture.error_of(),
+        errcode::AppError::new(errcode::NOT_FOUND)
+    );
 }
 
 #[test]
@@ -119,7 +122,7 @@ fn library_symlink_ist_kein_verzeichnis() {
     let error = list_trash_entries_at(&through_link)
         .err()
         .expect("symlink-library muss fehlschlagen");
-    assert_eq!(error, errcode::NOT_A_DIRECTORY);
+    assert_eq!(error, errcode::AppError::new(errcode::NOT_A_DIRECTORY));
 }
 
 #[test]
@@ -127,7 +130,10 @@ fn library_datei_ist_kein_verzeichnis() {
     let fixture = Fixture::new("library-file");
     fs::remove_dir_all(fixture.library()).unwrap();
     fs::write(fixture.library(), "keine library").unwrap();
-    assert_eq!(fixture.error_of(), errcode::NOT_A_DIRECTORY);
+    assert_eq!(
+        fixture.error_of(),
+        errcode::AppError::new(errcode::NOT_A_DIRECTORY)
+    );
 }
 
 #[test]
@@ -137,7 +143,10 @@ fn steamapps_symlink_ist_kein_verzeichnis() {
     fs::create_dir(&outside).unwrap();
     fs::remove_dir(fixture.steamapps()).unwrap();
     symlink(&outside, fixture.steamapps()).unwrap();
-    assert_eq!(fixture.error_of(), errcode::NOT_A_DIRECTORY);
+    assert_eq!(
+        fixture.error_of(),
+        errcode::AppError::new(errcode::NOT_A_DIRECTORY)
+    );
 }
 
 #[test]
@@ -155,7 +164,8 @@ fn nicht_lesbarer_papierkorb_traegt_den_io_code_mit_detail() {
     fs::set_permissions(fixture.trash(), fs::Permissions::from_mode(0o700)).unwrap();
 
     // beide richtungen: der code steht im leitfeld, das detail bleibt erhalten.
-    assert!(error.starts_with("unreadable: "), "{error}");
+    assert!(error.has_code(errcode::UNREADABLE), "{error}");
+    assert!(!error.detail.is_empty(), "{error}");
 }
 
 #[test]
@@ -170,7 +180,8 @@ fn nicht_lesbare_library_traegt_unreadable_mit_detail() {
     let error = fixture.error_of();
     fs::set_permissions(fixture.library(), fs::Permissions::from_mode(0o700)).unwrap();
 
-    assert!(error.starts_with("unreadable: "), "{error}");
+    assert!(error.has_code(errcode::UNREADABLE), "{error}");
+    assert!(!error.detail.is_empty(), "{error}");
 }
 
 #[test]
@@ -179,7 +190,10 @@ fn papierkorb_symlink_wird_abgelehnt() {
     let outside = fixture.root.join("outside");
     fs::create_dir(&outside).unwrap();
     symlink(&outside, fixture.trash()).unwrap();
-    assert_eq!(fixture.error_of(), errcode::SYMLINK_REJECTED);
+    assert_eq!(
+        fixture.error_of(),
+        errcode::AppError::new(errcode::SYMLINK_REJECTED)
+    );
 }
 
 #[test]
@@ -188,14 +202,20 @@ fn papierkorb_symlink_auf_fehlendes_ziel_wird_abgelehnt() {
     // fstatat ohne follow: ein toter verweis bleibt ein verweis und wird
     // deshalb wie ein lebender abgelehnt.
     symlink(fixture.root.join("nirgendwo"), fixture.trash()).unwrap();
-    assert_eq!(fixture.error_of(), errcode::SYMLINK_REJECTED);
+    assert_eq!(
+        fixture.error_of(),
+        errcode::AppError::new(errcode::SYMLINK_REJECTED)
+    );
 }
 
 #[test]
 fn papierkorb_datei_ist_kein_verzeichnis() {
     let fixture = Fixture::new("trash-file");
     fs::write(fixture.trash(), "kein papierkorb").unwrap();
-    assert_eq!(fixture.error_of(), errcode::NOT_A_DIRECTORY);
+    assert_eq!(
+        fixture.error_of(),
+        errcode::AppError::new(errcode::NOT_A_DIRECTORY)
+    );
 }
 
 #[test]
@@ -285,8 +305,8 @@ fn papierkorb_listing_bricht_am_eintrags_cap_ab() {
         .list_with_cap(2)
         .err()
         .expect("cap muss das listing abbrechen");
-    assert!(errcode::has_code(&error, errcode::SIZE_LIMIT), "{error}");
-    assert!(error.contains("trash entries"), "{error}");
+    assert!(error.has_code(errcode::SIZE_LIMIT), "{error}");
+    assert!(error.detail.contains("trash entries"), "{error}");
 }
 
 /// 6.8: die produktion listet mit `MAX_ENTRIES`, nicht mit einem offenen cap.
@@ -319,7 +339,10 @@ fn hook_after_classify_mit_fremdem_verzeichnis_ist_unreadable() {
         }
     };
 
-    assert_eq!(fixture.error_with_hook(&mut hook), errcode::UNREADABLE);
+    assert_eq!(
+        fixture.error_with_hook(&mut hook),
+        errcode::AppError::new(errcode::UNREADABLE)
+    );
 }
 
 #[test]
@@ -341,7 +364,10 @@ fn hook_after_trash_open_mit_rename_und_fremdem_symlink_ist_unreadable() {
     };
 
     // der deskriptor zeigt nach dem rename woandershin als der referenzpfad.
-    assert_eq!(fixture.error_with_hook(&mut hook), errcode::UNREADABLE);
+    assert_eq!(
+        fixture.error_with_hook(&mut hook),
+        errcode::AppError::new(errcode::UNREADABLE)
+    );
 }
 
 #[test]
@@ -363,7 +389,10 @@ fn hook_after_check_mit_rename_und_fremdem_symlink_ist_unreadable() {
 
     // ohne die nachprüfung nach dem read käme hier ein Ok mit den einträgen
     // des verschobenen verzeichnisses zurück.
-    assert_eq!(fixture.error_with_hook(&mut hook), errcode::UNREADABLE);
+    assert_eq!(
+        fixture.error_with_hook(&mut hook),
+        errcode::AppError::new(errcode::UNREADABLE)
+    );
 }
 
 #[test]

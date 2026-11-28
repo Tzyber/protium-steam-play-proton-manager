@@ -22,10 +22,17 @@ const MAX_DEPTH: usize = 256;
 /// Haengt einen Token an und meldet `SIZE_LIMIT`, sobald der Strom den Cap
 /// ueberschreitet. Der Cap selbst gehoert in den Aufrufer, weil er von der
 /// Textlaenge abhaengt.
-fn push_capped(tokens: &mut Vec<Token>, token: Token, max_tokens: usize) -> Result<(), String> {
+fn push_capped(
+    tokens: &mut Vec<Token>,
+    token: Token,
+    max_tokens: usize,
+) -> Result<(), errcode::AppError> {
     tokens.push(token);
     if tokens.len() > max_tokens {
-        return Err(errcode::with_detail(errcode::SIZE_LIMIT, "vdf token limit"));
+        return Err(errcode::AppError::with_detail(
+            errcode::SIZE_LIMIT,
+            "vdf token limit",
+        ));
     }
     Ok(())
 }
@@ -56,7 +63,7 @@ fn quote(v: &str) -> String {
     format!("\"{}\"", escape_value(v))
 }
 
-pub fn tokenize(text: &str) -> Result<Vec<Token>, String> {
+pub fn tokenize(text: &str) -> Result<Vec<Token>, errcode::AppError> {
     // P12a: ein token braucht mindestens ein byte, deshalb liegt der cap bei
     // der halben textlaenge plus kopfraum. er deckelt die speicherlast eines
     // token-dichten stroms ("{}"), ohne legitime dateien zu treffen.
@@ -83,7 +90,7 @@ pub fn tokenize(text: &str) -> Result<Vec<Token>, String> {
                 i += 2 + pos + 2;
                 continue;
             } else {
-                return Err(errcode::with_detail(
+                return Err(errcode::AppError::with_detail(
                     errcode::UNREADABLE,
                     "unterminated block comment",
                 ));
@@ -128,7 +135,7 @@ pub fn tokenize(text: &str) -> Result<Vec<Token>, String> {
                 }
             }
             if i >= len {
-                return Err(errcode::with_detail(
+                return Err(errcode::AppError::with_detail(
                     errcode::UNREADABLE,
                     "unterminated string",
                 ));
@@ -152,7 +159,7 @@ pub fn tokenize(text: &str) -> Result<Vec<Token>, String> {
             i += 1;
         }
         let bare_str = std::str::from_utf8(&bytes[start..i]).map_err(|e| {
-            errcode::with_detail(
+            errcode::AppError::with_detail(
                 errcode::UNREADABLE,
                 format!("invalid UTF-8 in bare token: {e}"),
             )
@@ -187,14 +194,14 @@ fn next_entry<'a>(
     tokens: &'a [Token],
     index: &mut usize,
     to: usize,
-) -> Result<Option<Entry<'a>>, String> {
+) -> Result<Option<Entry<'a>>, errcode::AppError> {
     while *index < to {
         let i = *index;
         let t = &tokens[i];
         // r-17: das let-else belegt den String hart. im nicht-fall waere der
         // aufruf in tokens[i + 1] gelaufen (index-panik).
         let TokenKind::String(key) = &t.kind else {
-            return Err(errcode::with_detail(
+            return Err(errcode::AppError::with_detail(
                 errcode::UNREADABLE,
                 format!("unexpected token at offset {}", t.start),
             ));
@@ -205,7 +212,7 @@ fn next_entry<'a>(
         }
         if i + 1 >= to {
             // kein folge-token: der key hat keinen wert.
-            return Err(errcode::with_detail(
+            return Err(errcode::AppError::with_detail(
                 errcode::UNREADABLE,
                 format!("key \"{key}\" has no value"),
             ));
@@ -220,7 +227,7 @@ fn next_entry<'a>(
                         TokenKind::Open => {
                             depth += 1;
                             if depth > MAX_DEPTH {
-                                return Err(errcode::with_detail(
+                                return Err(errcode::AppError::with_detail(
                                     errcode::SIZE_LIMIT,
                                     "vdf depth limit",
                                 ));
@@ -232,7 +239,7 @@ fn next_entry<'a>(
                     j += 1;
                 }
                 if depth != 0 {
-                    return Err(errcode::with_detail(
+                    return Err(errcode::AppError::with_detail(
                         errcode::UNREADABLE,
                         format!("unbalanced braces in \"{key}\""),
                     ));
@@ -247,7 +254,7 @@ fn next_entry<'a>(
             TokenKind::Close => {
                 // r-17: hartes return statt durchfallen; ohne return liefe die
                 // schleife mit unveraendertem i endlos.
-                return Err(errcode::with_detail(
+                return Err(errcode::AppError::with_detail(
                     errcode::UNREADABLE,
                     format!("key \"{key}\" has no value"),
                 ));
@@ -269,7 +276,7 @@ pub(crate) fn scan_entries<'a>(
     tokens: &'a [Token],
     from: usize,
     to: usize,
-) -> Result<Vec<Entry<'a>>, String> {
+) -> Result<Vec<Entry<'a>>, errcode::AppError> {
     let mut entries = Vec::new();
     let mut index = from;
     while let Some(entry) = next_entry(tokens, &mut index, to)? {
@@ -283,7 +290,7 @@ pub(crate) fn find_entry<'a>(
     from: usize,
     to: usize,
     key: &str,
-) -> Result<Option<Entry<'a>>, String> {
+) -> Result<Option<Entry<'a>>, errcode::AppError> {
     let mut index = from;
     while let Some(entry) = next_entry(tokens, &mut index, to)? {
         if let TokenKind::String(k) = &entry.key.kind {
@@ -303,9 +310,9 @@ fn splice(text: &str, start: usize, end: usize, insert: &str) -> String {
     out
 }
 
-fn render_entries(keys: &[&str], value: &str, indent: &str) -> Result<String, String> {
+fn render_entries(keys: &[&str], value: &str, indent: &str) -> Result<String, errcode::AppError> {
     if keys.is_empty() {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::INVALID_ID,
             "empty path remainder",
         ));
@@ -330,7 +337,7 @@ fn insertion_point(
     text: &str,
     tokens: &[Token],
     close_idx: usize,
-) -> Result<InsertionPoint, String> {
+) -> Result<InsertionPoint, errcode::AppError> {
     if close_idx >= tokens.len() {
         let prefix = if text.is_empty() || text.ends_with('\n') {
             ""
@@ -350,7 +357,7 @@ fn insertion_point(
     };
     let closing_indent = &text[line_start..close.start];
     if !closing_indent.chars().all(|c| c == ' ' || c == '\t') {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::UNREADABLE,
             "closing brace is not on its own line",
         ));
@@ -369,9 +376,9 @@ fn set_in_scope(
     to: usize,
     keys: &[&str],
     value: &str,
-) -> Result<String, String> {
+) -> Result<String, errcode::AppError> {
     if keys.is_empty() {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::INVALID_ID,
             "empty path remainder",
         ));
@@ -380,7 +387,7 @@ fn set_in_scope(
     if let Some(entry) = find_entry(tokens, from, to, key)? {
         if keys.len() == 1 {
             if entry.block.is_some() {
-                return Err(errcode::with_detail(
+                return Err(errcode::AppError::with_detail(
                     errcode::UNREADABLE,
                     format!("key \"{key}\" is a block, not a value"),
                 ));
@@ -400,7 +407,7 @@ fn set_in_scope(
         let (sub_from, sub_to) = match entry.block {
             Some(range) => range,
             None => {
-                return Err(errcode::with_detail(
+                return Err(errcode::AppError::with_detail(
                     errcode::UNREADABLE,
                     format!("key \"{key}\" is a value, not a block"),
                 ));
@@ -424,7 +431,7 @@ fn remove_in_scope(
     from: usize,
     to: usize,
     keys: &[&str],
-) -> Result<String, String> {
+) -> Result<String, errcode::AppError> {
     if keys.is_empty() {
         return Ok(text.to_string());
     }
@@ -438,7 +445,7 @@ fn remove_in_scope(
         let (sub_from, sub_to) = match entry.block {
             Some(range) => range,
             None => {
-                return Err(errcode::with_detail(
+                return Err(errcode::AppError::with_detail(
                     errcode::UNREADABLE,
                     format!("key \"{key}\" is a value, not a block"),
                 ));
@@ -459,7 +466,7 @@ fn remove_in_scope(
     };
     let between = &text[raw_line_start..entry.key.start];
     if between.chars().any(|c| c != ' ' && c != '\t') {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::UNREADABLE,
             format!("key \"{key}\" does not start on its own line"),
         ));
@@ -479,7 +486,7 @@ fn remove_in_scope(
     Ok(splice(text, line_start, trail_end, ""))
 }
 
-pub fn get_vdf_value(text: &str, path: &[&str]) -> Result<Option<String>, String> {
+pub fn get_vdf_value(text: &str, path: &[&str]) -> Result<Option<String>, errcode::AppError> {
     let tokens = tokenize(text)?;
     let mut from = 0;
     let mut to = tokens.len();
@@ -522,12 +529,15 @@ pub fn get_vdf_value(text: &str, path: &[&str]) -> Result<Option<String>, String
 /// Eine leere Pfadliste ist ein Aufruferfehler und wird mit `INVALID_ID`
 /// abgelehnt: ein vergessener Layout-Pfad soll nicht still als leerer Erfolg
 /// (`""`) durchgehen und damit als „kein Mapping vorhanden" gelesen werden.
-pub fn extract_vdf_blocks(text: &str, paths: &[&[&str]]) -> Result<String, String> {
+pub fn extract_vdf_blocks(text: &str, paths: &[&[&str]]) -> Result<String, errcode::AppError> {
     /// Bisherige Verschachtelungslogik für genau einen Pfad; `tokens` ist der
     /// gemeinsame Tokenstrom des ganzen Textes.
-    fn one(text: &str, tokens: &[Token], path: &[&str]) -> Result<String, String> {
+    fn one(text: &str, tokens: &[Token], path: &[&str]) -> Result<String, errcode::AppError> {
         let Some((_, ancestors)) = path.split_last() else {
-            return Err(errcode::with_detail(errcode::INVALID_ID, "empty path"));
+            return Err(errcode::AppError::with_detail(
+                errcode::INVALID_ID,
+                "empty path",
+            ));
         };
         let (mut from, mut to) = (0, tokens.len());
         let mut block = String::new();
@@ -551,7 +561,10 @@ pub fn extract_vdf_blocks(text: &str, paths: &[&[&str]]) -> Result<String, Strin
     }
 
     if paths.is_empty() {
-        return Err(errcode::with_detail(errcode::INVALID_ID, "empty path list"));
+        return Err(errcode::AppError::with_detail(
+            errcode::INVALID_ID,
+            "empty path list",
+        ));
     }
 
     let tokens = tokenize(text)?;
@@ -574,7 +587,7 @@ pub fn extract_vdf_blocks(text: &str, paths: &[&[&str]]) -> Result<String, Strin
 /// `environment_io::tests`) gibt es keinen Aufrufer, und ein exportierter Einzelpfad-
 /// Einstieg würde den Mehr-Layout-Vertrag wieder aufweichen.
 #[cfg(test)]
-fn extract_vdf_block(text: &str, path: &[&str]) -> Result<String, String> {
+fn extract_vdf_block(text: &str, path: &[&str]) -> Result<String, errcode::AppError> {
     extract_vdf_blocks(text, &[path])
 }
 
@@ -582,7 +595,7 @@ fn extract_vdf_block(text: &str, path: &[&str]) -> Result<String, String> {
 /// Account-IDs und jeweils maximal dem skalaren Feld `"MostRecent"` (S-14.1).
 /// Login- und Anzeigenamen (`AccountName`, `PersonaName`) verlassen das Backend
 /// nicht.
-pub fn extract_loginusers_most_recent(text: &str) -> Result<String, String> {
+pub fn extract_loginusers_most_recent(text: &str) -> Result<String, errcode::AppError> {
     let tokens = tokenize(text)?;
     let Some(Entry {
         block: Some((from, to)),
@@ -628,12 +641,15 @@ pub fn extract_loginusers_most_recent(text: &str) -> Result<String, String> {
     }
 }
 
-pub fn set_vdf_value(text: &str, path: &[&str], value: &str) -> Result<String, String> {
+pub fn set_vdf_value(text: &str, path: &[&str], value: &str) -> Result<String, errcode::AppError> {
     if path.is_empty() {
-        return Err(errcode::with_detail(errcode::INVALID_ID, "empty path"));
+        return Err(errcode::AppError::with_detail(
+            errcode::INVALID_ID,
+            "empty path",
+        ));
     }
     if value.contains('\r') || value.contains('\n') {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::INVALID_VALUE,
             "value must not contain line breaks",
         ));
@@ -643,7 +659,7 @@ pub fn set_vdf_value(text: &str, path: &[&str], value: &str) -> Result<String, S
     // wert würde die datei für steam unlesbar machen. die webview ist keine
     // vertrauensgrenze, deshalb lehnt das backend hier ab (INV-1).
     if value.chars().any(char::is_control) {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::INVALID_VALUE,
             "value must not contain control characters",
         ));
@@ -652,9 +668,12 @@ pub fn set_vdf_value(text: &str, path: &[&str], value: &str) -> Result<String, S
     set_in_scope(text, &tokens, 0, tokens.len(), path, value)
 }
 
-pub fn remove_vdf_entry(text: &str, path: &[&str]) -> Result<String, String> {
+pub fn remove_vdf_entry(text: &str, path: &[&str]) -> Result<String, errcode::AppError> {
     if path.is_empty() {
-        return Err(errcode::with_detail(errcode::INVALID_ID, "empty path"));
+        return Err(errcode::AppError::with_detail(
+            errcode::INVALID_ID,
+            "empty path",
+        ));
     }
     let tokens = tokenize(text)?;
     remove_in_scope(text, &tokens, 0, tokens.len(), path)

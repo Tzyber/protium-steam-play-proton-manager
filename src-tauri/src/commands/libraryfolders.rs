@@ -22,7 +22,7 @@ use std::io;
 #[cfg(target_os = "linux")]
 use std::os::fd::{AsRawFd, OwnedFd};
 
-fn libraryfolders_path(steam_root: &Path) -> Result<Option<PathBuf>, String> {
+fn libraryfolders_path(steam_root: &Path) -> Result<Option<PathBuf>, errcode::AppError> {
     for path in [
         steam_layout::libraryfolders_vdf(steam_root),
         steam_layout::steamapps_libraryfolders_vdf(steam_root),
@@ -31,38 +31,33 @@ fn libraryfolders_path(steam_root: &Path) -> Result<Option<PathBuf>, String> {
         match fs::symlink_metadata(&path) {
             Ok(_) => return Ok(Some(path)),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(error) => {
-                return Err(errcode::with_detail(
-                    errcode::code_for_io(&error),
-                    format!("libraryfolders.vdf: {error}"),
-                ))
-            }
+            Err(error) => return Err(errcode::AppError::label_error("libraryfolders.vdf", &error)),
         }
     }
     Ok(None)
 }
 
-pub(super) fn parse_library_folder_paths(text: &str) -> Result<Vec<PathBuf>, String> {
+pub(super) fn parse_library_folder_paths(text: &str) -> Result<Vec<PathBuf>, errcode::AppError> {
     let tokens = vdf_patch::tokenize(text)
-        .map_err(|error| errcode::with_context("cannot parse libraryfolders.vdf", &error))?;
+        .map_err(|error| error.with_context("cannot parse libraryfolders.vdf"))?;
     let entries = vdf_patch::scan_entries(&tokens, 0, tokens.len())
-        .map_err(|error| errcode::with_context("scan libraryfolders entries", &error))?;
+        .map_err(|error| error.with_context("scan libraryfolders entries"))?;
     let root_entry = entries
         .into_iter()
         .find(|entry| {
             matches!(&entry.key.kind, vdf_patch::TokenKind::String(key) if key.eq_ignore_ascii_case("libraryfolders"))
         })
         .ok_or_else(|| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::UNREADABLE,
             "missing libraryfolders root block in libraryfolders.vdf",
         )
     })?;
     let (from, to) = root_entry.block.ok_or_else(|| {
-        errcode::with_detail(errcode::UNREADABLE, "libraryfolders is not a block")
+        errcode::AppError::with_detail(errcode::UNREADABLE, "libraryfolders is not a block")
     })?;
     let children = vdf_patch::scan_entries(&tokens, from, to)
-        .map_err(|error| errcode::with_context("scan libraryfolders children", &error))?;
+        .map_err(|error| error.with_context("scan libraryfolders children"))?;
     let mut paths = Vec::new();
     let mut seen = HashSet::new();
     for child in children {
@@ -76,7 +71,7 @@ pub(super) fn parse_library_folder_paths(text: &str) -> Result<Vec<PathBuf>, Str
             continue;
         };
         for entry in vdf_patch::scan_entries(&tokens, child_from, child_to)
-            .map_err(|error| errcode::with_context("scan library entry", &error))?
+            .map_err(|error| error.with_context("scan library entry"))?
         {
             let vdf_patch::TokenKind::String(entry_key) = &entry.key.kind else {
                 continue;
@@ -121,7 +116,7 @@ pub(super) enum LibraryFoldersStage {
 pub(super) fn libraryfolders_contents_from_root_fd(
     root_fd: &OwnedFd,
     hook: &mut dyn FnMut(LibraryFoldersStage),
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, errcode::AppError> {
     const NAME: &str = "libraryfolders.vdf";
     const LABEL: &str = "libraryfolders.vdf";
 
@@ -129,12 +124,7 @@ pub(super) fn libraryfolders_contents_from_root_fd(
         let parent_fd = match open_dir_at(root_fd.as_raw_fd(), OsStr::new(directory)) {
             Ok(fd) => fd,
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-            Err(error) => {
-                return Err(errcode::with_detail(
-                    errcode::code_for_io(&error),
-                    format!("{LABEL}: {error}"),
-                ))
-            }
+            Err(error) => return Err(errcode::AppError::label_error(LABEL, &error)),
         };
         hook(LibraryFoldersStage::DirectoryOpened);
         let mut file = match open_file_at(parent_fd.as_raw_fd(), OsStr::new(NAME)) {
@@ -147,7 +137,7 @@ pub(super) fn libraryfolders_contents_from_root_fd(
         return Ok(Some(content));
     }
     if open_dir_at(root_fd.as_raw_fd(), OsStr::new("steamapps")).is_err() {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::UNREADABLE,
             format!("{LABEL}: no config or steamapps directory"),
         ));
@@ -165,7 +155,7 @@ pub(super) fn libraryfolders_contents_from_root_fd(
 fn libraryfolders_contents_with_hook<F>(
     steam_root: &Path,
     hook: &mut F,
-) -> Result<Option<String>, String>
+) -> Result<Option<String>, errcode::AppError>
 where
     F: FnMut(),
 {
@@ -178,20 +168,23 @@ where
 }
 
 #[cfg(target_os = "linux")]
-fn libraryfolders_open_error(error: io::Error) -> String {
+fn libraryfolders_open_error(error: io::Error) -> errcode::AppError {
     match error.raw_os_error() {
-        Some(libc::ELOOP | libc::ENOTDIR) => errcode::with_detail(
+        Some(libc::ELOOP | libc::ENOTDIR) => errcode::AppError::with_detail(
             errcode::UNREADABLE,
             format!("libraryfolders.vdf is not a regular file: {error}"),
         ),
-        _ => errcode::with_detail(
+        _ => errcode::AppError::with_detail(
             errcode::UNREADABLE,
             format!("cannot open libraryfolders.vdf: {error}"),
         ),
     }
 }
 
-fn read_library_paths_with_hook<F>(steam_root: &Path, hook: &mut F) -> Result<Vec<PathBuf>, String>
+fn read_library_paths_with_hook<F>(
+    steam_root: &Path,
+    hook: &mut F,
+) -> Result<Vec<PathBuf>, errcode::AppError>
 where
     F: FnMut(),
 {
@@ -216,55 +209,62 @@ where
 /// `pub(super)`.
 pub(super) fn canonical_library(
     path: &Path,
-) -> Result<PathBuf, (LibraryUnavailableReason, String)> {
+) -> Result<PathBuf, (LibraryUnavailableReason, errcode::AppError)> {
     let raw = path.to_string_lossy();
-    // `sanitize_path` liefert seinen code bereits selbst (`blocked-location: ...`).
-    // ein eigenes präfix würde ihn aus dem leitfeld drängen, `root_error` könnte
-    // ihn nicht mehr über `has_known_code` erkennen und verpackte den text ein
-    // zweites mal. der grund bleibt `ScopeFailed`, das detail wird in der
-    // per-library-liste ohnehin verworfen.
     sanitize_path(&raw, "library path")
-        .map_err(|message| (LibraryUnavailableReason::ScopeFailed, message))?;
+        .map_err(|error| (LibraryUnavailableReason::ScopeFailed, error))?;
     // Ein Pfad, den die Blocklist ablehnt, darf nie in `libraries` landen: die
     // liste ist das scope-gate für lese- und löschpfade, und `canonicalize_safe`
     // würde ihn ablehnen, ohne dass der aufrufer den grund sehen könnte.
     let canonical = match fs::canonicalize(path) {
         Ok(canonical) => canonical,
         Err(error) => {
-            let reason = match error.raw_os_error() {
-                Some(libc::ENOENT) => LibraryUnavailableReason::PathMissing,
+            let (reason, code) = match error.raw_os_error() {
+                Some(libc::ENOENT) => (LibraryUnavailableReason::PathMissing, errcode::NOT_FOUND),
                 // ein symlink-loop besteht `lstat`, scheitert erst beim
                 // auflösen; `ErrorKind::FilesystemLoop` ist instabil, deshalb
                 // der rohe errno auf unix.
                 Some(libc::ELOOP | libc::ENOTDIR | libc::EACCES) => {
-                    LibraryUnavailableReason::ReadFailed
+                    (LibraryUnavailableReason::ReadFailed, errcode::UNREADABLE)
                 }
-                _ => LibraryUnavailableReason::ScopeFailed,
+                _ => (
+                    LibraryUnavailableReason::ScopeFailed,
+                    errcode::BLOCKED_LOCATION,
+                ),
             };
-            return Err((reason, format!("library path: {error}")));
+            return Err((
+                reason,
+                errcode::AppError::with_detail(code, format!("library path: {error}")),
+            ));
         }
     };
 
     if !is_safe_path(&canonical.to_string_lossy()) {
         return Err((
             LibraryUnavailableReason::ScopeFailed,
-            errcode::with_detail(errcode::BLOCKED_LOCATION, format!("{path:?}")),
+            errcode::AppError::with_detail(errcode::BLOCKED_LOCATION, format!("{path:?}")),
         ));
     }
 
     let steamapps = steam_layout::steamapps(&canonical);
     let metadata = fs::symlink_metadata(&steamapps).map_err(|error| {
-        let reason = if error.kind() == io::ErrorKind::NotFound {
-            LibraryUnavailableReason::PathMissing
+        let (reason, code) = if error.kind() == io::ErrorKind::NotFound {
+            (LibraryUnavailableReason::PathMissing, errcode::NOT_FOUND)
         } else {
-            LibraryUnavailableReason::ReadFailed
+            (LibraryUnavailableReason::ReadFailed, errcode::UNREADABLE)
         };
-        (reason, format!("library steamapps: {error}"))
+        (
+            reason,
+            errcode::AppError::with_detail(code, format!("library steamapps: {error}")),
+        )
     })?;
     if metadata.file_type().is_symlink() || !metadata.is_dir() {
         return Err((
             LibraryUnavailableReason::ScopeFailed,
-            format!("library path has no regular steamapps: {path:?}"),
+            errcode::AppError::with_detail(
+                errcode::BLOCKED_LOCATION,
+                format!("library path has no regular steamapps: {path:?}"),
+            ),
         ));
     }
     Ok(canonical)
@@ -274,7 +274,7 @@ pub(super) fn canonical_library(
 /// Produktionspfade nehmen `read_library_folders_with_failures`: eine hier
 /// verworfene fehlerliste wäre genau der F1-verlust (INV-2).
 #[cfg(test)]
-pub(super) fn read_library_folders(steam_root: &Path) -> Result<Vec<PathBuf>, String> {
+pub(super) fn read_library_folders(steam_root: &Path) -> Result<Vec<PathBuf>, errcode::AppError> {
     Ok(read_library_folders_with_failures(steam_root)?.0)
 }
 
@@ -282,23 +282,8 @@ pub(super) fn read_library_folders(steam_root: &Path) -> Result<Vec<PathBuf>, St
 /// statt verworfen (INV-2, F1). Der Steam-Root selbst bleibt hart.
 pub(super) fn read_library_folders_with_failures(
     steam_root: &Path,
-) -> Result<(Vec<PathBuf>, Vec<LibraryUnavailable>), String> {
+) -> Result<(Vec<PathBuf>, Vec<LibraryUnavailable>), errcode::AppError> {
     read_library_folders_with_hook(steam_root, &mut || {})
-}
-
-/// 3.6: der harte Root-Fehler trägt den Grund seines `canonical_library`-laufs
-/// als Code; das Detail (pfad/io-text) bleibt unverändert daneben stehen. Ein
-/// bereits kodiertes Detail (blocklist-ablehnung) wird nicht doppelt verpackt.
-fn root_error(reason: LibraryUnavailableReason, detail: String) -> String {
-    if errcode::has_known_code(&detail) {
-        return detail;
-    }
-    let code = match reason {
-        LibraryUnavailableReason::PathMissing => errcode::NOT_FOUND,
-        LibraryUnavailableReason::ReadFailed => errcode::UNREADABLE,
-        LibraryUnavailableReason::ScopeFailed => errcode::BLOCKED_LOCATION,
-    };
-    errcode::with_detail(code, detail)
 }
 
 /// Hook-Variante für die Tausch-Regression: der Hook läuft nach der
@@ -307,12 +292,11 @@ fn root_error(reason: LibraryUnavailableReason, detail: String) -> String {
 fn read_library_folders_with_hook<F>(
     steam_root: &Path,
     hook: &mut F,
-) -> Result<(Vec<PathBuf>, Vec<LibraryUnavailable>), String>
+) -> Result<(Vec<PathBuf>, Vec<LibraryUnavailable>), errcode::AppError>
 where
     F: FnMut(),
 {
-    let root_canon =
-        canonical_library(steam_root).map_err(|(reason, detail)| root_error(reason, detail))?;
+    let root_canon = canonical_library(steam_root).map_err(|(_, error)| error)?;
     let mut libraries = vec![root_canon.clone()];
     let mut unavailable = Vec::new();
     for path in read_library_paths_with_hook(steam_root, hook)? {

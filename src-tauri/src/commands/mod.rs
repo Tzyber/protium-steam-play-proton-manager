@@ -35,7 +35,7 @@ pub(crate) mod steam_process;
 pub(crate) mod vdf_patch;
 pub(crate) mod write_gate;
 
-/// spawn_blocking + join-handle-fehler → String. die sync-commands laufen
+/// spawn_blocking + join-handle-fehler -> AppError. die sync-commands laufen
 /// bei tauri v2 auf dem main-thread, blockierende IO gehört in den
 /// blocking-pool (batch C1).
 ///
@@ -43,11 +43,11 @@ pub(crate) mod write_gate;
 /// fachlicher Fehler des commands; er trägt deshalb `unavailable` mit dem
 /// JoinError als detail statt eines rohtextes.
 pub(crate) async fn spawn_blocking_io<T: Send + 'static>(
-    f: impl FnOnce() -> Result<T, String> + Send + 'static,
-) -> Result<T, String> {
+    f: impl FnOnce() -> Result<T, errcode::AppError> + Send + 'static,
+) -> Result<T, errcode::AppError> {
     tokio::task::spawn_blocking(f)
         .await
-        .map_err(|error| errcode::with_detail(errcode::UNAVAILABLE, error))?
+        .map_err(|error| errcode::AppError::with_detail(errcode::UNAVAILABLE, error))?
 }
 
 #[cfg(test)]

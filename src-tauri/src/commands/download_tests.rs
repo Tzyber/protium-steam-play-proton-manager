@@ -55,7 +55,7 @@ fn registry_erlaubt_nur_einen_aktiven_download() {
     assert!(register_download(&registry, "GE-Proton10-1").is_ok());
     assert_eq!(
         register_download(&registry, "GE-Proton10-2").unwrap_err(),
-        "download-active",
+        errcode::AppError::new(errcode::DOWNLOAD_ACTIVE),
     );
 }
 
@@ -79,7 +79,7 @@ fn cancel_unbekannte_id_ist_not_found() {
     let registry = CancelRegistry::default();
     assert_eq!(
         cancel_registered_download(&registry, "nie-registriert").unwrap_err(),
-        "not-found"
+        errcode::AppError::new(errcode::NOT_FOUND)
     );
 }
 
@@ -136,7 +136,7 @@ fn cancel_bei_poison_ist_unavailable_und_registry_bleibt_benutzbar() {
 
     let error = cancel_registered_download(&registry, "alt").unwrap_err();
     assert!(
-        errcode::has_code(&error, errcode::UNAVAILABLE),
+        error.has_code(errcode::UNAVAILABLE),
         "poison muss unavailable tragen: {error}"
     );
     assert!(registry.0.lock().is_ok(), "poison muss geheilt sein");
@@ -422,7 +422,7 @@ async fn cancel_stoppt_und_raeumt_auf() {
         MAX_DOWNLOAD_BYTES,
     )
     .await;
-    assert_eq!(res.unwrap_err(), "cancelled");
+    assert_eq!(res.unwrap_err(), errcode::AppError::new(errcode::CANCELLED));
     assert!(!dest.exists(), "abbruch: keine datei zurücklassen");
     let _ = std::fs::remove_dir_all(dest.parent().unwrap());
 }
@@ -511,6 +511,7 @@ async fn falsche_directory_identity_scheitert_vor_tmpfile_und_pfad_bleibt_unsich
         result
             .as_ref()
             .unwrap_err()
+            .detail
             .contains("bound download directory identity changed"),
         "falsche binding-identität muss vor O_TMPFILE scheitern: {result:?}"
     );
@@ -692,7 +693,10 @@ async fn cancel_weckt_blockierten_body_read_aktiv_auf() {
         .await
         .expect("cancel muss den blockierten body-read aktiv aufwecken")
         .unwrap();
-    assert_eq!(result.unwrap_err(), "cancelled");
+    assert_eq!(
+        result.unwrap_err(),
+        errcode::AppError::new(errcode::CANCELLED)
+    );
     assert!(!dest.exists(), "abbruch: keine datei zurücklassen");
     let _ = std::fs::remove_dir_all(dest.parent().unwrap());
 }
@@ -738,7 +742,10 @@ async fn download_stream_bricht_haengenden_header_send_bei_cancel_ab() {
     let result = result
         .expect("cancel muss auch ein haengendes send() vor den headern aufwecken")
         .unwrap();
-    assert_eq!(result.unwrap_err(), errcode::CANCELLED);
+    assert_eq!(
+        result.unwrap_err(),
+        errcode::AppError::new(errcode::CANCELLED)
+    );
 }
 
 #[tokio::test]
@@ -803,7 +810,7 @@ async fn content_length_ueber_limit_wird_abgelehnt() {
         "content-length über limit muss Err liefern: {res:?}"
     );
     assert!(
-        res.as_ref().unwrap_err().contains("size-limit-exceeded"),
+        res.as_ref().unwrap_err().has_code(errcode::SIZE_LIMIT),
         "fehler soll content-length nennen: {res:?}"
     );
     assert!(
@@ -831,7 +838,7 @@ async fn bytes_ueber_limit_raeumt_partielle_datei_auf() {
     .await;
     assert!(res.is_err(), "bytes über limit muss Err liefern: {res:?}");
     assert!(
-        res.as_ref().unwrap_err().contains("size-limit-exceeded"),
+        res.as_ref().unwrap_err().has_code(errcode::SIZE_LIMIT),
         "fehler soll size-limit nennen: {res:?}"
     );
     assert!(!dest.exists(), "partielle datei muss weg sein");
@@ -886,7 +893,7 @@ async fn redirect_auf_evil_host_wird_abgelehnt_und_raeumt_auf() {
         res.is_err(),
         "redirect zu evil-host muss abgelehnt werden: {res:?}"
     );
-    assert!(res.as_ref().unwrap_err().contains("redirect"));
+    assert!(res.as_ref().unwrap_err().detail.contains("redirect"));
     assert!(!dest.exists(), "partielle datei muss nach abbruch weg sein");
     let _ = std::fs::remove_dir_all(dest.parent().unwrap());
 }
@@ -919,7 +926,7 @@ async fn redirect_schleife_bricht_nach_max_hops_ab() {
         "redirect-schleife muss abgebrochen werden: {res:?}"
     );
     assert!(
-        res.as_ref().unwrap_err().contains("redirect"),
+        res.as_ref().unwrap_err().detail.contains("redirect"),
         "fehler soll redirect-bezogen sein: {res:?}"
     );
     assert!(!dest.exists());
@@ -972,7 +979,7 @@ async fn sha512_stream_rejects_chunked_body_over_limit() {
     let err = collect_limited_body(stream, MAX_HASH_BYTES)
         .await
         .unwrap_err();
-    assert_eq!(err, "size-limit-exceeded");
+    assert_eq!(err, errcode::AppError::new(errcode::SIZE_LIMIT));
 }
 
 #[tokio::test]
@@ -986,8 +993,8 @@ async fn sha512_stream_propagates_stream_errors() {
         .unwrap_err();
     // der fehler traegt seinen code (unavailable: …), das detail bleibt der
     // rohfehler der quelle.
-    assert!(errcode::has_code(&err, errcode::UNAVAILABLE), "{err}");
-    assert!(err.contains("controlled stream failure"), "{err}");
+    assert!(err.has_code(errcode::UNAVAILABLE), "{err}");
+    assert!(err.detail.contains("controlled stream failure"), "{err}");
 }
 
 #[test]

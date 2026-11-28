@@ -267,7 +267,7 @@ fn dir_size_erkennt_root_tausch_zwischen_stat_und_open() {
         "tausch zwischen stat und open muss abbrechen: {result:?}"
     );
     assert!(
-        result.unwrap_err().contains("changed while opening"),
+        result.unwrap_err().detail.contains("changed while opening"),
         "meldung soll die bindung nennen"
     );
     let _ = std::fs::remove_dir_all(&root);
@@ -465,7 +465,8 @@ fn batch_dir_sizes_with_state_misst_unterscheidet_missing_sperrt_fremde_und_begr
     match results.get(&outside_key) {
         Some(DirectorySize::Failed { detail }) => {
             assert!(
-                errcode::has_code(detail, errcode::BLOCKED_LOCATION),
+                detail == errcode::BLOCKED_LOCATION
+                    || detail.starts_with(&format!("{}: ", errcode::BLOCKED_LOCATION)),
                 "unerwarteter detail: {detail}"
             );
         }
@@ -476,7 +477,7 @@ fn batch_dir_sizes_with_state_misst_unterscheidet_missing_sperrt_fremde_und_begr
         batch_dir_sizes_with_state(&state, vec![existing_key; MAX_BATCH_DIR_SIZE_PATHS + 1])
             .unwrap_err();
     assert!(
-        errcode::has_code(&overflow, errcode::SIZE_LIMIT),
+        overflow.has_code(errcode::SIZE_LIMIT),
         "batch-cap muss size-limit-exceeded liefern: {overflow}"
     );
 

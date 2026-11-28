@@ -14,40 +14,39 @@ use std::process::{Command, Stdio};
 /// Pfad-Pinning: Nur den Host zu prüfen ließe
 /// jede unterseite des hosts durch (open-redirect/phishing). erlaubt sind
 /// nur die exakten pfadmuster, die die app selbst baut.
-pub(super) fn validate_external_url(url: &str) -> Result<String, String> {
+pub(super) fn validate_external_url(url: &str) -> Result<String, errcode::AppError> {
     if url
         .bytes()
         .any(|b| b.is_ascii_whitespace() || b.is_ascii_control())
     {
-        return Err(errcode::INVALID_URL.into());
+        return Err(errcode::AppError::new(errcode::INVALID_URL));
     }
     if let Some(app_id) = url.strip_prefix("steam://rungameid/") {
         return if crate::commands::scope::is_ascii_digits(app_id) {
             Ok(url.to_owned())
         } else {
-            Err(errcode::INVALID_APPID.into())
+            Err(errcode::AppError::new(errcode::INVALID_APPID))
         };
     }
     let parsed = reqwest::Url::parse(url)
-        .map_err(|error| errcode::with_detail(errcode::INVALID_URL, error))?;
+        .map_err(|error| errcode::AppError::with_detail(errcode::INVALID_URL, error))?;
     // gemeinsame basis mit dem download-pfad (r-13). S-08: kein expliziter
     // port, keine query und kein fragment (schließt ?body=-exfil über browser
     // sowie WHATWG-whitespace-stripping aus).
     crate::commands::download::validate_https_credentials(&parsed)?;
     if parsed.port().is_some() || parsed.query().is_some() || parsed.fragment().is_some() {
-        return Err(errcode::INVALID_URL.into());
+        return Err(errcode::AppError::new(errcode::INVALID_URL));
     }
     match parsed.host_str().map(|h| h.to_ascii_lowercase()).as_deref() {
         // protondb: nur spielseiten /app/<appId> (das frontend baut genau diese)
         Some("www.protondb.com") => {
-            let rest = parsed
-                .path()
-                .strip_prefix("/app/")
-                .ok_or_else(|| errcode::with_detail(errcode::INVALID_URL, "protondb path"))?;
+            let rest = parsed.path().strip_prefix("/app/").ok_or_else(|| {
+                errcode::AppError::with_detail(errcode::INVALID_URL, "protondb path")
+            })?;
             if crate::commands::scope::is_ascii_digits(rest) {
                 Ok(parsed.into())
             } else {
-                Err(errcode::INVALID_APPID.into())
+                Err(errcode::AppError::new(errcode::INVALID_APPID))
             }
         }
         // protium-repo: exakt der repo-pfad oder ein nachfahre (präfix-tricks
@@ -62,11 +61,14 @@ pub(super) fn validate_external_url(url: &str) -> Result<String, String> {
             if ok {
                 Ok(parsed.into())
             } else {
-                Err(errcode::INVALID_URL.into())
+                Err(errcode::AppError::new(errcode::INVALID_URL))
             }
         }
-        Some(host) => Err(errcode::with_detail(errcode::HOST_DISALLOWED, host)),
-        None => Err(errcode::INVALID_URL.into()),
+        Some(host) => Err(errcode::AppError::with_detail(
+            errcode::HOST_DISALLOWED,
+            host,
+        )),
+        None => Err(errcode::AppError::new(errcode::INVALID_URL)),
     }
 }
 
@@ -149,13 +151,13 @@ pub(super) type SpawnOs<'a> = dyn FnMut(&str, &[&str], &OsStr) -> std::io::Resul
 pub(super) fn open_directory_with_handler(
     spawn: &mut SpawnOs<'_>,
     directory: &Path,
-) -> Result<(), String> {
+) -> Result<(), errcode::AppError> {
     for (program, args) in [("xdg-open", &[][..]), ("gio", &["open"][..])] {
         if spawn(program, args, directory.as_os_str()).is_ok() {
             return Ok(());
         }
     }
-    Err(errcode::HANDLER_UNAVAILABLE.into())
+    Err(errcode::AppError::new(errcode::HANDLER_UNAVAILABLE))
 }
 
 fn detached_command(program: &str, args: &[&str], target: &OsStr) -> Command {
@@ -191,10 +193,6 @@ fn detached_command(program: &str, args: &[&str], target: &OsStr) -> Command {
 /// play-button und protondb-link dort nichts taten (siehe env_overrides).
 #[tauri::command]
 pub fn open_external(url: String) -> Result<(), errcode::AppError> {
-    open_external_inner(url).map_err(errcode::AppError::from_text)
-}
-
-fn open_external_inner(url: String) -> Result<(), String> {
     let validated = validate_external_url(&url)?;
 
     let mut last_err = String::new();
@@ -204,7 +202,10 @@ fn open_external_inner(url: String) -> Result<(), String> {
             Err(e) => last_err = format!("{program}: {e}"),
         }
     }
-    Err(errcode::with_detail(errcode::HANDLER_UNAVAILABLE, last_err))
+    Err(errcode::AppError::with_detail(
+        errcode::HANDLER_UNAVAILABLE,
+        last_err,
+    ))
 }
 
 #[cfg(test)]

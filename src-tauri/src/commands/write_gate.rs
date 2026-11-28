@@ -29,9 +29,9 @@ pub(super) const MAX_CONFIG_VDF_BYTES: u64 = crate::commands::scope::MAX_VDF_REA
 /// Das Write-Gate schreibt nur Text, den es anschließend selbst wieder lesen
 /// kann: ein gepatchter Text über der Lesegrenze erzeugte sonst eine dauerhaft
 /// unlesbare Config.
-pub(super) fn ensure_size(text: &str, limit: u64, label: &str) -> Result<(), String> {
+pub(super) fn ensure_size(text: &str, limit: u64, label: &str) -> Result<(), errcode::AppError> {
     if text.len() as u64 > limit {
-        return Err(errcode::with_detail(errcode::SIZE_LIMIT, label));
+        return Err(errcode::AppError::with_detail(errcode::SIZE_LIMIT, label));
     }
     Ok(())
 }
@@ -42,23 +42,23 @@ pub(super) fn ensure_size(text: &str, limit: u64, label: &str) -> Result<(), Str
 /// zwischen pfadprüfung und open getauschter symlink würde sonst fremden
 /// inhalt ins backup und durch den patch lassen.
 #[cfg(target_os = "linux")]
-fn read_config_text_bounded(path: &Path, label: &str) -> Result<(String, u32), String> {
+fn read_config_text_bounded(path: &Path, label: &str) -> Result<(String, u32), errcode::AppError> {
     use std::os::unix::fs::MetadataExt;
     let parent = path.parent().ok_or_else(|| {
-        errcode::with_detail(errcode::UNREADABLE, format!("{label}: no parent directory"))
+        errcode::AppError::with_detail(errcode::UNREADABLE, format!("{label}: no parent directory"))
     })?;
     let file_name = path.file_name().ok_or_else(|| {
-        errcode::with_detail(errcode::UNREADABLE, format!("{label}: no file name"))
+        errcode::AppError::with_detail(errcode::UNREADABLE, format!("{label}: no file name"))
     })?;
-    let parent_fd = open_bound_root_fd(parent, &mut || {})
-        .map_err(|error| errcode::with_context(label, &error))?;
+    let parent_fd =
+        open_bound_root_fd(parent, &mut || {}).map_err(|error| error.with_context(label))?;
     let mut file = open_file_at(parent_fd.as_raw_fd(), file_name)
-        .map_err(|error| errcode::label_error(label, &error))?;
+        .map_err(|error| errcode::AppError::label_error(label, &error))?;
     // Der Modus stammt aus demselben gebundenen Deskriptor wie der Inhalt: ein
     // zweiter Pfad-Stat wäre ein eigenes Tauschfenster.
     let mode = file
         .metadata()
-        .map_err(|error| errcode::label_error(label, &error))?
+        .map_err(|error| errcode::AppError::label_error(label, &error))?
         .mode()
         & 0o7777;
     let text = read_fd_text(&mut file, label, MAX_CONFIG_VDF_BYTES)?;
@@ -94,11 +94,11 @@ fn is_steam_config_path(file: &Path, steam_root: &Path) -> bool {
 pub(super) fn bind_steam_root(
     steam_root: &str,
     allowed_steam_root: &Path,
-    io_error: impl FnOnce(std::io::Error) -> String,
-) -> Result<PathBuf, String> {
+    io_error: impl FnOnce(std::io::Error) -> errcode::AppError,
+) -> Result<PathBuf, errcode::AppError> {
     let root = fs::canonicalize(steam_root).map_err(io_error)?;
     if root != allowed_steam_root {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::BLOCKED_LOCATION,
             "steam root is not the current environment root",
         ));
@@ -111,9 +111,9 @@ pub(super) fn bind_steam_root(
 pub(super) fn canonical_allowed_steam_root(
     steam_root: &str,
     allowed_steam_root: &Path,
-) -> Result<PathBuf, String> {
+) -> Result<PathBuf, errcode::AppError> {
     bind_steam_root(steam_root, allowed_steam_root, |error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::NOT_FOUND,
             format!("steam root canonicalize: {error}"),
         )
@@ -169,13 +169,16 @@ fn write_backup_no_follow_with_sync<F>(
     backup_dir: &Path,
     original: &str,
     sync_directory: &mut F,
-) -> Result<(), String>
+) -> Result<(), errcode::AppError>
 where
     F: FnMut(RawFd) -> io::Result<()>,
 {
     let (mut file, dir_fd, file_name) = open_backup_target_no_follow(relative, backup_dir)
         .map_err(|e| {
-            errcode::with_detail(errcode::UNREADABLE, format!("backup open (no-follow): {e}"))
+            errcode::AppError::with_detail(
+                errcode::UNREADABLE,
+                format!("backup open (no-follow): {e}"),
+            )
         })?;
     if let Err(e) = file
         .write_all(original.as_bytes())
@@ -184,7 +187,7 @@ where
         drop(file);
         unlink_backup_entry(dir_fd.as_raw_fd(), &file_name);
         let _ = sync_directory(dir_fd.as_raw_fd());
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::UNREADABLE,
             format!("backup write: {e}"),
         ));
@@ -197,7 +200,7 @@ where
         // zurück: das unvollständige backup wird verworfen und das Ziel nicht
         // angefasst. `write-may-have-applied` wäre deshalb falsch; kodiert
         // wird das unbrauchbare backup als `unreadable`.
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::UNREADABLE,
             format!("backup directory sync: {e}"),
         ));
@@ -210,7 +213,7 @@ fn write_backup_no_follow(
     relative: &Path,
     backup_dir: &Path,
     original: &str,
-) -> Result<(), String> {
+) -> Result<(), errcode::AppError> {
     let mut sync_directory = sync_dir_fd;
     write_backup_no_follow_with_sync(relative, backup_dir, original, &mut sync_directory)
 }
@@ -219,23 +222,39 @@ fn write_backup_no_follow(
 enum PersistAtomicError {
     /// Vor dem rename abgebrochen (z. B. Steam gestartet): das Ziel ist
     /// byteidentisch, der Fehler trägt einen kanonischen Code.
-    Aborted(String),
-    BeforeRename(String),
+    Aborted(errcode::AppError),
+    BeforeRename(errcode::AppError),
     AfterRename(String),
+}
+
+impl PersistAtomicError {
+    fn into_app_error(self) -> errcode::AppError {
+        match self {
+            Self::Aborted(error) => error,
+            // der bindefehler des parents traegt (target-changed) bereits einen
+            // code; with_context haelt ihn im leitfeld, sonst waere der code
+            // hinter dem kontext verborgen
+            Self::BeforeRename(error) => error.with_context("write not applied"),
+            // Der Code muss bis in die Oberfläche durchkommen: dieser Fall ist
+            // kein "nichts verändert" (SECURITY.md).
+            Self::AfterRename(error) => {
+                errcode::AppError::with_detail(errcode::WRITE_UNCERTAIN, error)
+            }
+        }
+    }
 }
 
 impl std::fmt::Display for PersistAtomicError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Aborted(error) => write!(formatter, "{error}"),
-            // der bindefehler des parents traegt (target-changed) bereits einen
-            // code; with_context haelt ihn im leitfeld, sonst waere der code
-            // hinter dem kontext verborgen
             Self::BeforeRename(error) => {
-                formatter.write_str(&errcode::with_context("write not applied", error))
+                write!(
+                    formatter,
+                    "{}",
+                    error.clone().with_context("write not applied")
+                )
             }
-            // Der Code muss bis in die Oberfläche durchkommen: dieser Fall ist
-            // kein "nichts verändert" (SECURITY.md).
             Self::AfterRename(error) => {
                 write!(formatter, "{}: {error}", errcode::WRITE_UNCERTAIN)
             }
@@ -269,7 +288,7 @@ struct PersistOps<'a> {
     /// Setzt den Zielmodus auf der Temp-Datei vor dem Rename; produktiv
     /// `fchmod`, im Fehlerpfadtest injizierbar.
     set_mode: &'a mut dyn FnMut(&mut fs::File, u32) -> io::Result<()>,
-    before_rename: &'a mut dyn FnMut() -> Result<(), String>,
+    before_rename: &'a mut dyn FnMut() -> Result<(), errcode::AppError>,
     rename: &'a mut dyn FnMut(RawFd, &OsStr, RawFd, &OsStr) -> io::Result<()>,
     sync_parent: &'a mut dyn FnMut(RawFd) -> io::Result<()>,
 }
@@ -293,10 +312,12 @@ fn persist_atomic_with_ops(
     let mut file = match fd::create_exclusive_at(dir_fd, tmp_name, 0o600) {
         Ok(file) => file,
         Err(error) => {
-            return Err(PersistAtomicError::BeforeRename(errcode::with_detail(
-                errcode::code_for_io(&error),
-                format!("atomic write: {error}"),
-            )))
+            return Err(PersistAtomicError::BeforeRename(
+                errcode::AppError::with_detail(
+                    errcode::code_for_io(&error),
+                    format!("atomic write: {error}"),
+                ),
+            ))
         }
     };
     if let Err(error) = file
@@ -305,18 +326,22 @@ fn persist_atomic_with_ops(
     {
         drop(file);
         let _ = fd::unlink_at(dir_fd, tmp_name);
-        return Err(PersistAtomicError::BeforeRename(errcode::with_detail(
-            errcode::code_for_io(&error),
-            format!("atomic write: {error}"),
-        )));
+        return Err(PersistAtomicError::BeforeRename(
+            errcode::AppError::with_detail(
+                errcode::code_for_io(&error),
+                format!("atomic write: {error}"),
+            ),
+        ));
     }
     if let Err(error) = (ops.set_mode)(&mut file, target_mode) {
         drop(file);
         let _ = fd::unlink_at(dir_fd, tmp_name);
-        return Err(PersistAtomicError::BeforeRename(errcode::with_detail(
-            errcode::code_for_io(&error),
-            format!("atomic write (mode): {error}"),
-        )));
+        return Err(PersistAtomicError::BeforeRename(
+            errcode::AppError::with_detail(
+                errcode::code_for_io(&error),
+                format!("atomic write (mode): {error}"),
+            ),
+        ));
     }
     // Der Modus ist eine Metadatenänderung; ohne zweiten fsync überlebt er
     // einen Stromausfall nicht und das Ziel erschiene danach mit dem
@@ -324,10 +349,12 @@ fn persist_atomic_with_ops(
     if let Err(error) = (ops.sync_file)(&mut file) {
         drop(file);
         let _ = fd::unlink_at(dir_fd, tmp_name);
-        return Err(PersistAtomicError::BeforeRename(errcode::with_detail(
-            errcode::code_for_io(&error),
-            format!("atomic write (mode sync): {error}"),
-        )));
+        return Err(PersistAtomicError::BeforeRename(
+            errcode::AppError::with_detail(
+                errcode::code_for_io(&error),
+                format!("atomic write (mode sync): {error}"),
+            ),
+        ));
     }
     drop(file);
     if let Err(error) = (ops.before_rename)() {
@@ -336,10 +363,12 @@ fn persist_atomic_with_ops(
     }
     if let Err(error) = (ops.rename)(dir_fd, tmp_name, dir_fd, target_name) {
         let _ = fd::unlink_at(dir_fd, tmp_name);
-        return Err(PersistAtomicError::BeforeRename(errcode::with_detail(
-            errcode::code_for_io(&error),
-            format!("atomic write: {error}"),
-        )));
+        return Err(PersistAtomicError::BeforeRename(
+            errcode::AppError::with_detail(
+                errcode::code_for_io(&error),
+                format!("atomic write: {error}"),
+            ),
+        ));
     }
     if let Err(error) = (ops.sync_parent)(dir_fd) {
         return Err(PersistAtomicError::AfterRename(format!(
@@ -360,16 +389,16 @@ fn persist_atomic<F>(
     process_reader: &mut F,
 ) -> Result<(), PersistAtomicError>
 where
-    F: FnMut() -> Result<bool, String>,
+    F: FnMut() -> Result<bool, errcode::AppError>,
 {
     let parent = target.parent().ok_or_else(|| {
-        PersistAtomicError::BeforeRename(errcode::with_detail(
+        PersistAtomicError::BeforeRename(errcode::AppError::with_detail(
             errcode::UNREADABLE,
             "atomic write: no parent dir",
         ))
     })?;
     let target_name = target.file_name().ok_or_else(|| {
-        PersistAtomicError::BeforeRename(errcode::with_detail(
+        PersistAtomicError::BeforeRename(errcode::AppError::with_detail(
             errcode::UNREADABLE,
             "atomic write: no file name",
         ))
@@ -401,7 +430,7 @@ where
     };
     let mut before_rename = || {
         if process_reader()? {
-            return Err(errcode::STEAM_RUNNING.to_string());
+            return Err(errcode::AppError::new(errcode::STEAM_RUNNING));
         }
         #[cfg(test)]
         PERSIST_RENAME_PROBE.with(|slot| {
@@ -509,12 +538,11 @@ fn prune_backups_in_dir_with_unlink(
     backup_dir: &Path,
     keep_file_name: &str,
     unlink: &mut dyn FnMut(RawFd, &OsStr) -> io::Result<()>,
-) -> Result<(), String> {
-    let base_fd = open_absolute_dir(backup_dir).map_err(|error| error.to_string())?;
-    let dir_fd = fd::open_dir_at(base_fd.as_raw_fd(), OsStr::new("backups"))
-        .map_err(|error| error.to_string())?;
+) -> Result<(), errcode::AppError> {
+    let base_fd = open_absolute_dir(backup_dir)?;
+    let dir_fd = fd::open_dir_at(base_fd.as_raw_fd(), OsStr::new("backups"))?;
     let proc_dir = Path::new("/proc/self/fd").join(dir_fd.as_raw_fd().to_string());
-    let entries = fs::read_dir(&proc_dir).map_err(|error| error.to_string())?;
+    let entries = fs::read_dir(&proc_dir)?;
 
     let mut by_kind: [Vec<BackupCandidate>; 2] = [Vec::new(), Vec::new()];
     for entry in entries.flatten() {
@@ -575,16 +603,17 @@ fn prune_backups_in_dir_with_unlink(
         return Ok(());
     }
     for file_name in to_delete {
-        unlink(dir_fd.as_raw_fd(), OsStr::new(&file_name)).map_err(|error| error.to_string())?;
+        unlink(dir_fd.as_raw_fd(), OsStr::new(&file_name))?;
     }
-    sync_dir_fd(dir_fd.as_raw_fd()).map_err(|error| error.to_string())
+    sync_dir_fd(dir_fd.as_raw_fd())?;
+    Ok(())
 }
 
 #[cfg(target_os = "linux")]
-fn prune_backups_in_dir(backup_dir: &Path, keep_file_name: &str) -> Result<(), String> {
+fn prune_backups_in_dir(backup_dir: &Path, keep_file_name: &str) -> Result<(), errcode::AppError> {
     #[cfg(test)]
     if let Some(err) = BACKUP_PRUNE_PROBE.with(|slot| slot.borrow().clone()) {
-        return Err(err);
+        return Err(errcode::AppError::with_detail(errcode::UNREADABLE, err));
     }
     let mut unlink = fd::unlink_at;
     prune_backups_in_dir_with_unlink(backup_dir, keep_file_name, &mut unlink)
@@ -609,16 +638,16 @@ pub(super) fn apply_write_gate<F, P>(
     backup_name: impl Fn(u128) -> String,
     process_reader: &mut F,
     patch: P,
-) -> Result<WriteResult, String>
+) -> Result<WriteResult, errcode::AppError>
 where
-    F: FnMut() -> Result<bool, String>,
-    P: FnOnce(&str) -> Result<Option<String>, String>,
+    F: FnMut() -> Result<bool, errcode::AppError>,
+    P: FnOnce(&str) -> Result<Option<String>, errcode::AppError>,
 {
     if !is_safe_path(&canon.to_string_lossy()) {
-        return Err(errcode::BLOCKED_LOCATION.into());
+        return Err(errcode::AppError::new(errcode::BLOCKED_LOCATION));
     }
     if !is_steam_config_path(canon, steam_root) {
-        return Err(errcode::NOT_A_STEAM_CONFIG.into());
+        return Err(errcode::AppError::new(errcode::NOT_A_STEAM_CONFIG));
     }
     // der guard deckt read, patch, backup und target-write ab (INV-1)
     let _write_guard = lock_write_target(canon);
@@ -641,7 +670,7 @@ where
     let backup_file_name = backup_name(next_backup_timestamp());
     let backup_rel = Path::new("backups").join(&backup_file_name);
     if process_reader()? {
-        return Err(errcode::STEAM_RUNNING.into());
+        return Err(errcode::AppError::new(errcode::STEAM_RUNNING));
     }
     write_backup_no_follow(&backup_rel, backup_dir, &original)?;
 
@@ -652,7 +681,7 @@ where
         process_reader,
     );
     if let Err(e) = write_result {
-        return Err(e.to_string());
+        return Err(e.into_app_error());
     }
 
     // Best-Effort-Aufraeumen alter Backups: der konfigurierte Write ist zu diesem

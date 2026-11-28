@@ -46,7 +46,7 @@ impl Fixture {
         &self,
         app_id: u32,
         hook: &mut dyn FnMut(PrefixReadStage),
-    ) -> Result<Vec<HandlerCall>, &'static str> {
+    ) -> Result<Vec<HandlerCall>, errcode::AppError> {
         let mut calls = Vec::new();
         open_prefix_folder_with(
             &self.state,
@@ -86,7 +86,12 @@ impl Fixture {
                 Ok(())
             },
         );
-        assert_eq!(result, Err(expected));
+        let error = result.unwrap_err();
+        assert_eq!(error.code, expected);
+        assert!(
+            error.detail.is_empty(),
+            "open_prefix_folder darf kein detail/pfad entweichen lassen: {error}"
+        );
         assert!(!spawned);
         assert!([
             "blocked",
@@ -161,7 +166,7 @@ fn blocks_existing_library_outside_snapshot() {
         &mut |_| {},
         &mut |_, _, _| panic!("must not spawn"),
     );
-    assert_eq!(result, Err("blocked"));
+    assert_eq!(result, Err(errcode::AppError::new("blocked")));
 }
 
 #[test]
@@ -177,7 +182,7 @@ fn blocks_library_symlink() {
             &mut |_| {},
             &mut |_, _, _| panic!("must not spawn")
         ),
-        Err("blocked")
+        Err(errcode::AppError::new("blocked"))
     );
 }
 
@@ -358,7 +363,7 @@ fn unavailable_handlers_return_only_code_and_fallback_uses_gio() {
             Err(io::Error::from(io::ErrorKind::NotFound))
         },
     );
-    assert_eq!(result, Err("handler-unavailable"));
+    assert_eq!(result, Err(errcode::AppError::new("handler-unavailable")));
     assert_eq!(
         programs,
         vec![

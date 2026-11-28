@@ -2,6 +2,7 @@
 // entlang der Verantwortlichkeit geteilt. Die Nutzungsabfragen
 // (delete_usage.rs) nutzen diesen Parser über `parse_binary_shortcut_ids`.
 
+use crate::commands::errcode;
 use std::collections::HashSet;
 
 /// Tiefenlimit für binäre shortcuts.vdf-maps: echte dateien sind flach
@@ -9,28 +10,42 @@ use std::collections::HashSet;
 /// datei den rekursiven walker den thread-stack überlaufen (abort).
 const MAX_BINARY_VDF_DEPTH: usize = 64;
 
-fn read_c_string(buf: &[u8], pos: usize) -> Result<(String, usize), String> {
+fn read_c_string(buf: &[u8], pos: usize) -> Result<(String, usize), errcode::AppError> {
     if pos >= buf.len() {
-        return Err("truncated buffer while reading string".into());
+        return Err(errcode::AppError::with_detail(
+            errcode::UNREADABLE,
+            "truncated buffer while reading string",
+        ));
     }
-    let end = buf[pos..]
-        .iter()
-        .position(|&b| b == 0)
-        .ok_or_else(|| "unterminated string in binary vdf".to_string())?;
-    let s = std::str::from_utf8(&buf[pos..pos + end])
-        .map_err(|e| format!("invalid utf-8 in binary vdf: {e}"))?;
+    let end = buf[pos..].iter().position(|&b| b == 0).ok_or_else(|| {
+        errcode::AppError::with_detail(errcode::UNREADABLE, "unterminated string in binary vdf")
+    })?;
+    let s = std::str::from_utf8(&buf[pos..pos + end]).map_err(|e| {
+        errcode::AppError::with_detail(
+            errcode::UNREADABLE,
+            format!("invalid utf-8 in binary vdf: {e}"),
+        )
+    })?;
     Ok((s.to_string(), pos + end + 1))
 }
 
-fn read_u32_le(buf: &[u8], pos: usize) -> Result<(u32, usize), String> {
+fn read_u32_le(buf: &[u8], pos: usize) -> Result<(u32, usize), errcode::AppError> {
     if pos + 4 > buf.len() {
-        return Err("truncated buffer while reading u32".into());
+        return Err(errcode::AppError::with_detail(
+            errcode::UNREADABLE,
+            "truncated buffer while reading u32",
+        ));
     }
     let val = u32::from_le_bytes([buf[pos], buf[pos + 1], buf[pos + 2], buf[pos + 3]]);
     Ok((val, pos + 4))
 }
 
-fn skip_binary_value(buf: &[u8], pos: usize, val_type: u8, depth: usize) -> Result<usize, String> {
+fn skip_binary_value(
+    buf: &[u8],
+    pos: usize,
+    val_type: u8,
+    depth: usize,
+) -> Result<usize, errcode::AppError> {
     match val_type {
         0x00 => walk_binary_map_body(buf, pos, &mut |_| {}, false, depth),
         0x01 => {
@@ -39,28 +54,43 @@ fn skip_binary_value(buf: &[u8], pos: usize, val_type: u8, depth: usize) -> Resu
         }
         0x02 | 0x03 | 0x04 | 0x06 => {
             if pos + 4 > buf.len() {
-                return Err("truncated binary scalar".into());
+                return Err(errcode::AppError::with_detail(
+                    errcode::UNREADABLE,
+                    "truncated binary scalar",
+                ));
             }
             Ok(pos + 4)
         }
         0x05 => {
             if pos + 2 > buf.len() {
-                return Err("truncated wstring count".into());
+                return Err(errcode::AppError::with_detail(
+                    errcode::UNREADABLE,
+                    "truncated wstring count",
+                ));
             }
             let count = u16::from_le_bytes([buf[pos], buf[pos + 1]]) as usize;
             let end = pos + 2 + count * 2;
             if end > buf.len() {
-                return Err("truncated wstring data".into());
+                return Err(errcode::AppError::with_detail(
+                    errcode::UNREADABLE,
+                    "truncated wstring data",
+                ));
             }
             Ok(end)
         }
         0x07 => {
             if pos + 8 > buf.len() {
-                return Err("truncated uint64".into());
+                return Err(errcode::AppError::with_detail(
+                    errcode::UNREADABLE,
+                    "truncated uint64",
+                ));
             }
             Ok(pos + 8)
         }
-        _ => Err(format!("unknown binary vdf type byte: 0x{val_type:02x}")),
+        _ => Err(errcode::AppError::with_detail(
+            errcode::UNREADABLE,
+            format!("unknown binary vdf type byte: 0x{val_type:02x}"),
+        )),
     }
 }
 
@@ -70,9 +100,12 @@ fn walk_binary_map_body(
     on_app_id: &mut dyn FnMut(u32),
     is_root: bool,
     depth: usize,
-) -> Result<usize, String> {
+) -> Result<usize, errcode::AppError> {
     if depth > MAX_BINARY_VDF_DEPTH {
-        return Err("binary vdf nesting too deep".into());
+        return Err(errcode::AppError::with_detail(
+            errcode::UNREADABLE,
+            "binary vdf nesting too deep",
+        ));
     }
     while pos < buf.len() {
         let type_byte = buf[pos];
@@ -99,16 +132,25 @@ fn walk_binary_map_body(
             pos = skip_binary_value(buf, pos, type_byte, depth + 1)?;
         }
     }
-    Err("unterminated binary map body".into())
+    Err(errcode::AppError::with_detail(
+        errcode::UNREADABLE,
+        "unterminated binary map body",
+    ))
 }
 
-pub(super) fn parse_binary_shortcut_ids(buf: &[u8]) -> Result<HashSet<u32>, String> {
+pub(super) fn parse_binary_shortcut_ids(buf: &[u8]) -> Result<HashSet<u32>, errcode::AppError> {
     if buf.is_empty() || buf[0] != 0x00 {
-        return Err("missing magic byte 0x00 in shortcuts.vdf".into());
+        return Err(errcode::AppError::with_detail(
+            errcode::UNREADABLE,
+            "missing magic byte 0x00 in shortcuts.vdf",
+        ));
     }
     let (root_name, pos) = read_c_string(buf, 1)?;
     if !root_name.eq_ignore_ascii_case("shortcuts") {
-        return Err(format!("unexpected binary root key: {root_name}"));
+        return Err(errcode::AppError::with_detail(
+            errcode::UNREADABLE,
+            format!("unexpected binary root key: {root_name}"),
+        ));
     }
 
     let mut ids = HashSet::new();
@@ -177,7 +219,8 @@ mod tests {
         }
         deep.push(0x08);
         let err = parse_binary_shortcut_ids(&deep).unwrap_err();
-        assert!(err.contains("nesting"), "err: {err}");
+        assert!(err.has_code(errcode::UNREADABLE), "err: {err}");
+        assert!(err.detail.contains("nesting"), "err: {err}");
 
         // flache struktur (10 ebenen) bleibt ok: jede map braucht ihren
         // eigenen 0x08-abschluss (10 nested + root)
@@ -208,7 +251,8 @@ mod tests {
         }
         over_limit.extend(std::iter::repeat_n(0x08, 66));
         let err = parse_binary_shortcut_ids(&over_limit).unwrap_err();
-        assert!(err.contains("nesting"), "err: {err}");
+        assert!(err.has_code(errcode::UNREADABLE), "err: {err}");
+        assert!(err.detail.contains("nesting"), "err: {err}");
     }
 
     #[test]

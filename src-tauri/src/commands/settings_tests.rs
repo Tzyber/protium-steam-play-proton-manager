@@ -234,7 +234,7 @@ fn save_settings_prueft_16kib_grenze_mit_size_limit() {
 
     let over_limit = "b".repeat(16 * 1024 + 1);
     let error = save_settings_at(&dir, &over_limit).unwrap_err();
-    assert!(errcode::has_code(&error, errcode::SIZE_LIMIT), "{error}");
+    assert!(error.has_code(errcode::SIZE_LIMIT), "{error}");
     // Bestehender Inhalt bleibt unangetastet.
     assert_eq!(
         load_settings_at(&dir).unwrap().as_deref(),
@@ -250,7 +250,7 @@ fn load_settings_lehnt_datei_ueber_16kib_mit_size_limit_ab() {
     fs::write(dir.join("ui-settings.json"), "x".repeat(16 * 1024 + 1)).unwrap();
 
     let error = load_settings_at(&dir).unwrap_err();
-    assert!(errcode::has_code(&error, errcode::SIZE_LIMIT), "{error}");
+    assert!(error.has_code(errcode::SIZE_LIMIT), "{error}");
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -266,7 +266,7 @@ fn load_settings_lehnt_symlink_ab_und_save_ersetzt_ohne_zu_folgen() {
     std::os::unix::fs::symlink(&target, &link).unwrap();
 
     let error = load_settings_at(&dir).unwrap_err();
-    assert!(errcode::has_code(&error, errcode::UNREADABLE), "{error}");
+    assert!(error.has_code(errcode::UNREADABLE), "{error}");
 
     // Save ersetzt den Symlink per rename_at, ohne dem Ziel zu folgen.
     let saved = r#"{"language":"de"}"#;
@@ -292,25 +292,16 @@ fn load_settings_lehnt_ungueltiges_utf8_und_verzeichnis_ab() {
 
     fs::write(&file, [0xff, 0xfe, 0xfd]).unwrap();
     let utf8_err = load_settings_at(&dir).unwrap_err();
-    assert!(
-        errcode::has_code(&utf8_err, errcode::UNREADABLE),
-        "{utf8_err}"
-    );
+    assert!(utf8_err.has_code(errcode::UNREADABLE), "{utf8_err}");
 
     fs::remove_file(&file).unwrap();
     fs::create_dir(&file).unwrap();
     let dir_err = load_settings_at(&dir).unwrap_err();
-    assert!(
-        errcode::has_code(&dir_err, errcode::NOT_A_DIRECTORY),
-        "{dir_err}"
-    );
+    assert!(dir_err.has_code(errcode::NOT_A_DIRECTORY), "{dir_err}");
 
     // Rename gegen ein bestehendes Verzeichnis schlaegt fehl und raeumt die Temp-Datei auf.
     let rename_err = save_settings_at(&dir, r#"{"language":"de"}"#).unwrap_err();
-    assert!(
-        errcode::has_code(&rename_err, errcode::UNREADABLE),
-        "{rename_err}"
-    );
+    assert!(rename_err.has_code(errcode::UNREADABLE), "{rename_err}");
     assert!(!has_tmp_files(&dir));
 
     let _ = fs::remove_dir_all(&dir);

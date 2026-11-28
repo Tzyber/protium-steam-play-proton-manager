@@ -150,7 +150,7 @@ fn persist_atomic_set_mode_fehler_laesst_ziel_unveraendert_und_raeumt_temp() {
     let mut set_mode = |_file: &mut std::fs::File, _mode: u32| {
         Err(std::io::Error::other("injected set_mode failure"))
     };
-    let mut before_rename = || -> Result<(), String> {
+    let mut before_rename = || -> Result<(), errcode::AppError> {
         panic!("prüfung darf nach set_mode-fehler nicht erreicht werden")
     };
     let mut rename = |_from_dir: RawFd, _from: &OsStr, _to_dir: RawFd, _to: &OsStr| {
@@ -176,11 +176,12 @@ fn persist_atomic_set_mode_fehler_laesst_ziel_unveraendert_und_raeumt_temp() {
     .unwrap_err();
 
     assert_eq!(sync_calls, 1);
-    assert!(
-        errcode::has_code(&error.to_string(), errcode::UNREADABLE),
-        "unexpected error: {error}"
-    );
     assert!(matches!(error, PersistAtomicError::BeforeRename(_)));
+    let app_error = error.into_app_error();
+    assert!(
+        app_error.has_code(errcode::UNREADABLE),
+        "unexpected error: {app_error}"
+    );
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "alt");
     assert!(!root.join(tmp_name).exists());
     let _ = std::fs::remove_dir_all(root);
@@ -209,7 +210,7 @@ fn persist_atomic_mode_sync_fehler_laesst_ziel_unveraendert_und_raeumt_temp() {
         observed_mode = Some(mode);
         Ok(())
     };
-    let mut before_rename = || -> Result<(), String> {
+    let mut before_rename = || -> Result<(), errcode::AppError> {
         panic!("prüfung darf nach mode-sync-fehler nicht erreicht werden")
     };
     let mut rename = |_from_dir: RawFd, _from: &OsStr, _to_dir: RawFd, _to: &OsStr| {
@@ -236,11 +237,12 @@ fn persist_atomic_mode_sync_fehler_laesst_ziel_unveraendert_und_raeumt_temp() {
 
     assert_eq!(sync_calls, 2);
     assert_eq!(observed_mode, Some(0o400));
-    assert!(
-        errcode::has_code(&error.to_string(), errcode::UNREADABLE),
-        "unexpected error: {error}"
-    );
     assert!(matches!(error, PersistAtomicError::BeforeRename(_)));
+    let app_error = error.into_app_error();
+    assert!(
+        app_error.has_code(errcode::UNREADABLE),
+        "unexpected error: {app_error}"
+    );
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "alt");
     assert!(!root.join(tmp_name).exists());
     let _ = std::fs::remove_dir_all(root);
@@ -257,8 +259,9 @@ fn persist_atomic_temp_sync_fehler_laesst_ziel_unveraendert_und_raeumt_temp() {
 
     let mut sync_file =
         |_file: &mut std::fs::File| Err(std::io::Error::other("injected temp sync failure"));
-    let mut before_rename =
-        || -> Result<(), String> { panic!("prüfung darf vor temp-sync nicht erreicht werden") };
+    let mut before_rename = || -> Result<(), errcode::AppError> {
+        panic!("prüfung darf vor temp-sync nicht erreicht werden")
+    };
     let mut rename = |_from_dir: RawFd, _from: &OsStr, _to_dir: RawFd, _to: &OsStr| {
         panic!("rename darf vor temp-sync nicht erreicht werden")
     };
@@ -280,11 +283,12 @@ fn persist_atomic_temp_sync_fehler_laesst_ziel_unveraendert_und_raeumt_temp() {
     )
     .unwrap_err();
 
-    assert!(
-        errcode::has_code(&error.to_string(), errcode::UNREADABLE),
-        "unexpected error: {error}"
-    );
     assert!(matches!(error, PersistAtomicError::BeforeRename(_)));
+    let app_error = error.into_app_error();
+    assert!(
+        app_error.has_code(errcode::UNREADABLE),
+        "unexpected error: {app_error}"
+    );
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "alt");
     assert!(!root.join(tmp_name).exists());
     let _ = std::fs::remove_dir_all(root);
@@ -300,7 +304,7 @@ fn persist_atomic_rename_fehler_laesst_ziel_unveraendert_und_raeumt_temp() {
     let dir = open_absolute_dir(&root).unwrap();
 
     let mut sync_file = |file: &mut std::fs::File| file.sync_all();
-    let mut before_rename = || -> Result<(), String> { Ok(()) };
+    let mut before_rename = || -> Result<(), errcode::AppError> { Ok(()) };
     let mut rename = |_from_dir: RawFd, _from: &OsStr, _to_dir: RawFd, _to: &OsStr| {
         Err(std::io::Error::other("injected rename failure"))
     };
@@ -323,11 +327,12 @@ fn persist_atomic_rename_fehler_laesst_ziel_unveraendert_und_raeumt_temp() {
     )
     .unwrap_err();
 
-    assert!(
-        errcode::has_code(&error.to_string(), errcode::UNREADABLE),
-        "unexpected error: {error}"
-    );
     assert!(matches!(error, PersistAtomicError::BeforeRename(_)));
+    let app_error = error.into_app_error();
+    assert!(
+        app_error.has_code(errcode::UNREADABLE),
+        "unexpected error: {app_error}"
+    );
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "alt");
     assert!(!root.join(tmp_name).exists());
     let _ = std::fs::remove_dir_all(root);
@@ -343,7 +348,7 @@ fn persist_atomic_parent_sync_fehler_signalisiert_moegliche_mutation() {
     let dir = open_absolute_dir(&root).unwrap();
 
     let mut sync_file = |file: &mut std::fs::File| file.sync_all();
-    let mut before_rename = || -> Result<(), String> { Ok(()) };
+    let mut before_rename = || -> Result<(), errcode::AppError> { Ok(()) };
     let mut rename = |from_dir: RawFd, from: &OsStr, to_dir: RawFd, to: &OsStr| {
         fd::rename_at(from_dir, from, to_dir, to)
     };
@@ -396,11 +401,12 @@ fn write_gate_folgt_keinem_vorbereiteten_temp_symlink() {
     let error = persist_atomic(&target, b"neu", 0o600, &mut reader).unwrap_err();
     PERSIST_TEMP_PROBE.with(|slot| *slot.borrow_mut() = None);
 
-    assert!(
-        errcode::has_code(&error.to_string(), errcode::UNREADABLE),
-        "unexpected error: {error}"
-    );
     assert!(matches!(error, PersistAtomicError::BeforeRename(_)));
+    let app_error = error.into_app_error();
+    assert!(
+        app_error.has_code(errcode::UNREADABLE),
+        "unexpected error: {app_error}"
+    );
     assert_eq!(std::fs::read_to_string(&victim).unwrap(), "opfer");
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "alt");
     // ziel, opferdatei und der fremde symlink bleiben liegen: einen eintrag,
@@ -594,7 +600,7 @@ fn write_backup_directory_sync_fehler_raeumt_backup_auf() {
     )
     .unwrap_err();
 
-    assert!(error.contains("backup directory sync"));
+    assert!(error.detail.contains("backup directory sync"));
     assert_eq!(
         sync_calls, 2,
         "cleanup muss den directory-entry erneut syncen"
@@ -848,8 +854,8 @@ fn canonical_allowed_steam_root_bindet_den_snapshot_root_und_lehnt_fremde_ab() {
     std::fs::create_dir_all(&fremd).unwrap();
     let error = canonical_allowed_steam_root(fremd.to_str().unwrap(), &allowed).unwrap_err();
     assert!(
-        errcode::has_code(&error, errcode::BLOCKED_LOCATION)
-            && error.contains("not the current environment root"),
+        error.has_code(errcode::BLOCKED_LOCATION)
+            && error.detail.contains("not the current environment root"),
         "unexpected error: {error}"
     );
     // ENOTDIR: das Write-Gate meldet pauschal not-found (Restrisiko, FR-3)
@@ -858,7 +864,7 @@ fn canonical_allowed_steam_root_bindet_den_snapshot_root_und_lehnt_fremde_ab() {
     let error =
         canonical_allowed_steam_root(blocker.join("sub").to_str().unwrap(), &allowed).unwrap_err();
     assert!(
-        errcode::has_code(&error, errcode::NOT_FOUND),
+        error.has_code(errcode::NOT_FOUND),
         "unexpected error: {error}"
     );
     let _ = std::fs::remove_dir_all(&root);
@@ -889,7 +895,10 @@ fn config_read_folgt_keinem_vorbereiteten_symlink() {
 
     let error = read_config_text_bounded(&link, "read target").unwrap_err();
 
-    assert!(error.contains("read target"), "unexpected error: {error}");
+    assert!(
+        error.detail.contains("read target"),
+        "unexpected error: {error}"
+    );
     assert_eq!(
         std::fs::read_to_string(&victim).unwrap(),
         "fremder inhalt",

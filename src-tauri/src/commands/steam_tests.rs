@@ -21,7 +21,7 @@ fn save_launch_options_steam_laeuft_abgelehnt() {
         &mut reader,
     );
     assert!(res.is_err());
-    assert!(res.unwrap_err().contains("steam-running"));
+    assert!(res.unwrap_err().has_code(errcode::STEAM_RUNNING));
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
 }
 
@@ -43,7 +43,7 @@ fn save_launch_options_prueft_prozess_zweimal_und_schreibt_nicht_bei_start_race(
         &mut reader,
     );
 
-    assert!(result.unwrap_err().contains("steam-running"));
+    assert!(result.unwrap_err().has_code(errcode::STEAM_RUNNING));
     assert_eq!(std::fs::read_to_string(&target).unwrap(), before);
     assert!(!cache.join("backups").exists());
     assert_eq!(states.next(), None);
@@ -294,10 +294,7 @@ fn save_launch_options_uebergroesse_lehnt_ab_ohne_seiteneffekt() {
         &mut reader,
     );
     let err = res.unwrap_err();
-    assert!(
-        err.contains("size-limit-exceeded"),
-        "unexpected error: {err}"
-    );
+    assert!(err.has_code(errcode::SIZE_LIMIT), "unexpected error: {err}");
     // zieldatei unverändert (länge bleibt), kein backup, keine temp-datei
     assert_eq!(
         std::fs::metadata(&target).unwrap().len(),
@@ -334,10 +331,7 @@ fn save_launch_options_zu_grosser_eingabewert_lehnt_ab_ohne_seiteneffekt() {
         &mut reader,
     );
     let err = res.unwrap_err();
-    assert!(
-        err.contains("size-limit-exceeded"),
-        "unexpected error: {err}"
-    );
+    assert!(err.has_code(errcode::SIZE_LIMIT), "unexpected error: {err}");
     assert_eq!(std::fs::read_to_string(&target).unwrap(), before);
     assert!(!cache.join("backups").exists());
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
@@ -414,10 +408,7 @@ fn save_launch_options_lehnt_gepatchten_text_ueber_der_lesegrenze_ab() {
         &mut reader,
     );
     let err = res.unwrap_err();
-    assert!(
-        err.contains("size-limit-exceeded"),
-        "unexpected error: {err}"
-    );
+    assert!(err.has_code(errcode::SIZE_LIMIT), "unexpected error: {err}");
     assert_eq!(std::fs::read_to_string(&target).unwrap(), padded);
     assert!(!cache.join("backups").exists());
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
@@ -440,10 +431,7 @@ fn save_compat_tool_zu_langer_name_lehnt_ab_ohne_seiteneffekt() {
         &mut reader,
     );
     let err = res.unwrap_err();
-    assert!(
-        err.contains("size-limit-exceeded"),
-        "unexpected error: {err}"
-    );
+    assert!(err.has_code(errcode::SIZE_LIMIT), "unexpected error: {err}");
     assert_eq!(std::fs::read_to_string(&target).unwrap(), before);
     assert!(!cache.join("backups").exists());
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
@@ -472,7 +460,7 @@ fn save_launch_options_exakt_an_der_lesegrenze_kein_read_limit_fehler() {
     // durch das nul-padding ist erwartbar und getrennt)
     let err = res.unwrap_err();
     assert!(
-        !err.contains("size-limit-exceeded"),
+        !err.has_code(errcode::SIZE_LIMIT),
         "unexpected error: {err}"
     );
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
@@ -497,10 +485,7 @@ fn save_compat_tool_uebergroesse_lehnt_ab_ohne_seiteneffekt() {
         &mut reader,
     );
     let err = res.unwrap_err();
-    assert!(
-        err.contains("size-limit-exceeded"),
-        "unexpected error: {err}"
-    );
+    assert!(err.has_code(errcode::SIZE_LIMIT), "unexpected error: {err}");
     assert_eq!(
         std::fs::metadata(&target).unwrap().len(),
         MAX_CONFIG_VDF_BYTES + 1
@@ -625,7 +610,11 @@ fn prolog_prueft_account_app_id_und_groesse_vor_jedem_io() {
             &mut reader,
         )
         .unwrap_err();
-        assert_eq!(error, errcode::INVALID_ACCOUNT_ID, "account {account}");
+        assert_eq!(
+            error,
+            errcode::AppError::new(errcode::INVALID_ACCOUNT_ID),
+            "account {account}"
+        );
     }
     let error = save_launch_options_inner(
         steam.to_str().unwrap(),
@@ -638,7 +627,7 @@ fn prolog_prueft_account_app_id_und_groesse_vor_jedem_io() {
     )
     .unwrap_err();
     assert!(
-        errcode::has_code(&error, errcode::INVALID_APPID),
+        error.has_code(errcode::INVALID_APPID),
         "unexpected error: {error}"
     );
 
@@ -654,7 +643,7 @@ fn prolog_prueft_account_app_id_und_groesse_vor_jedem_io() {
     )
     .unwrap_err();
     assert!(
-        errcode::has_code(&error, errcode::SIZE_LIMIT),
+        error.has_code(errcode::SIZE_LIMIT),
         "unexpected error: {error}"
     );
 
@@ -669,7 +658,7 @@ fn prolog_prueft_account_app_id_und_groesse_vor_jedem_io() {
     )
     .unwrap_err();
     assert!(
-        errcode::has_code(&error, errcode::INVALID_APPID),
+        error.has_code(errcode::INVALID_APPID),
         "unexpected error: {error}"
     );
     let error = save_compat_tool_inner(
@@ -682,7 +671,7 @@ fn prolog_prueft_account_app_id_und_groesse_vor_jedem_io() {
     )
     .unwrap_err();
     assert!(
-        errcode::has_code(&error, errcode::SIZE_LIMIT),
+        error.has_code(errcode::SIZE_LIMIT),
         "unexpected error: {error}"
     );
     assert!(!cache.join("backups").exists());
@@ -698,10 +687,13 @@ fn prolog_prueft_account_app_id_und_groesse_vor_jedem_io() {
 fn path_resolution_error_traegt_unavailable_und_das_label() {
     let message = path_resolution_error("home dir", std::io::Error::other("boom"));
     assert!(
-        errcode::has_code(&message, errcode::UNAVAILABLE),
+        message.has_code(errcode::UNAVAILABLE),
         "unexpected error: {message}"
     );
-    assert!(message.contains("home dir"), "unexpected error: {message}");
+    assert!(
+        message.detail.contains("home dir"),
+        "unexpected error: {message}"
+    );
 }
 
 #[test]
@@ -738,7 +730,10 @@ fn save_launch_options_prueft_vor_dem_rename_und_laesst_ziel_unveraendert() {
         &mut reader,
     );
 
-    assert_eq!(result.unwrap_err(), "steam-running");
+    assert_eq!(
+        result.unwrap_err(),
+        errcode::AppError::new(errcode::STEAM_RUNNING)
+    );
     assert_eq!(std::fs::read_to_string(&target).unwrap(), before);
     assert!(
         cache.join("backups").exists(),
@@ -767,7 +762,7 @@ fn save_launch_options_nicht_pruefbarer_steam_status_blockiert_ohne_seiteneffekt
     let target = steam.join("userdata/123/config/localconfig.vdf");
     let before = std::fs::read_to_string(&target).unwrap();
     let mut reader = || {
-        Err(errcode::with_detail(
+        Err(errcode::AppError::with_detail(
             errcode::STEAM_CHECK_UNAVAILABLE,
             "probe /proc: permission denied",
         ))
@@ -785,7 +780,7 @@ fn save_launch_options_nicht_pruefbarer_steam_status_blockiert_ohne_seiteneffekt
     .unwrap_err();
 
     assert!(
-        errcode::has_code(&err, errcode::STEAM_CHECK_UNAVAILABLE),
+        err.has_code(errcode::STEAM_CHECK_UNAVAILABLE),
         "unerwarteter fehler: {err}"
     );
     assert_eq!(std::fs::read_to_string(&target).unwrap(), before);
@@ -808,7 +803,7 @@ fn save_launch_options_nicht_pruefbarer_status_vor_dem_rename_blockiert_vor_back
     let before = std::fs::read_to_string(&target).unwrap();
     let mut states = [
         Ok(false),
-        Err(errcode::with_detail(
+        Err(errcode::AppError::with_detail(
             errcode::STEAM_CHECK_UNAVAILABLE,
             "probe /proc: permission denied",
         )),
@@ -828,7 +823,7 @@ fn save_launch_options_nicht_pruefbarer_status_vor_dem_rename_blockiert_vor_back
     .unwrap_err();
 
     assert!(
-        errcode::has_code(&err, errcode::STEAM_CHECK_UNAVAILABLE),
+        err.has_code(errcode::STEAM_CHECK_UNAVAILABLE),
         "unerwarteter fehler: {err}"
     );
     assert_eq!(std::fs::read_to_string(&target).unwrap(), before);
@@ -863,7 +858,7 @@ fn save_launch_options_nicht_pruefbarer_status_unmittelbar_vor_dem_rename() {
     let mut states = [
         Ok(false),
         Ok(false),
-        Err(errcode::with_detail(
+        Err(errcode::AppError::with_detail(
             errcode::STEAM_CHECK_UNAVAILABLE,
             "/proc",
         )),
@@ -883,13 +878,10 @@ fn save_launch_options_nicht_pruefbarer_status_unmittelbar_vor_dem_rename() {
     .unwrap_err();
 
     assert!(
-        errcode::has_code(&err, errcode::STEAM_CHECK_UNAVAILABLE),
+        err.has_code(errcode::STEAM_CHECK_UNAVAILABLE),
         "unerwarteter fehler: {err}"
     );
-    assert!(
-        err.starts_with("steam-check-unavailable: "),
-        "detail fehlt: {err}"
-    );
+    assert!(!err.detail.is_empty(), "detail fehlt: {err}");
     assert_eq!(std::fs::read_to_string(&target).unwrap(), before);
     assert_eq!(states.next(), None);
     let mut entries: Vec<String> = std::fs::read_dir(target.parent().unwrap())
@@ -919,7 +911,7 @@ fn save_compat_tool_steam_laeuft_abgelehnt() {
         &mut reader,
     );
     assert!(res.is_err());
-    assert!(res.unwrap_err().contains("steam-running"));
+    assert!(res.unwrap_err().has_code(errcode::STEAM_RUNNING));
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
 }
 
@@ -940,7 +932,7 @@ fn save_compat_tool_prueft_prozess_zweimal_und_schreibt_nicht_bei_start_race() {
         &mut reader,
     );
 
-    assert!(result.unwrap_err().contains("steam-running"));
+    assert!(result.unwrap_err().has_code(errcode::STEAM_RUNNING));
     assert_eq!(std::fs::read_to_string(&target).unwrap(), before);
     assert!(!cache.join("backups").exists());
     assert_eq!(states.next(), None);
@@ -955,7 +947,7 @@ fn save_compat_tool_nicht_pruefbarer_steam_status_blockiert_ohne_seiteneffekt() 
     let target = steam.join("config/config.vdf");
     let before = std::fs::read_to_string(&target).unwrap();
     let mut reader = || {
-        Err(errcode::with_detail(
+        Err(errcode::AppError::with_detail(
             errcode::STEAM_CHECK_UNAVAILABLE,
             "probe /proc: permission denied",
         ))
@@ -972,7 +964,7 @@ fn save_compat_tool_nicht_pruefbarer_steam_status_blockiert_ohne_seiteneffekt() 
     .unwrap_err();
 
     assert!(
-        errcode::has_code(&err, errcode::STEAM_CHECK_UNAVAILABLE),
+        err.has_code(errcode::STEAM_CHECK_UNAVAILABLE),
         "unerwarteter fehler: {err}"
     );
     assert_eq!(std::fs::read_to_string(&target).unwrap(), before);
@@ -1208,7 +1200,7 @@ fn save_compat_tool_fremder_root_abgelehnt() {
         &steam,
         &mut reader,
     );
-    assert!(res.unwrap_err().contains("blocked-location"));
+    assert!(res.unwrap_err().has_code(errcode::BLOCKED_LOCATION));
     assert_eq!(
         std::fs::read_to_string(steam.join("config/config.vdf")).unwrap(),
         before
@@ -1247,7 +1239,7 @@ fn save_compat_tool_autoritaet_kommt_aus_dem_zielroot_nicht_aus_dem_parameter() 
         &steam,
         &mut reader,
     );
-    assert!(rejected.unwrap_err().contains("blocked-location"));
+    assert!(rejected.unwrap_err().has_code(errcode::BLOCKED_LOCATION));
     assert_eq!(std::fs::read_to_string(&target).unwrap(), before);
 
     // Alias auf den echten Root: die Tool-Autorität kommt aus dem kanonischen
@@ -1263,7 +1255,7 @@ fn save_compat_tool_autoritaet_kommt_aus_dem_zielroot_nicht_aus_dem_parameter() 
         &steam,
         &mut reader,
     );
-    assert!(evil.unwrap_err().contains("unknown-tool"));
+    assert!(evil.unwrap_err().has_code(errcode::UNKNOWN_TOOL));
     assert_eq!(std::fs::read_to_string(&target).unwrap(), before);
 
     let mut reader = || Ok(false);
@@ -1637,7 +1629,7 @@ fn write_gate_schreibt_entdeckten_root_mit_symlink_home() {
         &allowed,
         &mut reader,
     );
-    assert!(rejected.unwrap_err().contains("blocked-location"));
+    assert!(rejected.unwrap_err().has_code(errcode::BLOCKED_LOCATION));
     assert_eq!(
         std::fs::read_to_string(dot_steam.join("config/config.vdf")).unwrap(),
         before
@@ -1681,7 +1673,7 @@ fn write_gate_folgt_keinem_root_tausch_nach_dem_snapshot() {
         &mut reader,
     )
     .unwrap_err();
-    assert!(error.contains("blocked-location"), "{error}");
+    assert!(error.has_code(errcode::BLOCKED_LOCATION), "{error}");
     assert_eq!(
         std::fs::read_to_string(evil.join("config/config.vdf")).unwrap(),
         "evil"
@@ -1879,6 +1871,9 @@ fn list_config_backups_lehnt_symlinkten_ordner_ab() {
     let link = root.join("backups");
     std::os::unix::fs::symlink(&real, &link).unwrap();
 
-    assert_eq!(list_config_backups_in_dir(&link).unwrap_err(), "blocked");
+    assert_eq!(
+        list_config_backups_in_dir(&link).unwrap_err(),
+        errcode::AppError::new(errcode::BLOCKED)
+    );
     let _ = std::fs::remove_dir_all(&root);
 }

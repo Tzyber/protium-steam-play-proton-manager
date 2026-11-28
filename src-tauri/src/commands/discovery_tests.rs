@@ -43,7 +43,7 @@ fn discovery_rejects_root_symlink_outside_home() {
         build_environment_snapshot(&home, &home.join("app-cache"), &home.join("app-config"));
     let err = result.unwrap_err();
     assert!(
-        err.contains("steam-root-symlink-unsupported"),
+        err.has_code(errcode::STEAM_ROOT_SYMLINK_UNSUPPORTED),
         "expected steam-root-symlink-unsupported, got: {err}"
     );
 
@@ -60,7 +60,7 @@ fn discovery_rejects_documents_fake_steam() {
     std::fs::create_dir_all(home.join("Documents/fake-steam/steamapps")).unwrap();
     let result =
         build_environment_snapshot(&home, &home.join("app-cache"), &home.join("app-config"));
-    assert!(result.unwrap_err().contains("steam-not-found"));
+    assert!(result.unwrap_err().has_code(errcode::STEAM_NOT_FOUND));
     let _ = std::fs::remove_dir_all(home);
 }
 
@@ -71,7 +71,7 @@ fn discovery_rejects_home_without_fixed_candidate() {
     std::fs::create_dir_all(&home).unwrap();
     let result =
         build_environment_snapshot(&home, &home.join("app-cache"), &home.join("app-config"));
-    assert!(result.unwrap_err().contains("steam-not-found"));
+    assert!(result.unwrap_err().has_code(errcode::STEAM_NOT_FOUND));
     let _ = std::fs::remove_dir_all(home);
 }
 
@@ -148,7 +148,7 @@ fn discovery_rejects_alias_to_documents_fake_steam() {
         build_environment_snapshot(&home, &home.join("app-cache"), &home.join("app-config"));
     let err = result.unwrap_err();
     assert!(
-        err.contains("steam-root-symlink-unsupported"),
+        err.has_code(errcode::STEAM_ROOT_SYMLINK_UNSUPPORTED),
         "expected steam-root-symlink-unsupported, got: {err}"
     );
     let _ = std::fs::remove_dir_all(home);

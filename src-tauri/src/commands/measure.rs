@@ -33,12 +33,12 @@ pub(crate) enum DirectorySize {
     },
 }
 
-fn checked_size_add(total: u64, next: u64) -> Result<u64, String> {
-    let total = total
-        .checked_add(next)
-        .ok_or_else(|| "directory size sum overflow".to_string())?;
+fn checked_size_add(total: u64, next: u64) -> Result<u64, errcode::AppError> {
+    let total = total.checked_add(next).ok_or_else(|| {
+        errcode::AppError::with_detail(errcode::SIZE_LIMIT, "directory size sum overflow")
+    })?;
     if total > MAX_SAFE_JS_INTEGER {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::SIZE_LIMIT,
             "javascript safe integer",
         ));
@@ -61,30 +61,53 @@ fn walk_directory_fd(
     dir_fd: &std::os::unix::io::OwnedFd,
     relative: &Path,
     depth: usize,
-    before_read: &mut dyn FnMut(&Path) -> Result<(), String>,
+    before_read: &mut dyn FnMut(&Path) -> Result<(), errcode::AppError>,
     state: &mut WalkState,
     max_entries: usize,
-) -> Result<(), String> {
+) -> Result<(), errcode::AppError> {
     if depth > MAX_DIRECTORY_WALK_DEPTH {
-        return Err(errcode::with_detail(errcode::SIZE_LIMIT, "walk depth"));
+        return Err(errcode::AppError::with_detail(
+            errcode::SIZE_LIMIT,
+            "walk depth",
+        ));
     }
     let proc_path = Path::new("/proc/self/fd").join(dir_fd.as_raw_fd().to_string());
-    let rd = fs::read_dir(&proc_path).map_err(|error| format!("read_dir {relative:?}: {error}"))?;
+    let rd = fs::read_dir(&proc_path).map_err(|error| {
+        errcode::AppError::with_detail(
+            errcode::code_for_io(&error),
+            format!("read_dir {relative:?}: {error}"),
+        )
+    })?;
     for entry in rd {
-        let entry = entry.map_err(|error| format!("read_dir entry {relative:?}: {error}"))?;
+        let entry = entry.map_err(|error| {
+            errcode::AppError::with_detail(
+                errcode::code_for_io(&error),
+                format!("read_dir entry {relative:?}: {error}"),
+            )
+        })?;
         state.entries += 1;
         if state.entries > max_entries {
-            return Err(errcode::with_detail(errcode::SIZE_LIMIT, "walk entries"));
+            return Err(errcode::AppError::with_detail(
+                errcode::SIZE_LIMIT,
+                "walk entries",
+            ));
         }
-        let file_type = entry
-            .file_type()
-            .map_err(|error| format!("file_type {relative:?}: {error}"))?;
+        let file_type = entry.file_type().map_err(|error| {
+            errcode::AppError::with_detail(
+                errcode::code_for_io(&error),
+                format!("file_type {relative:?}: {error}"),
+            )
+        })?;
         let name = entry.file_name();
         let child = relative.join(&name);
         if file_type.is_dir() {
             before_read(&child)?;
-            let child_fd = open_dir_at(dir_fd.as_raw_fd(), name.as_os_str())
-                .map_err(|error| format!("open_dir {child:?}: {error}"))?;
+            let child_fd = open_dir_at(dir_fd.as_raw_fd(), name.as_os_str()).map_err(|error| {
+                errcode::AppError::with_detail(
+                    errcode::code_for_io(&error),
+                    format!("open_dir {child:?}: {error}"),
+                )
+            })?;
             walk_directory_fd(
                 &child_fd,
                 &child,
@@ -95,8 +118,12 @@ fn walk_directory_fd(
             )?;
         } else if file_type.is_file() {
             before_read(&child)?;
-            let file = open_file_at(dir_fd.as_raw_fd(), name.as_os_str())
-                .map_err(|error| format!("open_file {child:?}: {error}"))?;
+            let file = open_file_at(dir_fd.as_raw_fd(), name.as_os_str()).map_err(|error| {
+                errcode::AppError::with_detail(
+                    errcode::code_for_io(&error),
+                    format!("open_file {child:?}: {error}"),
+                )
+            })?;
             let (identity, used) = regular_file_usage(&file, &child.to_string_lossy())?;
             // Hardlinks belegen ihren Platz einmal; ohne den Inode-Vergleich
             // zählte jeder zweite Name derselben Datei erneut.
@@ -125,10 +152,10 @@ struct WalkState {
 #[cfg(target_os = "linux")]
 fn measure_directory_with_hook(
     path: &Path,
-    before_metadata: &mut dyn FnMut(&Path) -> Result<(), String>,
+    before_metadata: &mut dyn FnMut(&Path) -> Result<(), errcode::AppError>,
     before_bind: &mut dyn FnMut(),
-    before_read: &mut dyn FnMut(&Path) -> Result<(), String>,
-) -> Result<DirectorySize, String> {
+    before_read: &mut dyn FnMut(&Path) -> Result<(), errcode::AppError>,
+) -> Result<DirectorySize, errcode::AppError> {
     measure_directory_with_hook_cap(path, before_metadata, before_bind, before_read, MAX_ENTRIES)
 }
 
@@ -138,11 +165,11 @@ fn measure_directory_with_hook(
 #[cfg(target_os = "linux")]
 fn measure_directory_with_hook_cap(
     path: &Path,
-    before_metadata: &mut dyn FnMut(&Path) -> Result<(), String>,
+    before_metadata: &mut dyn FnMut(&Path) -> Result<(), errcode::AppError>,
     before_bind: &mut dyn FnMut(),
-    before_read: &mut dyn FnMut(&Path) -> Result<(), String>,
+    before_read: &mut dyn FnMut(&Path) -> Result<(), errcode::AppError>,
     max_entries: usize,
-) -> Result<DirectorySize, String> {
+) -> Result<DirectorySize, errcode::AppError> {
     before_metadata(path)?;
     let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
@@ -156,10 +183,10 @@ fn measure_directory_with_hook_cap(
         }
     };
     if metadata.file_type().is_symlink() || !metadata.is_dir() {
-        return Err(errcode::NOT_A_DIRECTORY.into());
+        return Err(errcode::AppError::new(errcode::NOT_A_DIRECTORY));
     }
     let root_fd = open_bound_root_fd(path, before_bind)
-        .map_err(|error| errcode::with_context("directory size", &error))?;
+        .map_err(|error| error.with_context("directory size"))?;
     let mut state = WalkState {
         total: 0,
         entries: 0,
@@ -177,18 +204,23 @@ fn measure_directory_with_hook_cap(
         Ok(()) => Ok(DirectorySize::Measured {
             size_bytes: state.total,
         }),
-        Err(detail) => Ok(DirectorySize::Failed { detail }),
+        Err(error) => Ok(DirectorySize::Failed {
+            detail: error.to_string(),
+        }),
     }
 }
 
 #[cfg(target_os = "linux")]
-fn measure_directory(path: &Path) -> Result<DirectorySize, String> {
+fn measure_directory(path: &Path) -> Result<DirectorySize, errcode::AppError> {
     measure_directory_with_hook(path, &mut |_| Ok(()), &mut || {}, &mut |_| Ok(()))
 }
 
 /// Test-Seam: derselbe Walk mit kleinem Eintrags-Cap.
 #[cfg(all(test, target_os = "linux"))]
-fn measure_directory_with_cap(path: &Path, max_entries: usize) -> Result<DirectorySize, String> {
+fn measure_directory_with_cap(
+    path: &Path,
+    max_entries: usize,
+) -> Result<DirectorySize, errcode::AppError> {
     measure_directory_with_hook_cap(
         path,
         &mut |_| Ok(()),
@@ -204,7 +236,7 @@ fn measure_directory_with_cap(path: &Path, max_entries: usize) -> Result<Directo
 pub async fn dir_size(
     state: State<'_, EnvironmentState>,
     path: String,
-) -> Result<DirectorySize, crate::commands::errcode::AppError> {
+) -> Result<DirectorySize, errcode::AppError> {
     let state = state.inner().clone();
     spawn_blocking_io(move || {
         state.with_authorized_optional(&path, "dir_size", |real| {
@@ -215,7 +247,6 @@ pub async fn dir_size(
         })
     })
     .await
-    .map_err(crate::commands::errcode::AppError::from_text)
 }
 
 /// Berechnet Verzeichnisgrößen sequenziell; der Vorgang ist I/O-gebunden.
@@ -224,18 +255,26 @@ pub async fn dir_size(
 pub(crate) fn batch_dir_sizes_with_state(
     state: &EnvironmentState,
     paths: Vec<String>,
-) -> Result<HashMap<String, DirectorySize>, String> {
+) -> Result<HashMap<String, DirectorySize>, errcode::AppError> {
     if paths.len() > MAX_BATCH_DIR_SIZE_PATHS {
-        return Err(errcode::with_detail(errcode::SIZE_LIMIT, "path batch"));
+        return Err(errcode::AppError::with_detail(
+            errcode::SIZE_LIMIT,
+            "path batch",
+        ));
     }
     state.with_authorized_batch(&paths, |authorized| {
         let mut result = HashMap::with_capacity(authorized.len());
         for authorized_path in authorized {
             let size = match authorized_path.real {
-                Err(detail) => DirectorySize::Failed { detail },
+                Err(error) => DirectorySize::Failed {
+                    detail: error.to_string(),
+                },
                 Ok(None) => DirectorySize::Missing,
-                Ok(Some(real)) => measure_directory(&real)
-                    .unwrap_or_else(|detail| DirectorySize::Failed { detail }),
+                Ok(Some(real)) => {
+                    measure_directory(&real).unwrap_or_else(|error| DirectorySize::Failed {
+                        detail: error.to_string(),
+                    })
+                }
             };
             result.insert(authorized_path.requested, size);
         }
@@ -249,11 +288,9 @@ pub(crate) fn batch_dir_sizes_with_state(
 pub async fn batch_dir_sizes(
     state: State<'_, EnvironmentState>,
     paths: Vec<String>,
-) -> Result<HashMap<String, DirectorySize>, crate::commands::errcode::AppError> {
+) -> Result<HashMap<String, DirectorySize>, errcode::AppError> {
     let state = state.inner().clone();
-    spawn_blocking_io(move || batch_dir_sizes_with_state(&state, paths))
-        .await
-        .map_err(crate::commands::errcode::AppError::from_text)
+    spawn_blocking_io(move || batch_dir_sizes_with_state(&state, paths)).await
 }
 
 #[cfg(test)]

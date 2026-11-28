@@ -49,8 +49,8 @@ fn snapshot_for(steam_root: &std::path::Path) -> EnvironmentSnapshot {
 fn prepare_with_snapshot(
     registry: &PendingDeleteRegistry,
     request: &PrepareDeleteRequest,
-    is_steam_running_fn: impl Fn() -> Result<bool, String>,
-) -> Result<PendingDeleteInfo, String> {
+    is_steam_running_fn: impl Fn() -> Result<bool, errcode::AppError>,
+) -> Result<PendingDeleteInfo, errcode::AppError> {
     let snapshot = snapshot_for(std::path::Path::new(&request.steam_root));
     prepare_delete_inner(registry, request, &snapshot, is_steam_running_fn)
 }
@@ -58,8 +58,8 @@ fn prepare_with_snapshot(
 fn execute_confirmed(
     registry: &PendingDeleteRegistry,
     token: &str,
-    is_steam_running: impl Fn() -> Result<bool, String>,
-) -> Result<DeleteResult, String> {
+    is_steam_running: impl Fn() -> Result<bool, errcode::AppError>,
+) -> Result<DeleteResult, errcode::AppError> {
     execute_delete_pipeline(registry, token, &|_| true, is_steam_running)
 }
 
@@ -77,10 +77,10 @@ fn execute_delete_after_inspection(
     registry: &PendingDeleteRegistry,
     token: &str,
     scope_ok: &(dyn Fn(&Path) -> bool + Send + Sync),
-    is_steam_running_fn: impl Fn() -> Result<bool, String>,
+    is_steam_running_fn: impl Fn() -> Result<bool, errcode::AppError>,
     before_claim_fn: impl FnOnce(),
     remove_dir_all_fn: &mut dyn FnMut(&Path) -> std::io::Result<()>,
-) -> Result<DeleteResult, String> {
+) -> Result<DeleteResult, errcode::AppError> {
     execute_delete_pipeline_inner(
         registry,
         token,
@@ -99,7 +99,7 @@ fn execute_delete_after_claim(
     token: &str,
     after_claim_fn: impl FnOnce(),
     remove_dir_all_fn: &mut dyn FnMut(&Path) -> std::io::Result<()>,
-) -> Result<DeleteResult, String> {
+) -> Result<DeleteResult, errcode::AppError> {
     execute_delete_pipeline_inner(
         registry,
         token,
@@ -135,7 +135,9 @@ fn fehlendes_remove(_path: &Path) -> std::io::Result<()> {
 
 /// Steam-Check-Reader mit fester Antwortfolge. Ein Aufruf mehr als geplant
 /// panikt, damit ein zusätzlicher Check nicht stillschweigend durchgeht.
-fn steam_checks(states: Vec<Result<bool, String>>) -> impl Fn() -> Result<bool, String> {
+fn steam_checks(
+    states: Vec<Result<bool, errcode::AppError>>,
+) -> impl Fn() -> Result<bool, errcode::AppError> {
     let states = std::cell::RefCell::new(states.into_iter());
     move || {
         states
@@ -227,11 +229,11 @@ fn prepare_bindet_den_steam_root_exakt_an_den_snapshot() {
     let error = prepare_delete_inner(&registry, &request, &snapshot, || Ok(false)).unwrap_err();
 
     assert!(
-        error.contains("blocked-location"),
+        error.has_code(errcode::BLOCKED_LOCATION),
         "unexpected error: {error}"
     );
     assert!(
-        error.contains("not the current environment root"),
+        error.detail.contains("not the current environment root"),
         "unexpected error: {error}"
     );
     assert!(target.exists(), "nichts darf angefasst worden sein");
@@ -240,7 +242,10 @@ fn prepare_bindet_den_steam_root_exakt_an_den_snapshot() {
     // und wird dort als nicht-verwaister shortcut abgelehnt
     let honest = orphan_request(&steam);
     let error = prepare_delete_inner(&registry, &honest, &snapshot, || Ok(false)).unwrap_err();
-    assert!(error.contains("not-an-orphan"), "unexpected error: {error}");
+    assert!(
+        error.has_code(errcode::NOT_AN_ORPHAN),
+        "unexpected error: {error}"
+    );
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -265,7 +270,10 @@ fn prepare_lehnt_einen_nicht_aufloesbaren_steam_root_ab() {
     )
     .unwrap_err();
 
-    assert!(error.contains("not-found"), "unexpected error: {error}");
+    assert!(
+        error.has_code(errcode::NOT_FOUND),
+        "unexpected error: {error}"
+    );
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -295,10 +303,13 @@ fn prepare_meldet_enotdir_des_steam_roots_als_unreadable() {
     .unwrap_err();
 
     assert!(
-        errcode::has_code(&error, errcode::UNREADABLE),
+        error.has_code(errcode::UNREADABLE),
         "unexpected error: {error}"
     );
-    assert!(error.contains("steam root"), "detail verloren: {error}");
+    assert!(
+        error.detail.contains("steam root"),
+        "detail verloren: {error}"
+    );
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -334,7 +345,10 @@ fn destruktive_mutation_laueft_nur_ueber_claim() {
 /// deshalb hält nur ein quelltext-pin den code der defensivzeile fest.
 #[test]
 fn orphan_suffix_parse_fehler_traegt_invalid_value() {
-    let production = production_source(include_str!("delete_ops.rs"));
+    let production = production_source(include_str!("delete_ops.rs"))
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
     assert!(
         production.contains("errcode::INVALID_VALUE, \"invalid suffix structure\""),
         "der suffix-parse der orphan-mutation muss den fehlercode tragen"
@@ -410,7 +424,7 @@ fn dialog_sicherheitsgrenze_bleibt_statisch_geschlossen() {
 fn produktionswrapper_bindet_nur_löschpipeline() {
     let source = production_source(include_str!("delete_ops.rs"));
     let start = source
-        .find("async fn execute_delete_cmd(")
+        .find("pub async fn execute_delete(")
         .expect("tauri execute wrapper must exist");
     let command = &source[start..];
     assert!(command.contains("token: String"));
@@ -477,11 +491,11 @@ fn prepare_und_execute_happy_path_und_replay_schutz() {
     // 5.8: der code steht im leitfeld, nicht nur irgendwo im text; und ein
     // verdrängtes token ist keine syntaktisch falsche ID.
     assert!(
-        errcode::has_code(&error, errcode::TOKEN_UNKNOWN),
+        error.has_code(errcode::TOKEN_UNKNOWN),
         "unerwarteter fehler: {error}"
     );
     assert!(
-        !errcode::has_code(&error, errcode::INVALID_ID),
+        !error.has_code(errcode::INVALID_ID),
         "replay darf nicht als invalid-id gelten: {error}"
     );
 
@@ -496,7 +510,7 @@ fn unbekanntes_token_traegt_token_unknown() {
         execute_delete_pipeline(&registry, "gibt-es-nicht", &|_| true, || Ok(false)).unwrap_err();
 
     assert!(
-        errcode::has_code(&error, errcode::TOKEN_UNKNOWN),
+        error.has_code(errcode::TOKEN_UNKNOWN),
         "unerwarteter fehler: {error}"
     );
 }
@@ -524,7 +538,7 @@ fn abgelaufenes_token_wird_abgelehnt() {
 
     let res = execute_delete_pipeline(&registry, "expired123", &|_| true, || Ok(false));
     assert!(res.is_err());
-    assert!(res.unwrap_err().contains("expired"));
+    assert!(res.unwrap_err().has_code(errcode::TOKEN_EXPIRED));
 }
 
 #[test]
@@ -555,7 +569,7 @@ fn steam_laeuft_zwischen_prepare_und_execute_blockiert_loeschung() {
     // Steam läuft beim Execute -> Abbruch
     let res = execute_delete_pipeline(&registry, &info.token, &|_| true, || Ok(true));
     assert!(res.is_err());
-    assert!(res.unwrap_err().contains("steam-running"));
+    assert!(res.unwrap_err().has_code(errcode::STEAM_RUNNING));
     assert!(compatdata.exists());
 
     let _ = std::fs::remove_dir_all(&root);
@@ -571,7 +585,7 @@ fn prepare_blockiert_bei_nicht_pruefbarem_steam_status_ohne_mutation() {
     let registry = PendingDeleteRegistry::default();
 
     let error = prepare_with_snapshot(&registry, &orphan_request(&steam), || {
-        Err(errcode::with_detail(
+        Err(errcode::AppError::with_detail(
             errcode::STEAM_CHECK_UNAVAILABLE,
             "probe /proc: permission denied",
         ))
@@ -579,7 +593,7 @@ fn prepare_blockiert_bei_nicht_pruefbarem_steam_status_ohne_mutation() {
     .unwrap_err();
 
     assert!(
-        errcode::has_code(&error, errcode::STEAM_CHECK_UNAVAILABLE),
+        error.has_code(errcode::STEAM_CHECK_UNAVAILABLE),
         "unerwarteter fehler: {error}"
     );
     assert!(target.exists(), "das ziel darf nicht angefasst werden");
@@ -610,7 +624,7 @@ fn prepare_with_hook_blockiert_bei_nicht_pruefbarem_steam_status_ohne_mutation()
         &orphan_request(&steam),
         &|_| true,
         || {
-            Err(errcode::with_detail(
+            Err(errcode::AppError::with_detail(
                 errcode::STEAM_CHECK_UNAVAILABLE,
                 "probe /proc: permission denied",
             ))
@@ -620,7 +634,7 @@ fn prepare_with_hook_blockiert_bei_nicht_pruefbarem_steam_status_ohne_mutation()
     .unwrap_err();
 
     assert!(
-        errcode::has_code(&error, errcode::STEAM_CHECK_UNAVAILABLE),
+        error.has_code(errcode::STEAM_CHECK_UNAVAILABLE),
         "unerwarteter fehler: {error}"
     );
     assert!(target.exists(), "das ziel darf nicht angefasst werden");
@@ -647,7 +661,7 @@ fn execute_blockiert_bei_nicht_pruefbarem_steam_status_und_verbraucht_das_token(
     let info = prepare_with_snapshot(&registry, &orphan_request(&steam), || Ok(false)).unwrap();
 
     let error = execute_confirmed(&registry, &info.token, || {
-        Err(errcode::with_detail(
+        Err(errcode::AppError::with_detail(
             errcode::STEAM_CHECK_UNAVAILABLE,
             "probe /proc: permission denied",
         ))
@@ -655,7 +669,7 @@ fn execute_blockiert_bei_nicht_pruefbarem_steam_status_und_verbraucht_das_token(
     .unwrap_err();
 
     assert!(
-        errcode::has_code(&error, errcode::STEAM_CHECK_UNAVAILABLE),
+        error.has_code(errcode::STEAM_CHECK_UNAVAILABLE),
         "unerwarteter fehler: {error}"
     );
     assert!(target.exists(), "das ziel darf nicht angefasst werden");
@@ -666,7 +680,7 @@ fn execute_blockiert_bei_nicht_pruefbarem_steam_status_und_verbraucht_das_token(
 
     let replay = execute_confirmed(&registry, &info.token, || Ok(false)).unwrap_err();
     assert!(
-        errcode::has_code(&replay, errcode::TOKEN_UNKNOWN),
+        replay.has_code(errcode::TOKEN_UNKNOWN),
         "das token muss verbraucht sein: {replay}"
     );
 
@@ -697,7 +711,7 @@ fn execute_zweiter_check_blockiert_bei_nicht_pruefbarem_steam_status() {
         &|_| true,
         steam_checks(vec![
             Ok(false),
-            Err(errcode::with_detail(
+            Err(errcode::AppError::with_detail(
                 errcode::STEAM_CHECK_UNAVAILABLE,
                 "/proc",
             )),
@@ -708,13 +722,10 @@ fn execute_zweiter_check_blockiert_bei_nicht_pruefbarem_steam_status() {
     .unwrap_err();
 
     assert!(
-        errcode::has_code(&error, errcode::STEAM_CHECK_UNAVAILABLE),
+        error.has_code(errcode::STEAM_CHECK_UNAVAILABLE),
         "unerwarteter fehler: {error}"
     );
-    assert!(
-        error.starts_with("steam-check-unavailable: "),
-        "detail fehlt: {error}"
-    );
+    assert!(!error.detail.is_empty(), "detail fehlt: {error}");
     assert!(target.exists(), "das ziel darf nicht angefasst werden");
     assert!(
         !claim_leftovers(target.parent().unwrap()),
@@ -727,7 +738,7 @@ fn execute_zweiter_check_blockiert_bei_nicht_pruefbarem_steam_status() {
 
     let replay = execute_confirmed(&registry, &info.token, || Ok(false)).unwrap_err();
     assert!(
-        errcode::has_code(&replay, errcode::TOKEN_UNKNOWN),
+        replay.has_code(errcode::TOKEN_UNKNOWN),
         "das token muss verbraucht sein: {replay}"
     );
 
@@ -748,7 +759,7 @@ fn prepare_blockiert_shadercache_bei_nicht_pruefbarem_steam_status() {
         &registry,
         &ziel_request(&steam, DeleteTargetType::Orphan, &target),
         || {
-            Err(errcode::with_detail(
+            Err(errcode::AppError::with_detail(
                 errcode::STEAM_CHECK_UNAVAILABLE,
                 "/proc",
             ))
@@ -757,13 +768,10 @@ fn prepare_blockiert_shadercache_bei_nicht_pruefbarem_steam_status() {
     .unwrap_err();
 
     assert!(
-        errcode::has_code(&error, errcode::STEAM_CHECK_UNAVAILABLE),
+        error.has_code(errcode::STEAM_CHECK_UNAVAILABLE),
         "unerwarteter fehler: {error}"
     );
-    assert!(
-        error.starts_with("steam-check-unavailable: "),
-        "detail fehlt: {error}"
-    );
+    assert!(!error.detail.is_empty(), "detail fehlt: {error}");
     assert!(target.exists(), "das ziel darf nicht angefasst werden");
     assert!(
         registry.0.lock().unwrap().is_empty(),
@@ -786,7 +794,7 @@ fn prepare_blockiert_compat_tool_bei_nicht_pruefbarem_steam_status() {
         &registry,
         &ziel_request(&steam, DeleteTargetType::CompatTool, &target),
         || {
-            Err(errcode::with_detail(
+            Err(errcode::AppError::with_detail(
                 errcode::STEAM_CHECK_UNAVAILABLE,
                 "/proc",
             ))
@@ -795,13 +803,10 @@ fn prepare_blockiert_compat_tool_bei_nicht_pruefbarem_steam_status() {
     .unwrap_err();
 
     assert!(
-        errcode::has_code(&error, errcode::STEAM_CHECK_UNAVAILABLE),
+        error.has_code(errcode::STEAM_CHECK_UNAVAILABLE),
         "unerwarteter fehler: {error}"
     );
-    assert!(
-        error.starts_with("steam-check-unavailable: "),
-        "detail fehlt: {error}"
-    );
+    assert!(!error.detail.is_empty(), "detail fehlt: {error}");
     assert!(target.exists(), "das ziel darf nicht angefasst werden");
     assert!(
         registry.0.lock().unwrap().is_empty(),
@@ -831,7 +836,7 @@ fn prepare_with_hook_blockiert_shadercache_bei_nicht_pruefbarem_steam_status() {
         &ziel_request(&steam, DeleteTargetType::Orphan, &target),
         &|_| true,
         || {
-            Err(errcode::with_detail(
+            Err(errcode::AppError::with_detail(
                 errcode::STEAM_CHECK_UNAVAILABLE,
                 "/proc",
             ))
@@ -841,13 +846,10 @@ fn prepare_with_hook_blockiert_shadercache_bei_nicht_pruefbarem_steam_status() {
     .unwrap_err();
 
     assert!(
-        errcode::has_code(&error, errcode::STEAM_CHECK_UNAVAILABLE),
+        error.has_code(errcode::STEAM_CHECK_UNAVAILABLE),
         "unerwarteter fehler: {error}"
     );
-    assert!(
-        error.starts_with("steam-check-unavailable: "),
-        "detail fehlt: {error}"
-    );
+    assert!(!error.detail.is_empty(), "detail fehlt: {error}");
     assert!(target.exists(), "das ziel darf nicht angefasst werden");
     assert_eq!(
         hook_calls.get(),
@@ -881,7 +883,7 @@ fn prepare_with_hook_blockiert_compat_tool_bei_nicht_pruefbarem_steam_status() {
         &ziel_request(&steam, DeleteTargetType::CompatTool, &target),
         &|_| true,
         || {
-            Err(errcode::with_detail(
+            Err(errcode::AppError::with_detail(
                 errcode::STEAM_CHECK_UNAVAILABLE,
                 "/proc",
             ))
@@ -891,13 +893,10 @@ fn prepare_with_hook_blockiert_compat_tool_bei_nicht_pruefbarem_steam_status() {
     .unwrap_err();
 
     assert!(
-        errcode::has_code(&error, errcode::STEAM_CHECK_UNAVAILABLE),
+        error.has_code(errcode::STEAM_CHECK_UNAVAILABLE),
         "unerwarteter fehler: {error}"
     );
-    assert!(
-        error.starts_with("steam-check-unavailable: "),
-        "detail fehlt: {error}"
-    );
+    assert!(!error.detail.is_empty(), "detail fehlt: {error}");
     assert!(target.exists(), "das ziel darf nicht angefasst werden");
     assert_eq!(
         hook_calls.get(),
@@ -929,7 +928,7 @@ fn execute_erster_check_blockiert_shadercache_bei_nicht_pruefbarem_steam_status(
     .unwrap();
 
     let error = execute_confirmed(&registry, &info.token, || {
-        Err(errcode::with_detail(
+        Err(errcode::AppError::with_detail(
             errcode::STEAM_CHECK_UNAVAILABLE,
             "/proc",
         ))
@@ -937,13 +936,10 @@ fn execute_erster_check_blockiert_shadercache_bei_nicht_pruefbarem_steam_status(
     .unwrap_err();
 
     assert!(
-        errcode::has_code(&error, errcode::STEAM_CHECK_UNAVAILABLE),
+        error.has_code(errcode::STEAM_CHECK_UNAVAILABLE),
         "unerwarteter fehler: {error}"
     );
-    assert!(
-        error.starts_with("steam-check-unavailable: "),
-        "detail fehlt: {error}"
-    );
+    assert!(!error.detail.is_empty(), "detail fehlt: {error}");
     assert!(target.exists(), "das ziel darf nicht angefasst werden");
     assert!(
         !claim_leftovers(target.parent().unwrap()),
@@ -972,7 +968,9 @@ fn papierkorb_loescht_trotz_nicht_pruefbarem_steam_status() {
         &registry,
         &ziel_request(&steam, DeleteTargetType::Trash, &target),
         &|_| true,
-        || -> Result<bool, String> { panic!("steam-check darf für trash nicht laufen") },
+        || -> Result<bool, errcode::AppError> {
+            panic!("steam-check darf für trash nicht laufen")
+        },
         &mut |_, _: Option<&mut std::fs::File>| {},
     )
     .unwrap();
@@ -981,13 +979,19 @@ fn papierkorb_loescht_trotz_nicht_pruefbarem_steam_status() {
     let info = prepare_with_snapshot(
         &registry,
         &ziel_request(&steam, DeleteTargetType::Trash, &target),
-        || -> Result<bool, String> { panic!("steam-check darf für trash nicht laufen") },
+        || -> Result<bool, errcode::AppError> {
+            panic!("steam-check darf für trash nicht laufen")
+        },
     )
     .unwrap();
 
-    let result = execute_confirmed(&registry, &info.token, || -> Result<bool, String> {
-        panic!("steam-check darf für trash nicht laufen")
-    })
+    let result = execute_confirmed(
+        &registry,
+        &info.token,
+        || -> Result<bool, errcode::AppError> {
+            panic!("steam-check darf für trash nicht laufen")
+        },
+    )
     .unwrap();
 
     assert_eq!(result.deleted_path, target.to_string_lossy());
@@ -1107,7 +1111,7 @@ fn ino_mismatch_oder_symlink_mutation_zwischen_prepare_und_execute_wird_abgelehn
     let res = execute_delete_pipeline(&registry, &info.token, &|_| true, || Ok(false));
     let error = res.unwrap_err();
     assert!(
-        error.contains("target-changed"),
+        error.has_code(errcode::TARGET_CHANGED),
         "unexpected error: {error}"
     );
 
@@ -1120,7 +1124,7 @@ fn ino_mismatch_oder_symlink_mutation_zwischen_prepare_und_execute_wird_abgelehn
 
     let res2 = execute_delete_pipeline(&registry, &info2.token, &|_| true, || Ok(false));
     assert!(res2.is_err());
-    assert!(res2.unwrap_err().contains("symlink"));
+    assert!(res2.unwrap_err().has_code(errcode::SYMLINK_REJECTED));
 
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -1148,7 +1152,7 @@ fn replacement_nach_letzter_inspektion_wird_vor_mutation_geclaimt_und_nicht_gelo
 
     let error = result.unwrap_err();
     assert!(
-        error.contains("target changed before mutation"),
+        error.detail.contains("target changed before mutation"),
         "error: {error}"
     );
     // das replacement wurde geclaimt, aber nicht gelöscht: der
@@ -1207,10 +1211,7 @@ fn trash_revalidierung_lehnt_verschachteltes_ziel_vor_claim_ab() {
     let error = result.unwrap_err();
     // A-04: die ablehnung eines verschachtelten ziels trägt jetzt ihren code
     // statt des rohtexts ("must be a direct child of .protium-trash").
-    assert!(
-        errcode::has_code(&error, errcode::NOT_AN_ORPHAN),
-        "error: {error}"
-    );
+    assert!(error.has_code(errcode::NOT_AN_ORPHAN), "error: {error}");
     assert!(!claim_called.load(Ordering::SeqCst));
     assert!(nested_target.join("replacement-marker").exists());
 
@@ -1529,7 +1530,7 @@ fn neue_defekte_compat_config_blockiert_fail_closed() {
     // bereits im leitfeld. Die lücke sitzt im tokenizer-zweig, der eigene test
     // steht direkt darunter.
     assert!(
-        errcode::has_code(&error, errcode::UNREADABLE),
+        error.has_code(errcode::UNREADABLE),
         "unerwarteter fehler: {error}"
     );
     assert!(target.exists());
@@ -1563,7 +1564,7 @@ fn unterminierte_compat_config_traegt_den_io_code() {
         Err(error) => error,
     };
     assert!(
-        errcode::has_code(&error, errcode::UNREADABLE),
+        error.has_code(errcode::UNREADABLE),
         "unerwarteter fehler: {error}"
     );
     assert!(target.exists());
@@ -1641,14 +1642,17 @@ fn fehler_vor_der_mutation_stellt_originalnamen_wieder_her() {
 
     let error =
         execute_delete_pipeline(&registry, &info.token, &|_| true, || Ok(false)).unwrap_err();
-    assert!(error.contains("cannot create trash dir"), "error: {error}");
+    assert!(
+        error.detail.contains("cannot create trash dir"),
+        "error: {error}"
+    );
     // ohne begonnene Mutation bleibt der bisherige Code stehen.
     assert!(
-        errcode::has_code(&error, errcode::UNREADABLE),
+        error.has_code(errcode::UNREADABLE),
         "unerwarteter fehler: {error}"
     );
     assert!(
-        !errcode::has_code(&error, errcode::WRITE_UNCERTAIN),
+        !error.has_code(errcode::WRITE_UNCERTAIN),
         "vor der mutation darf nichts unsicher sein: {error}"
     );
 
@@ -1695,14 +1699,16 @@ fn shadercache_teilweiser_remove_meldet_write_uncertain() {
     .unwrap_err();
 
     assert!(
-        errcode::has_code(&error, errcode::WRITE_UNCERTAIN),
+        error.has_code(errcode::WRITE_UNCERTAIN),
         "unerwarteter fehler: {error}"
     );
     assert!(
-        error.contains("claim may be gone or partial: shadercache:"),
+        error
+            .detail
+            .contains("claim may be gone or partial: shadercache:"),
         "{error}"
     );
-    assert!(error.contains("os error 5"), "{error}");
+    assert!(error.detail.contains("os error 5"), "{error}");
     assert!(
         !target.exists(),
         "der Originalname bleibt nach begonnener Mutation leer"
@@ -1749,11 +1755,13 @@ fn papierkorb_teilweiser_remove_meldet_write_uncertain() {
     .unwrap_err();
 
     assert!(
-        errcode::has_code(&error, errcode::WRITE_UNCERTAIN),
+        error.has_code(errcode::WRITE_UNCERTAIN),
         "unerwarteter fehler: {error}"
     );
     assert!(
-        error.contains("claim may be gone or partial: trash item:"),
+        error
+            .detail
+            .contains("claim may be gone or partial: trash item:"),
         "{error}"
     );
     assert!(
@@ -1828,11 +1836,13 @@ fn compat_tool_teilweiser_remove_meldet_write_uncertain() {
     .unwrap_err();
 
     assert!(
-        errcode::has_code(&error, errcode::WRITE_UNCERTAIN),
+        error.has_code(errcode::WRITE_UNCERTAIN),
         "unerwarteter fehler: {error}"
     );
     assert!(
-        error.contains("claim may be gone or partial: compat tool:"),
+        error
+            .detail
+            .contains("claim may be gone or partial: compat tool:"),
         "{error}"
     );
     assert!(
@@ -1877,15 +1887,17 @@ fn fehlendes_ziel_beim_remove_meldet_write_uncertain() {
     .unwrap_err();
 
     assert!(
-        errcode::has_code(&error, errcode::WRITE_UNCERTAIN),
+        error.has_code(errcode::WRITE_UNCERTAIN),
         "unerwarteter fehler: {error}"
     );
     assert!(
-        !errcode::has_code(&error, errcode::NOT_FOUND),
+        !error.has_code(errcode::NOT_FOUND),
         "belegte Abwesenheit darf hier kein Erfolg sein: {error}"
     );
     assert!(
-        error.contains("claim may be gone or partial: shadercache:"),
+        error
+            .detail
+            .contains("claim may be gone or partial: shadercache:"),
         "{error}"
     );
     assert!(
@@ -1928,11 +1940,11 @@ fn restore_fehlschlag_nach_claim_meldet_write_uncertain() {
     .unwrap_err();
 
     assert!(
-        errcode::has_code(&error, errcode::WRITE_UNCERTAIN),
+        error.has_code(errcode::WRITE_UNCERTAIN),
         "unerwarteter fehler: {error}"
     );
-    assert!(error.contains("claim restore failed"), "{error}");
-    assert!(error.contains("cannot create trash dir"), "{error}");
+    assert!(error.detail.contains("claim restore failed"), "{error}");
+    assert!(error.detail.contains("cannot create trash dir"), "{error}");
     assert!(
         claim_leftovers(target.parent().unwrap()),
         "der claim-rest muss liegen bleiben"
@@ -1974,11 +1986,11 @@ fn claim_handle_fehler_nach_claim_bleibt_unreadable() {
     .unwrap_err();
 
     assert!(
-        errcode::has_code(&error, errcode::UNREADABLE),
+        error.has_code(errcode::UNREADABLE),
         "unerwarteter fehler: {error}"
     );
     assert!(
-        !errcode::has_code(&error, errcode::WRITE_UNCERTAIN),
+        !error.has_code(errcode::WRITE_UNCERTAIN),
         "gelungener Rückweg ist kein unsicherer Zustand: {error}"
     );
     assert!(
@@ -2024,10 +2036,10 @@ fn claim_handle_und_restore_fehler_melden_write_uncertain() {
     .unwrap_err();
 
     assert!(
-        errcode::has_code(&error, errcode::WRITE_UNCERTAIN),
+        error.has_code(errcode::WRITE_UNCERTAIN),
         "unerwarteter fehler: {error}"
     );
-    assert!(error.contains("claim restore failed"), "{error}");
+    assert!(error.detail.contains("claim restore failed"), "{error}");
     assert!(
         parent.join("beiseite").join("savegame-marker").exists(),
         "das echte ziel muss erhalten bleiben"
@@ -2080,10 +2092,10 @@ fn claim_identitaet_wird_unmittelbar_vor_der_mutation_geprueft() {
     .unwrap_err();
 
     assert!(
-        errcode::has_code(&error, errcode::TARGET_CHANGED),
+        error.has_code(errcode::TARGET_CHANGED),
         "der ersetzte claim muss abgelehnt werden: {error}"
     );
-    assert!(error.contains("claim restored"), "{error}");
+    assert!(error.detail.contains("claim restored"), "{error}");
 
     // nichts wurde geloescht: der fremde marker liegt unter dem originalnamen,
     // das echte ziel unberührt daneben, kein claim-rest.
@@ -2120,7 +2132,7 @@ fn trash_anlage_bleibt_an_die_gebundene_library_gebunden() {
 
     let error = open_trash_dir(Path::new(&library), &mut hook).unwrap_err();
 
-    assert!(error.contains("descriptor open"), "error: {error}");
+    assert!(error.detail.contains("descriptor open"), "error: {error}");
     assert!(
         !fremd.join("steamapps").join(TRASH_DIR_NAME).exists(),
         "im fremden verzeichnis darf kein papierkorb entstehen"
@@ -2145,13 +2157,13 @@ fn open_trash_dir_fehler_tragen_ihren_code() {
 
     // fehlendes steamapps: belegte abwesenheit -> not-found
     let error = open_trash_dir(&library, &mut || {}).unwrap_err();
-    assert!(errcode::has_code(&error, errcode::NOT_FOUND), "{error}");
+    assert!(error.has_code(errcode::NOT_FOUND), "{error}");
     assert!(!library.join("steamapps").exists());
 
     // steamapps liegt als regulaere datei im weg: ENOTDIR -> unreadable
     std::fs::write(library.join("steamapps"), b"x").unwrap();
     let error = open_trash_dir(&library, &mut || {}).unwrap_err();
-    assert!(errcode::has_code(&error, errcode::UNREADABLE), "{error}");
+    assert!(error.has_code(errcode::UNREADABLE), "{error}");
     assert!(!library.join("steamapps").join(TRASH_DIR_NAME).exists());
 
     let _ = std::fs::remove_dir_all(root);
@@ -2240,7 +2252,7 @@ fn listing_liest_das_original_und_die_nachpruefung_meldet_den_rename() {
 
     assert_eq!(
         handle.recheck_after_read(),
-        Err(errcode::UNREADABLE.to_string())
+        Err(errcode::AppError::new(errcode::UNREADABLE))
     );
     assert_eq!(handle.wire_dir(), reference.as_path());
 
@@ -2270,7 +2282,11 @@ fn listing_hook_after_classify_erkennt_den_verzeichnistausch() {
 
     let error = open_trash_dir_for_listing_with_hook(&library, &mut hook).unwrap_err();
 
-    assert_eq!(error, errcode::UNREADABLE, "{error}");
+    assert_eq!(
+        error,
+        errcode::AppError::new(errcode::UNREADABLE),
+        "{error}"
+    );
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -2297,7 +2313,11 @@ fn listing_hook_after_trash_open_erkennt_den_pfadwechsel() {
 
     let error = open_trash_dir_for_listing_with_hook(&library, &mut hook).unwrap_err();
 
-    assert_eq!(error, errcode::UNREADABLE, "{error}");
+    assert_eq!(
+        error,
+        errcode::AppError::new(errcode::UNREADABLE),
+        "{error}"
+    );
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -2329,11 +2349,11 @@ fn claim_mismatch_benennt_replacement_zurueck() {
     .unwrap_err();
 
     assert!(
-        error.contains("target changed before mutation"),
+        error.detail.contains("target changed before mutation"),
         "error: {error}"
     );
     assert!(
-        errcode::has_code(&error, errcode::TARGET_CHANGED),
+        error.has_code(errcode::TARGET_CHANGED),
         "unerwarteter fehler: {error}"
     );
     assert!(
@@ -2589,11 +2609,8 @@ fn sync_deleted_parent_meldet_write_uncertain() {
 
     let error = sync_deleted_parent(&file, "test parent sync").unwrap_err();
 
-    assert!(
-        errcode::has_code(&error, errcode::WRITE_UNCERTAIN),
-        "{error}"
-    );
-    assert!(error.contains("test parent sync"), "{error}");
+    assert!(error.has_code(errcode::WRITE_UNCERTAIN), "{error}");
+    assert!(error.detail.contains("test parent sync"), "{error}");
 }
 
 /// S-05: Die Produktions-Löschpipeline darf `std::fs::remove_dir_all` nicht
@@ -2675,10 +2692,10 @@ fn remove_claimed_dir_bricht_bei_abweichender_st_dev_vor_erstem_unlink_ab_und_st
     .unwrap_err();
 
     assert!(
-        errcode::has_code(&error, errcode::BLOCKED_LOCATION),
+        error.has_code(errcode::BLOCKED_LOCATION),
         "unerwarteter fehler: {error}"
     );
-    assert!(error.contains("cross-device"), "{error}");
+    assert!(error.detail.contains("cross-device"), "{error}");
     assert_eq!(remove_calls.load(Ordering::SeqCst), 0);
     assert_eq!(
         std::fs::read(docs.join("save.txt")).unwrap(),
@@ -2698,10 +2715,10 @@ fn remove_claimed_dir_bricht_bei_abweichender_st_dev_vor_erstem_unlink_ab_und_st
     )
     .unwrap_err();
     assert!(
-        errcode::has_code(&file_err, errcode::BLOCKED_LOCATION),
+        file_err.has_code(errcode::BLOCKED_LOCATION),
         "unerwarteter fehler: {file_err}"
     );
-    assert!(file_err.contains("cross-device"), "{file_err}");
+    assert!(file_err.detail.contains("cross-device"), "{file_err}");
 
     let _ = std::fs::remove_dir_all(root);
 }
@@ -2785,7 +2802,7 @@ fn fd_rekursion_meldet_exdev_waehrend_abbau_als_write_uncertain() {
         &mut |_| Ok(()),
         &mut |claimed, _parent| {
             let root_dev = delete_handle_identity(&claimed.handle)
-                .map_err(std::io::Error::other)?
+                .map_err(|error| std::io::Error::other(error.to_string()))?
                 .dev;
             crate::commands::delete_claim::empty_dir_no_crossdev_with_dev_fn(
                 claimed.handle.as_raw_fd(),
@@ -2804,7 +2821,7 @@ fn fd_rekursion_meldet_exdev_waehrend_abbau_als_write_uncertain() {
     .unwrap_err();
 
     assert!(
-        errcode::has_code(&error, errcode::WRITE_UNCERTAIN),
+        error.has_code(errcode::WRITE_UNCERTAIN),
         "unerwarteter fehler: {error}"
     );
     let claim = claim_pfad(&trash);
@@ -2830,7 +2847,7 @@ fn cancel_delete_entfernt_token_sofort_und_ist_idempotent() {
     assert!(!registry.0.lock().unwrap().contains_key(&info.token));
 
     let err = execute_delete_pipeline(&registry, &info.token, &|_| true, || Ok(false)).unwrap_err();
-    assert!(errcode::has_code(&err, errcode::TOKEN_UNKNOWN), "{err}");
+    assert!(err.has_code(errcode::TOKEN_UNKNOWN), "{err}");
 
     cancel_delete_inner(&registry, &info.token).unwrap();
 
@@ -2863,7 +2880,7 @@ fn compatdata_trash_move_bricht_bei_entry_limit_vor_move_ab_und_stellt_claim_wie
         1_700_000_000_000,
         &mut restore,
         &mut |_| {
-            Err(errcode::with_detail(
+            Err(errcode::AppError::with_detail(
                 errcode::SIZE_LIMIT,
                 "delete walk entries",
             ))
@@ -2873,7 +2890,7 @@ fn compatdata_trash_move_bricht_bei_entry_limit_vor_move_ab_und_stellt_claim_wie
     .unwrap_err();
 
     assert!(
-        errcode::has_code(&err, errcode::TOO_LARGE_FOR_TRASH),
+        err.has_code(errcode::TOO_LARGE_FOR_TRASH),
         "unerwarteter fehler: {err}"
     );
     assert!(target.exists(), "compatdata muss wiederhergestellt sein");

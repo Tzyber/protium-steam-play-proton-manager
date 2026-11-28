@@ -25,7 +25,7 @@ pub const DELETE_TOKEN_TTL_SECS: u64 = 300;
 
 /// 3.2: der uhrfehler wird geführt, nicht verschluckt. Mit 0 als "jetzt" wäre
 /// jedes frisch ausgegebene Token sofort abgelaufen.
-fn now_ms() -> Result<u64, String> {
+fn now_ms() -> Result<u64, errcode::AppError> {
     crate::commands::path::unix_millis()
 }
 
@@ -81,12 +81,12 @@ pub struct PendingDelete {
 #[derive(Default, Clone)]
 pub struct PendingDeleteRegistry(pub Arc<Mutex<HashMap<String, PendingDelete>>>);
 
-pub(super) fn generate_os_random_128() -> Result<String, String> {
+pub(super) fn generate_os_random_128() -> Result<String, errcode::AppError> {
     let mut bytes = [0u8; 16];
     // 3.2: ohne CSPRNG gibt es kein eindeutiges, nicht ratbares Token; der
     // ausfall ist ein nicht verfügbarer dienst, kein rohtext.
     getrandom::fill(&mut bytes).map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::UNAVAILABLE,
             format!("cannot read OS CSPRNG: {error}"),
         )
@@ -95,23 +95,23 @@ pub(super) fn generate_os_random_128() -> Result<String, String> {
 }
 
 #[cfg(target_os = "linux")]
-fn open_delete_target_handle(path: &Path) -> Result<fs::File, String> {
+fn open_delete_target_handle(path: &Path) -> Result<fs::File, errcode::AppError> {
     // r-13: dieselbe no-follow-open-kette wie fd::open_absolute_dir statt eines
     // zweiten handgeschriebenen libc::open. Der fehlerfall bleibt unreadable.
     let fd = crate::commands::fd::open_absolute_dir(path)
-        .map_err(|error| errcode::with_detail(errcode::UNREADABLE, error))?;
+        .map_err(|error| errcode::AppError::with_detail(errcode::UNREADABLE, error))?;
     let handle = fs::File::from(fd);
     if !handle
         .metadata()
         .map_err(|error| {
-            errcode::with_detail(
+            errcode::AppError::with_detail(
                 errcode::code_for_io(&error),
                 format!("cannot stat bound delete target: {error}"),
             )
         })?
         .is_dir()
     {
-        return Err(errcode::NOT_A_DIRECTORY.into());
+        return Err(errcode::AppError::new(errcode::NOT_A_DIRECTORY));
     }
     Ok(handle)
 }
@@ -122,7 +122,7 @@ fn open_delete_target_handle(path: &Path) -> Result<fs::File, String> {
 /// autorisierten Library anlegen könnte; `hook` ist der Testhaken in genau
 /// diesem Bindefenster.
 #[cfg(target_os = "linux")]
-fn open_trash_dir<F>(library: &Path, hook: &mut F) -> Result<fs::File, String>
+fn open_trash_dir<F>(library: &Path, hook: &mut F) -> Result<fs::File, errcode::AppError>
 where
     F: FnMut() + ?Sized,
 {
@@ -131,7 +131,7 @@ where
     let library_fd = crate::commands::fd::open_bound_root_fd(library, hook)?;
     let steamapps_fd =
         crate::commands::fd::open_steamapps_fd(library_fd.as_raw_fd()).map_err(|error| {
-            errcode::with_detail(
+            errcode::AppError::with_detail(
                 errcode::code_for_io(&error),
                 format!("cannot open steamapps: {error}"),
             )
@@ -141,7 +141,7 @@ where
         OsStr::new(TRASH_DIR_NAME),
     )
     .map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::code_for_io(&error),
             format!("cannot create trash dir: {error}"),
         )
@@ -190,17 +190,17 @@ impl TrashListingHandle {
     /// Referenzpfad zeigen, sonst nennt `dir` einen anderen Ort als die
     /// gelesenen Einträge.
     #[cfg(target_os = "linux")]
-    pub(super) fn recheck_after_read(&self) -> Result<(), String> {
+    pub(super) fn recheck_after_read(&self) -> Result<(), errcode::AppError> {
         let Some(file) = self.file.as_ref() else {
             return Ok(());
         };
         // WARUM blankes unreadable: ein Pfad- oder Identitätswechsel nach dem
         // Lesen ist ein Bindungsfehler des Deskriptors, kein Policy-Verstoß am
         // Inhalt.
-        let observed =
-            crate::commands::fd::read_fd_path(file).map_err(|_| errcode::UNREADABLE.to_string())?;
+        let observed = crate::commands::fd::read_fd_path(file)
+            .map_err(|_| errcode::AppError::new(errcode::UNREADABLE))?;
         if observed != self.reference_dir {
-            return Err(errcode::UNREADABLE.to_string());
+            return Err(errcode::AppError::new(errcode::UNREADABLE));
         }
         Ok(())
     }
@@ -209,18 +209,20 @@ impl TrashListingHandle {
 /// Belegte Abwesenheit bleibt ein blankes `not-found`; jeder andere io-Fehler
 /// trägt Code und Detail (n-01).
 #[cfg(target_os = "linux")]
-fn listing_io_error(error: std::io::Error) -> String {
+fn listing_io_error(error: std::io::Error) -> errcode::AppError {
     if error.kind() == std::io::ErrorKind::NotFound {
-        errcode::NOT_FOUND.to_string()
+        errcode::AppError::new(errcode::NOT_FOUND)
     } else {
-        errcode::with_detail(errcode::code_for_io(&error), error)
+        errcode::AppError::with_detail(errcode::code_for_io(&error), error)
     }
 }
 
 /// Öffnet den Papierkorb für das Listing entlang derselben gebundenen Kette wie
 /// der Löschpfad, legt ihn aber nicht an: ein fehlender Papierkorb ist
 /// `present:false`, kein Fehler.
-pub(super) fn open_trash_dir_for_listing(library: &Path) -> Result<TrashListingHandle, String> {
+pub(super) fn open_trash_dir_for_listing(
+    library: &Path,
+) -> Result<TrashListingHandle, errcode::AppError> {
     open_trash_dir_for_listing_with_hook(library, &mut |_| {})
 }
 
@@ -228,15 +230,15 @@ pub(super) fn open_trash_dir_for_listing(library: &Path) -> Result<TrashListingH
 pub(super) fn open_trash_dir_for_listing_with_hook(
     library: &Path,
     hook: &mut dyn FnMut(TrashListingStage),
-) -> Result<TrashListingHandle, String> {
+) -> Result<TrashListingHandle, errcode::AppError> {
     use std::os::fd::AsRawFd;
 
     let metadata = fs::symlink_metadata(library).map_err(listing_io_error)?;
     if metadata.file_type().is_symlink() || !metadata.is_dir() {
-        return Err(errcode::NOT_A_DIRECTORY.into());
+        return Err(errcode::AppError::new(errcode::NOT_A_DIRECTORY));
     }
     let reference_dir = fs::canonicalize(library)
-        .map_err(|error| errcode::with_detail(errcode::code_for_io(&error), error))?
+        .map_err(|error| errcode::AppError::with_detail(errcode::code_for_io(&error), error))?
         .join("steamapps")
         .join(TRASH_DIR_NAME);
 
@@ -245,9 +247,9 @@ pub(super) fn open_trash_dir_for_listing_with_hook(
         |error| match error.raw_os_error() {
             // Nur der Listing-Pfad unterscheidet hier: der Löschpfad legt an
             // und meldet beides als io-Fehler.
-            Some(libc::ENOTDIR) => errcode::NOT_A_DIRECTORY.to_string(),
-            Some(libc::ENOENT) => errcode::NOT_FOUND.to_string(),
-            _ => errcode::with_detail(
+            Some(libc::ENOTDIR) => errcode::AppError::new(errcode::NOT_A_DIRECTORY),
+            Some(libc::ENOENT) => errcode::AppError::new(errcode::NOT_FOUND),
+            _ => errcode::AppError::with_detail(
                 errcode::code_for_io(&error),
                 format!("cannot open steamapps: {error}"),
             ),
@@ -266,11 +268,16 @@ pub(super) fn open_trash_dir_for_listing_with_hook(
                 reference_dir,
             })
         }
-        Err(error) => return Err(errcode::with_detail(errcode::code_for_io(&error), error)),
+        Err(error) => {
+            return Err(errcode::AppError::with_detail(
+                errcode::code_for_io(&error),
+                error,
+            ))
+        }
     };
     match trash.kind {
-        DirEntryKind::Symlink => return Err(errcode::SYMLINK_REJECTED.into()),
-        DirEntryKind::Other => return Err(errcode::NOT_A_DIRECTORY.into()),
+        DirEntryKind::Symlink => return Err(errcode::AppError::new(errcode::SYMLINK_REJECTED)),
+        DirEntryKind::Other => return Err(errcode::AppError::new(errcode::NOT_A_DIRECTORY)),
         DirEntryKind::Directory => {}
     }
     hook(TrashListingStage::AfterClassify);
@@ -278,8 +285,8 @@ pub(super) fn open_trash_dir_for_listing_with_hook(
     let trash_fd =
         crate::commands::fd::open_dir_at(steamapps_fd.as_raw_fd(), OsStr::new(TRASH_DIR_NAME))
             .map_err(|error| match error.raw_os_error() {
-                Some(libc::ENOTDIR) => errcode::NOT_A_DIRECTORY.to_string(),
-                _ => errcode::with_detail(
+                Some(libc::ENOTDIR) => errcode::AppError::new(errcode::NOT_A_DIRECTORY),
+                _ => errcode::AppError::with_detail(
                     errcode::code_for_io(&error),
                     format!("cannot open trash dir: {error}"),
                 ),
@@ -288,15 +295,15 @@ pub(super) fn open_trash_dir_for_listing_with_hook(
     // Bindungsfehler und wird auf blankes `unreadable` normalisiert. WARUM: ein
     // Pfad- oder Identitätswechsel ist kein Policy-Verstoß am Inhalt.
     let opened = crate::commands::fd::fd_identity(trash_fd.as_raw_fd())
-        .map_err(|_| errcode::UNREADABLE.to_string())?;
+        .map_err(|_| errcode::AppError::new(errcode::UNREADABLE))?;
     if opened != trash.identity {
-        return Err(errcode::UNREADABLE.to_string());
+        return Err(errcode::AppError::new(errcode::UNREADABLE));
     }
     hook(TrashListingStage::AfterTrashOpen);
     let observed = crate::commands::fd::read_fd_path(&trash_fd)
-        .map_err(|_| errcode::UNREADABLE.to_string())?;
+        .map_err(|_| errcode::AppError::new(errcode::UNREADABLE))?;
     if observed != reference_dir {
-        return Err(errcode::UNREADABLE.to_string());
+        return Err(errcode::AppError::new(errcode::UNREADABLE));
     }
     hook(TrashListingStage::AfterCheck);
 
@@ -308,15 +315,15 @@ pub(super) fn open_trash_dir_for_listing_with_hook(
     })
 }
 #[cfg(target_os = "linux")]
-pub(super) fn delete_handle_identity(handle: &fs::File) -> Result<FdIdentity, String> {
+pub(super) fn delete_handle_identity(handle: &fs::File) -> Result<FdIdentity, errcode::AppError> {
     let metadata = handle.metadata().map_err(|error| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::code_for_io(&error),
             format!("cannot stat bound delete target: {error}"),
         )
     })?;
     if !metadata.is_dir() {
-        return Err(errcode::NOT_A_DIRECTORY.into());
+        return Err(errcode::AppError::new(errcode::NOT_A_DIRECTORY));
     }
     Ok(FdIdentity::of(&metadata))
 }
@@ -325,7 +332,7 @@ pub(super) fn delete_handle_identity(handle: &fs::File) -> Result<FdIdentity, St
 pub(super) fn open_delete_child_handle(
     parent: &fs::File,
     name: &OsStr,
-) -> Result<fs::File, String> {
+) -> Result<fs::File, errcode::AppError> {
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     use std::os::unix::ffi::OsStrExt;
 
@@ -333,7 +340,7 @@ pub(super) fn open_delete_child_handle(
     // bezeichnen. blocked-location statt invalid-value, weil letzteres einen
     // syntaktisch falschen eingabewert meint, nicht einen defekten bindungsnamen.
     let name = std::ffi::CString::new(name.as_bytes()).map_err(|_| {
-        errcode::with_detail(errcode::BLOCKED_LOCATION, "delete target name contains NUL")
+        errcode::AppError::with_detail(errcode::BLOCKED_LOCATION, "delete target name contains NUL")
     })?;
     let raw = unsafe {
         libc::openat(
@@ -343,7 +350,7 @@ pub(super) fn open_delete_child_handle(
         )
     };
     if raw < 0 {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::UNREADABLE,
             std::io::Error::last_os_error(),
         ));
@@ -383,9 +390,9 @@ pub(super) fn renameat2_no_replace(
 /// Mutationsstellen statt vier kodierter und zwei roher Kopien desselben
 /// Textes (sonst erscheint derselbe Defekt in der Oberfläche einmal als
 /// „unbekannt" und einmal als „unlesbar").
-pub(super) fn bound_parent(pending: &PendingDelete) -> Result<&fs::File, String> {
+pub(super) fn bound_parent(pending: &PendingDelete) -> Result<&fs::File, errcode::AppError> {
     pending.parent_handle.as_ref().ok_or_else(|| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::UNREADABLE,
             "pending delete has no bound parent directory",
         )
@@ -399,12 +406,12 @@ pub(super) fn bound_parent(pending: &PendingDelete) -> Result<&fs::File, String>
 fn ensure_current_steam_root(
     steam_root: &str,
     snapshot: &EnvironmentSnapshot,
-) -> Result<(), String> {
+) -> Result<(), errcode::AppError> {
     // FR-3: dieselbe Bindung wie im Write-Gate; nur der io-Code bleibt hier die
     // io-Regel. Nur ein belegtes NotFound heißt "root weg", ENOTDIR oder
     // EACCES sind lesefehler des angeforderten pfads.
     crate::commands::write_gate::bind_steam_root(steam_root, &snapshot.steam_root, |error| {
-        errcode::with_detail(errcode::code_for_io(&error), format!("steam root: {error}"))
+        errcode::AppError::with_detail(errcode::code_for_io(&error), format!("steam root: {error}"))
     })?;
     Ok(())
 }
@@ -413,12 +420,12 @@ pub(super) fn prepare_delete_inner(
     registry: &PendingDeleteRegistry,
     request: &PrepareDeleteRequest,
     snapshot: &EnvironmentSnapshot,
-    is_steam_running_fn: impl Fn() -> Result<bool, String>,
-) -> Result<PendingDeleteInfo, String> {
+    is_steam_running_fn: impl Fn() -> Result<bool, errcode::AppError>,
+) -> Result<PendingDeleteInfo, errcode::AppError> {
     // FR-4: für `trash` wird der Check gar nicht aufgerufen, damit ein nicht
     // prüfbarer Steam-Status den Papierkorb nicht blockiert (Audit 5.5).
     if request.target_type != DeleteTargetType::Trash && is_steam_running_fn()? {
-        return Err(errcode::STEAM_RUNNING.into());
+        return Err(errcode::AppError::new(errcode::STEAM_RUNNING));
     }
     ensure_current_steam_root(&request.steam_root, snapshot)?;
 
@@ -436,16 +443,19 @@ fn prepare_delete_with_inspection(
     registry: &PendingDeleteRegistry,
     request: &PrepareDeleteRequest,
     inspection: DeletionInspection,
-) -> Result<PendingDeleteInfo, String> {
+) -> Result<PendingDeleteInfo, errcode::AppError> {
     let canonical_path = PathBuf::from(&inspection.canonical_path);
     let target_name = canonical_path
         .file_name()
         .ok_or_else(|| {
-            errcode::with_detail(errcode::UNREADABLE, "delete target has no directory name")
+            errcode::AppError::with_detail(
+                errcode::UNREADABLE,
+                "delete target has no directory name",
+            )
         })?
         .to_os_string();
     let parent_path = canonical_path.parent().ok_or_else(|| {
-        errcode::with_detail(errcode::UNREADABLE, "delete target has no parent directory")
+        errcode::AppError::with_detail(errcode::UNREADABLE, "delete target has no parent directory")
     })?;
     let parent_handle = open_delete_target_handle(parent_path)?;
     let target_handle = open_delete_child_handle(&parent_handle, &target_name)?;
@@ -456,7 +466,7 @@ fn prepare_delete_with_inspection(
             ino: inspection.ino,
         })
     {
-        return Err(errcode::TARGET_CHANGED.into());
+        return Err(errcode::AppError::new(errcode::TARGET_CHANGED));
     }
 
     let token = generate_os_random_128()?;
@@ -480,7 +490,7 @@ fn prepare_delete_with_inspection(
     };
 
     let mut map = registry.0.lock().map_err(|error| {
-        errcode::with_detail(errcode::UNAVAILABLE, format!("mutex lock error: {error}"))
+        errcode::AppError::with_detail(errcode::UNAVAILABLE, format!("mutex lock error: {error}"))
     })?;
 
     map.retain(|_, v| v.expires_at > now_ms);
@@ -495,7 +505,7 @@ fn prepare_delete_with_inspection(
             })
             .map(|(token, _)| token.clone())
             .ok_or_else(|| {
-                errcode::with_detail(
+                errcode::AppError::with_detail(
                     errcode::UNAVAILABLE,
                     "pending deletion registry is unexpectedly empty",
                 )
@@ -519,15 +529,15 @@ fn prepare_delete_inner_with_hook<F>(
     registry: &PendingDeleteRegistry,
     request: &PrepareDeleteRequest,
     scope_ok: &(dyn Fn(&Path) -> bool + Send + Sync),
-    is_steam_running_fn: impl Fn() -> Result<bool, String>,
+    is_steam_running_fn: impl Fn() -> Result<bool, errcode::AppError>,
     hook: &mut F,
-) -> Result<PendingDeleteInfo, String>
+) -> Result<PendingDeleteInfo, errcode::AppError>
 where
     F: FnMut(crate::commands::delete_inspect::DeleteReadStage, Option<&mut std::fs::File>),
 {
     // FR-4: gleiche lazy Papierkorb-Ausnahme wie in `prepare_delete_inner`.
     if request.target_type != DeleteTargetType::Trash && is_steam_running_fn()? {
-        return Err(errcode::STEAM_RUNNING.into());
+        return Err(errcode::AppError::new(errcode::STEAM_RUNNING));
     }
 
     let inspection = crate::commands::delete_inspect::inspect_deletion_target_with_test_hook(
@@ -545,8 +555,8 @@ pub(crate) fn execute_delete_pipeline(
     registry: &PendingDeleteRegistry,
     token: &str,
     scope_ok: &(dyn Fn(&Path) -> bool + Send + Sync),
-    is_steam_running_fn: impl Fn() -> Result<bool, String>,
-) -> Result<DeleteResult, String> {
+    is_steam_running_fn: impl Fn() -> Result<bool, errcode::AppError>,
+) -> Result<DeleteResult, errcode::AppError> {
     execute_delete_pipeline_inner(
         registry,
         token,
@@ -562,30 +572,33 @@ fn execute_delete_pipeline_inner(
     registry: &PendingDeleteRegistry,
     token: &str,
     scope_ok: &(dyn Fn(&Path) -> bool + Send + Sync),
-    is_steam_running_fn: impl Fn() -> Result<bool, String>,
+    is_steam_running_fn: impl Fn() -> Result<bool, errcode::AppError>,
     before_claim_fn: impl FnOnce(),
     after_claim_fn: impl FnOnce(),
     remove_tree_fn: &mut dyn FnMut(&ClaimedDeleteTarget, &fs::File) -> std::io::Result<()>,
-) -> Result<DeleteResult, String> {
+) -> Result<DeleteResult, errcode::AppError> {
     let pending = {
         let mut map = registry.0.lock().map_err(|error| {
-            errcode::with_detail(errcode::UNAVAILABLE, format!("mutex lock error: {error}"))
+            errcode::AppError::with_detail(
+                errcode::UNAVAILABLE,
+                format!("mutex lock error: {error}"),
+            )
         })?;
         // 5.8: ein unbekanntes oder verdrängtes Token ist eine Blockade, kein
         // syntaktisch falsches ID-format (invalid-id bleibt dort).
         map.remove(token)
-            .ok_or_else(|| errcode::TOKEN_UNKNOWN.to_string())?
+            .ok_or_else(|| errcode::AppError::new(errcode::TOKEN_UNKNOWN))?
     };
 
     let now_ms = now_ms()?;
     if now_ms > pending.expires_at {
-        return Err(errcode::TOKEN_EXPIRED.into());
+        return Err(errcode::AppError::new(errcode::TOKEN_EXPIRED));
     }
 
     // FR-4: `trash` bleibt von beiden Checks ausgenommen; ein nicht prüfbarer
     // Steam-Status darf den Papierkorb nicht blockieren.
     if pending.target_type != DeleteTargetType::Trash && is_steam_running_fn()? {
-        return Err(errcode::STEAM_RUNNING.into());
+        return Err(errcode::AppError::new(errcode::STEAM_RUNNING));
     }
 
     // Die beiden Invarianten hängen nur am pending, nicht am Claim: sie VOR
@@ -593,7 +606,7 @@ fn execute_delete_pipeline_inner(
     // Guard-Armierung kein fallibler Schritt den Claim stranden lassen kann.
     let claim_parent = bound_parent(&pending)?;
     let original_name = pending.target_name.as_deref().ok_or_else(|| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::UNREADABLE,
             "pending delete has no bound target name",
         )
@@ -607,7 +620,7 @@ fn execute_delete_pipeline_inner(
     // live_aenderung_zwischen_checks_...).
     inspect_pending_target(&pending, scope_ok)?;
     if pending.target_type != DeleteTargetType::Trash && is_steam_running_fn()? {
-        return Err(errcode::STEAM_RUNNING.into());
+        return Err(errcode::AppError::new(errcode::STEAM_RUNNING));
     }
     inspect_pending_target(&pending, scope_ok)?;
     before_claim_fn();
@@ -632,12 +645,12 @@ fn execute_delete_pipeline_inner(
             .map_err(|error| restore_or_write_uncertain(&mut restore, error))?;
         if current_identity != claimed_identity {
             return Err(if restore.restore() {
-                errcode::with_detail(
+                errcode::AppError::with_detail(
                     errcode::TARGET_CHANGED,
                     "claim handle mismatch; claim restored to its original name",
                 )
             } else {
-                errcode::with_detail(
+                errcode::AppError::with_detail(
                     errcode::WRITE_UNCERTAIN,
                     "claim handle mismatch; claim restore failed or not durable",
                 )
@@ -657,9 +670,9 @@ fn execute_delete_pipeline_inner(
 fn inspect_pending_target(
     pending: &PendingDelete,
     scope_ok: &(dyn Fn(&Path) -> bool + Send + Sync),
-) -> Result<(), String> {
+) -> Result<(), errcode::AppError> {
     let target_handle = pending.target_handle.as_ref().ok_or_else(|| {
-        errcode::with_detail(
+        errcode::AppError::with_detail(
             errcode::UNREADABLE,
             "pending delete has no bound target identity",
         )
@@ -667,7 +680,7 @@ fn inspect_pending_target(
     // ein nicht-UTF8-root kann die VDF-/pfad-inspektion nicht ausdrücken; das
     // ist ein bindungszustand, den nur ein neues prepare heilt.
     let steam_root = pending.steam_root.to_str().ok_or_else(|| {
-        errcode::with_detail(errcode::UNREADABLE, "steam root is not valid UTF-8")
+        errcode::AppError::with_detail(errcode::UNREADABLE, "steam root is not valid UTF-8")
     })?;
     let inspection = crate::commands::delete_inspect::inspect_deletion_target(
         steam_root,
@@ -683,13 +696,13 @@ fn inspect_pending_target(
             ino: inspection.ino,
         })
     {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::TARGET_CHANGED,
             "bound handle mismatch",
         ));
     }
     if inspection.dev != pending.dev || inspection.ino != pending.ino {
-        return Err(errcode::with_detail(
+        return Err(errcode::AppError::with_detail(
             errcode::TARGET_CHANGED,
             "dev/ino mismatch",
         ));
@@ -699,7 +712,7 @@ fn inspect_pending_target(
         || inspection.canonical_path != canonical
         || inspection.consequences != pending.consequences
     {
-        return Err(errcode::TARGET_CHANGED.into());
+        return Err(errcode::AppError::new(errcode::TARGET_CHANGED));
     }
     Ok(())
 }
@@ -709,10 +722,10 @@ fn inspect_pending_target(
 /// `write-may-have-applied` statt "nichts passiert"; das label unterscheidet
 /// den aufrufenden lösch-zweig im log.
 #[cfg(target_os = "linux")]
-fn sync_deleted_parent(parent: &fs::File, label: &str) -> Result<(), String> {
+fn sync_deleted_parent(parent: &fs::File, label: &str) -> Result<(), errcode::AppError> {
     use std::os::fd::AsRawFd;
     crate::commands::fd::sync_dir_fd(parent.as_raw_fd()).map_err(|error| {
-        errcode::with_detail(errcode::WRITE_UNCERTAIN, format!("{label}: {error}"))
+        errcode::AppError::with_detail(errcode::WRITE_UNCERTAIN, format!("{label}: {error}"))
     })
 }
 
@@ -730,9 +743,9 @@ fn remove_claimed_dir(
     parent: &fs::File,
     restore: &mut ClaimRestoreGuard<'_>,
     label: &str,
-    precheck_fn: &mut dyn FnMut(&fs::File) -> Result<(), String>,
+    precheck_fn: &mut dyn FnMut(&fs::File) -> Result<(), errcode::AppError>,
     remove_tree_fn: &mut dyn FnMut(&ClaimedDeleteTarget, &fs::File) -> std::io::Result<()>,
-) -> Result<(), String> {
+) -> Result<(), errcode::AppError> {
     precheck_fn(&claimed.handle).map_err(|error| restore_or_write_uncertain(restore, error))?;
     let sync_label = format!("{label} remove parent sync");
     match remove_tree_fn(claimed, parent) {
@@ -746,7 +759,7 @@ fn remove_claimed_dir(
         Err(error) => {
             restore.disarm();
             let _ = sync_deleted_parent(parent, &sync_label);
-            Err(errcode::with_detail(
+            Err(errcode::AppError::with_detail(
                 errcode::WRITE_UNCERTAIN,
                 format!("claim may be gone or partial: {label}: {error}"),
             ))
@@ -772,7 +785,7 @@ fn apply_delete_mutation(
     now_ms: u64,
     restore: &mut ClaimRestoreGuard<'_>,
     remove_tree_fn: &mut dyn FnMut(&ClaimedDeleteTarget, &fs::File) -> std::io::Result<()>,
-) -> Result<(), String> {
+) -> Result<(), errcode::AppError> {
     apply_delete_mutation_with_precheck(
         pending,
         claimed,
@@ -789,9 +802,9 @@ fn apply_delete_mutation_with_precheck(
     claimed: &ClaimedDeleteTarget,
     now_ms: u64,
     restore: &mut ClaimRestoreGuard<'_>,
-    precheck_fn: &mut dyn FnMut(&fs::File) -> Result<(), String>,
+    precheck_fn: &mut dyn FnMut(&fs::File) -> Result<(), errcode::AppError>,
     remove_tree_fn: &mut dyn FnMut(&ClaimedDeleteTarget, &fs::File) -> std::io::Result<()>,
-) -> Result<(), String> {
+) -> Result<(), errcode::AppError> {
     match pending.target_type {
         DeleteTargetType::Orphan => {
             let canon_str = pending.canonical_path.to_string_lossy();
@@ -800,7 +813,10 @@ fn apply_delete_mutation_with_precheck(
             let suffix_pair = suffix
                 .split_once('/')
                 .ok_or_else(|| {
-                    errcode::with_detail(errcode::INVALID_VALUE, "invalid suffix structure")
+                    errcode::AppError::with_detail(
+                        errcode::INVALID_VALUE,
+                        "invalid suffix structure",
+                    )
                 })
                 .map_err(|error| restore_or_write_uncertain(restore, error))?;
             let (typ, app_id_str) = crate::commands::scope::parse_compat_id(suffix_pair)
@@ -820,13 +836,10 @@ fn apply_delete_mutation_with_precheck(
                 }
                 "compatdata" => {
                     if let Err(error) = precheck_fn(&claimed.handle) {
-                        let mapped = if errcode::has_code(&error, errcode::SIZE_LIMIT) {
-                            let prefix = format!("{}: ", errcode::SIZE_LIMIT);
-                            match error.strip_prefix(&prefix) {
-                                Some(detail) => {
-                                    errcode::with_detail(errcode::TOO_LARGE_FOR_TRASH, detail)
-                                }
-                                None => errcode::TOO_LARGE_FOR_TRASH.into(),
+                        let mapped = if error.has_code(errcode::SIZE_LIMIT) {
+                            errcode::AppError {
+                                code: errcode::TOO_LARGE_FOR_TRASH,
+                                detail: error.detail,
                             }
                         } else {
                             error
@@ -849,7 +862,7 @@ fn apply_delete_mutation_with_precheck(
                     .map_err(|error| {
                         restore_or_write_uncertain(
                             restore,
-                            errcode::with_detail(
+                            errcode::AppError::with_detail(
                                 errcode::code_for_io(&error),
                                 format!("cannot move to trash: {error}"),
                             ),
@@ -867,7 +880,7 @@ fn apply_delete_mutation_with_precheck(
                         use std::os::fd::AsRawFd;
                         crate::commands::fd::sync_dir_fd(trash_parent.as_raw_fd()).map_err(
                             |e| {
-                                errcode::with_detail(
+                                errcode::AppError::with_detail(
                                     errcode::WRITE_UNCERTAIN,
                                     format!("trash move target sync: {e}"),
                                 )
@@ -875,7 +888,7 @@ fn apply_delete_mutation_with_precheck(
                         )?;
                         crate::commands::fd::sync_dir_fd(source_parent.as_raw_fd()).map_err(
                             |e| {
-                                errcode::with_detail(
+                                errcode::AppError::with_detail(
                                     errcode::WRITE_UNCERTAIN,
                                     format!("trash move source sync: {e}"),
                                 )
@@ -886,7 +899,7 @@ fn apply_delete_mutation_with_precheck(
                 _ => {
                     return Err(restore_or_write_uncertain(
                         restore,
-                        errcode::UNSUPPORTED_TARGET.into(),
+                        errcode::AppError::new(errcode::UNSUPPORTED_TARGET),
                     ));
                 }
             }
@@ -908,11 +921,12 @@ fn apply_delete_mutation_with_precheck(
     Ok(())
 }
 
-async fn prepare_delete_cmd(
+#[tauri::command]
+pub async fn prepare_delete(
     state: tauri::State<'_, PendingDeleteRegistry>,
     env: tauri::State<'_, EnvironmentState>,
     request: PrepareDeleteRequest,
-) -> Result<PendingDeleteInfo, String> {
+) -> Result<PendingDeleteInfo, errcode::AppError> {
     // autorisierung über den backend-snapshot (steam-root + libraries +
     // system-compat-dirs), nicht über den plugin-fs-scope: der autorisiert
     // nur $APPCACHE und würde den steam-root nie erreichen.
@@ -929,25 +943,14 @@ async fn prepare_delete_cmd(
     .await
 }
 
-#[tauri::command]
-pub async fn prepare_delete(
-    state: tauri::State<'_, PendingDeleteRegistry>,
-    env: tauri::State<'_, EnvironmentState>,
-    request: PrepareDeleteRequest,
-) -> Result<PendingDeleteInfo, errcode::AppError> {
-    prepare_delete_cmd(state, env, request)
-        .await
-        .map_err(errcode::AppError::from_text)
-}
-
 /// S-10: Gibt ein vorbereitetes Token samt offenen Deskriptoren vor Ablauf der
 /// TTL frei, sobald der Bestätigungsdialog abgebrochen oder verworfen wird.
 pub(super) fn cancel_delete_inner(
     registry: &PendingDeleteRegistry,
     token: &str,
-) -> Result<(), String> {
+) -> Result<(), errcode::AppError> {
     let mut map = registry.0.lock().map_err(|error| {
-        errcode::with_detail(errcode::UNAVAILABLE, format!("mutex lock error: {error}"))
+        errcode::AppError::with_detail(errcode::UNAVAILABLE, format!("mutex lock error: {error}"))
     })?;
     let _ = map.remove(token);
     if let Ok(now) = now_ms() {
@@ -956,26 +959,20 @@ pub(super) fn cancel_delete_inner(
     Ok(())
 }
 
-fn cancel_delete_cmd(
-    state: tauri::State<'_, PendingDeleteRegistry>,
-    token: String,
-) -> Result<(), String> {
-    cancel_delete_inner(&state, &token)
-}
-
 #[tauri::command]
 pub fn cancel_delete(
     state: tauri::State<'_, PendingDeleteRegistry>,
     token: String,
 ) -> Result<(), errcode::AppError> {
-    cancel_delete_cmd(state, token).map_err(errcode::AppError::from_text)
+    cancel_delete_inner(&state, &token)
 }
 
-async fn execute_delete_cmd(
+#[tauri::command]
+pub async fn execute_delete(
     state: tauri::State<'_, PendingDeleteRegistry>,
     env: tauri::State<'_, EnvironmentState>,
     token: String,
-) -> Result<DeleteResult, String> {
+) -> Result<DeleteResult, errcode::AppError> {
     let registry = (*state).clone();
     let env = env.inner().clone();
     crate::commands::spawn_blocking_io(move || {
@@ -985,17 +982,6 @@ async fn execute_delete_cmd(
         })
     })
     .await
-}
-
-#[tauri::command]
-pub async fn execute_delete(
-    state: tauri::State<'_, PendingDeleteRegistry>,
-    env: tauri::State<'_, EnvironmentState>,
-    token: String,
-) -> Result<DeleteResult, errcode::AppError> {
-    execute_delete_cmd(state, env, token)
-        .await
-        .map_err(errcode::AppError::from_text)
 }
 
 #[cfg(test)]

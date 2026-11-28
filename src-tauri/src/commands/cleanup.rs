@@ -35,7 +35,7 @@ pub(crate) struct TrashListing {
     pub entries: Vec<TrashDirEntry>,
 }
 
-fn list_trash_entries_at(real: &Path) -> Result<TrashListing, String> {
+fn list_trash_entries_at(real: &Path) -> Result<TrashListing, errcode::AppError> {
     // dieselbe gebundene kette wie der löschpfad; der papierkorb wird dabei
     // nicht angelegt.
     let handle = crate::commands::delete_ops::open_trash_dir_for_listing(real)?;
@@ -47,7 +47,7 @@ fn list_trash_entries_at(real: &Path) -> Result<TrashListing, String> {
 fn list_trash_entries_at_with_hook(
     real: &Path,
     hook: &mut dyn FnMut(crate::commands::delete_ops::TrashListingStage),
-) -> Result<TrashListing, String> {
+) -> Result<TrashListing, errcode::AppError> {
     let handle = crate::commands::delete_ops::open_trash_dir_for_listing_with_hook(real, hook)?;
     collect_trash_entries(&handle)
 }
@@ -55,7 +55,10 @@ fn list_trash_entries_at_with_hook(
 /// derselbe lesepfad mit explizitem Eintrags-Cap; die Produktion reicht
 /// `MAX_ENTRIES` durch, Tests einen kleinen Cap.
 #[cfg(test)]
-fn list_trash_entries_at_with_cap(real: &Path, max_entries: usize) -> Result<TrashListing, String> {
+fn list_trash_entries_at_with_cap(
+    real: &Path,
+    max_entries: usize,
+) -> Result<TrashListing, errcode::AppError> {
     let handle = crate::commands::delete_ops::open_trash_dir_for_listing(real)?;
     collect_trash_entries_with_cap(&handle, max_entries)
 }
@@ -63,7 +66,7 @@ fn list_trash_entries_at_with_cap(real: &Path, max_entries: usize) -> Result<Tra
 /// die einzige lesestelle des papierkorbs: über den deskriptor-pfad des
 /// handles, nie über den referenzpfad. danach wird der deskriptor nachgeprüft,
 /// damit `dir` nicht auf einen anderen ort zeigt als die gelesenen einträge.
-fn collect_trash_entries(handle: &TrashListingHandle) -> Result<TrashListing, String> {
+fn collect_trash_entries(handle: &TrashListingHandle) -> Result<TrashListing, errcode::AppError> {
     collect_trash_entries_with_cap(handle, MAX_ENTRIES)
 }
 
@@ -73,13 +76,13 @@ fn collect_trash_entries(handle: &TrashListingHandle) -> Result<TrashListing, St
 fn collect_trash_entries_with_cap(
     handle: &TrashListingHandle,
     max_entries: usize,
-) -> Result<TrashListing, String> {
+) -> Result<TrashListing, errcode::AppError> {
     let dir = handle.wire_dir().to_string_lossy().into_owned();
     if !handle.present() {
         // WARUM: das listing legt den papierkorb nicht an. ein halb gefüllter
         // handle wäre dagegen ein bindungsfehler, kein "nicht vorhanden".
         if handle.entries_path().is_some() {
-            return Err(errcode::UNREADABLE.to_string());
+            return Err(errcode::AppError::new(errcode::UNREADABLE));
         }
         return Ok(TrashListing {
             dir,
@@ -90,18 +93,22 @@ fn collect_trash_entries_with_cap(
 
     let entries_path = handle
         .entries_path()
-        .ok_or_else(|| errcode::UNREADABLE.to_string())?;
+        .ok_or_else(|| errcode::AppError::new(errcode::UNREADABLE))?;
     let mut entries = Vec::new();
     for e in fs::read_dir(entries_path)
-        .map_err(|error| errcode::with_detail(errcode::code_for_io(&error), error))?
+        .map_err(|error| errcode::AppError::with_detail(errcode::code_for_io(&error), error))?
     {
         if entries.len() >= max_entries {
-            return Err(errcode::with_detail(errcode::SIZE_LIMIT, "trash entries"));
+            return Err(errcode::AppError::with_detail(
+                errcode::SIZE_LIMIT,
+                "trash entries",
+            ));
         }
-        let e = e.map_err(|error| errcode::with_detail(errcode::code_for_io(&error), error))?;
+        let e =
+            e.map_err(|error| errcode::AppError::with_detail(errcode::code_for_io(&error), error))?;
         let ft = e
             .file_type()
-            .map_err(|error| errcode::with_detail(errcode::code_for_io(&error), error))?;
+            .map_err(|error| errcode::AppError::with_detail(errcode::code_for_io(&error), error))?;
         entries.push(TrashDirEntry {
             name: e.file_name().to_string_lossy().into_owned(),
             is_directory: ft.is_dir(),
@@ -123,25 +130,16 @@ fn collect_trash_entries_with_cap(
 /// Environment-Snapshot autorisiert die Library und den Backend-Read atomar;
 /// die Webview erhält dafür keinen Dateisystem-Grant.
 /// async + spawn_blocking (verzeichnis-read auf dem main-thread vermeiden).
-async fn list_trash_entries_cmd(
-    state: State<'_, EnvironmentState>,
-    library: String,
-) -> Result<TrashListing, String> {
-    let state = state.inner().clone();
-    spawn_blocking_io(move || {
-        state.with_authorized_library(&library, |real| list_trash_entries_at(&real))
-    })
-    .await
-}
-
 #[tauri::command]
 pub async fn list_trash_entries(
     state: State<'_, EnvironmentState>,
     library: String,
 ) -> Result<TrashListing, errcode::AppError> {
-    list_trash_entries_cmd(state, library)
-        .await
-        .map_err(errcode::AppError::from_text)
+    let state = state.inner().clone();
+    spawn_blocking_io(move || {
+        state.with_authorized_library(&library, |real| list_trash_entries_at(&real))
+    })
+    .await
 }
 
 #[cfg(test)]
