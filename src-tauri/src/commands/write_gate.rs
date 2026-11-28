@@ -36,13 +36,14 @@ pub(super) fn ensure_size(text: &str, limit: u64, label: &str) -> Result<(), Str
     Ok(())
 }
 
-/// r-01: der read läuft wie der harte lesepfad in fs_ops über eine gebundene
+/// r-01: der read läuft wie der harte lesepfad in environment_io über eine gebundene
 /// no-follow-deskriptorkette: der parent wird identitätsgeprüft gebunden, die
 /// datei per `open_file_at` (O_NOFOLLOW) daraus geöffnet. ein im fenster
 /// zwischen pfadprüfung und open getauschter symlink würde sonst fremden
 /// inhalt ins backup und durch den patch lassen.
 #[cfg(target_os = "linux")]
-fn read_config_text_bounded(path: &Path, label: &str) -> Result<String, String> {
+fn read_config_text_bounded(path: &Path, label: &str) -> Result<(String, u32), String> {
+    use std::os::unix::fs::MetadataExt;
     let parent = path.parent().ok_or_else(|| {
         errcode::with_detail(errcode::UNREADABLE, format!("{label}: no parent directory"))
     })?;
@@ -53,18 +54,15 @@ fn read_config_text_bounded(path: &Path, label: &str) -> Result<String, String> 
         .map_err(|error| errcode::with_context(label, &error))?;
     let mut file = open_file_at(parent_fd.as_raw_fd(), file_name)
         .map_err(|error| errcode::label_error(label, &error))?;
-    read_fd_text(&mut file, label, MAX_CONFIG_VDF_BYTES)
-}
-
-/// Nicht-Linux baut nicht (Linux-only-App); der frühere funktionale Pfad-Read
-/// ist bewusst entfallen (FR-3): ein Read ohne die no-follow-Deskriptorkette
-/// wäre ein zweiter, ungehärteter Schreibpfad.
-#[cfg(not(target_os = "linux"))]
-fn read_config_text_bounded(_path: &Path, _label: &str) -> Result<String, String> {
-    Err(errcode::with_detail(
-        errcode::UNSUPPORTED_PLATFORM,
-        "steam config read requires Linux no-follow descriptors",
-    ))
+    // Der Modus stammt aus demselben gebundenen Deskriptor wie der Inhalt: ein
+    // zweiter Pfad-Stat wäre ein eigenes Tauschfenster.
+    let mode = file
+        .metadata()
+        .map_err(|error| errcode::label_error(label, &error))?
+        .mode()
+        & 0o7777;
+    let text = read_fd_text(&mut file, label, MAX_CONFIG_VDF_BYTES)?;
+    Ok((text, mode))
 }
 
 /// Erlaubt nur `config/config.vdf` und `userdata/<digits>/config/localconfig.vdf`
@@ -156,7 +154,7 @@ fn open_backup_target_no_follow(
         current_dir = open_or_create_dir_at(current_dir.as_raw_fd(), name)?;
     }
 
-    let file = fd::create_exclusive_at(current_dir.as_raw_fd(), &file_name)?;
+    let file = fd::create_exclusive_at(current_dir.as_raw_fd(), &file_name, 0o600)?;
     Ok((file, current_dir, file_name))
 }
 
@@ -217,18 +215,6 @@ fn write_backup_no_follow(
     write_backup_no_follow_with_sync(relative, backup_dir, original, &mut sync_directory)
 }
 
-#[cfg(not(target_os = "linux"))]
-fn write_backup_no_follow(
-    _relative: &Path,
-    _backup_dir: &Path,
-    _original: &str,
-) -> Result<(), String> {
-    Err(errcode::with_detail(
-        errcode::UNSUPPORTED_PLATFORM,
-        "backup write without no-follow descriptors",
-    ))
-}
-
 #[derive(Debug, PartialEq, Eq)]
 enum PersistAtomicError {
     /// Vor dem rename abgebrochen (z. B. Steam gestartet): das Ziel ist
@@ -280,6 +266,9 @@ thread_local! {
 /// echten Deskriptor-Operationen; Fehlerpfadtests ersetzen einzelne davon.
 struct PersistOps<'a> {
     sync_file: &'a mut dyn FnMut(&mut fs::File) -> io::Result<()>,
+    /// Setzt den Zielmodus auf der Temp-Datei vor dem Rename; produktiv
+    /// `fchmod`, im Fehlerpfadtest injizierbar.
+    set_mode: &'a mut dyn FnMut(&mut fs::File, u32) -> io::Result<()>,
     before_rename: &'a mut dyn FnMut() -> Result<(), String>,
     rename: &'a mut dyn FnMut(RawFd, &OsStr, RawFd, &OsStr) -> io::Result<()>,
     sync_parent: &'a mut dyn FnMut(RawFd) -> io::Result<()>,
@@ -296,9 +285,12 @@ fn persist_atomic_with_ops(
     tmp_name: &OsStr,
     target_name: &OsStr,
     bytes: &[u8],
+    target_mode: u32,
     ops: &mut PersistOps<'_>,
 ) -> Result<(), PersistAtomicError> {
-    let mut file = match fd::create_exclusive_at(dir_fd, tmp_name) {
+    // Das Temp entsteht mit Schreibrecht, damit dieser Prozess hineinschreiben
+    // kann; der Zielmodus wird erst nach dem Daten-fsync gesetzt.
+    let mut file = match fd::create_exclusive_at(dir_fd, tmp_name, 0o600) {
         Ok(file) => file,
         Err(error) => {
             return Err(PersistAtomicError::BeforeRename(errcode::with_detail(
@@ -316,6 +308,25 @@ fn persist_atomic_with_ops(
         return Err(PersistAtomicError::BeforeRename(errcode::with_detail(
             errcode::code_for_io(&error),
             format!("atomic write: {error}"),
+        )));
+    }
+    if let Err(error) = (ops.set_mode)(&mut file, target_mode) {
+        drop(file);
+        let _ = fd::unlink_at(dir_fd, tmp_name);
+        return Err(PersistAtomicError::BeforeRename(errcode::with_detail(
+            errcode::code_for_io(&error),
+            format!("atomic write (mode): {error}"),
+        )));
+    }
+    // Der Modus ist eine Metadatenänderung; ohne zweiten fsync überlebt er
+    // einen Stromausfall nicht und das Ziel erschiene danach mit dem
+    // Temp-Modus. Ein Fehler hier ist weiterhin ein Fehler VOR dem Rename.
+    if let Err(error) = (ops.sync_file)(&mut file) {
+        drop(file);
+        let _ = fd::unlink_at(dir_fd, tmp_name);
+        return Err(PersistAtomicError::BeforeRename(errcode::with_detail(
+            errcode::code_for_io(&error),
+            format!("atomic write (mode sync): {error}"),
         )));
     }
     drop(file);
@@ -345,6 +356,7 @@ fn persist_atomic_with_ops(
 fn persist_atomic<F>(
     target: &Path,
     bytes: &[u8],
+    target_mode: u32,
     process_reader: &mut F,
 ) -> Result<(), PersistAtomicError>
 where
@@ -383,6 +395,10 @@ where
         }
     });
     let mut sync_file = |file: &mut fs::File| file.sync_all();
+    let mut set_mode = |file: &mut fs::File, mode: u32| {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(fs::Permissions::from_mode(mode))
+    };
     let mut before_rename = || {
         if process_reader()? {
             return Err(errcode::STEAM_RUNNING.to_string());
@@ -401,11 +417,19 @@ where
     let mut sync_parent = fd::sync_dir_fd;
     let mut ops = PersistOps {
         sync_file: &mut sync_file,
+        set_mode: &mut set_mode,
         before_rename: &mut before_rename,
         rename: &mut rename,
         sync_parent: &mut sync_parent,
     };
-    persist_atomic_with_ops(dir.as_raw_fd(), &tmp_name, target_name, bytes, &mut ops)
+    persist_atomic_with_ops(
+        dir.as_raw_fd(),
+        &tmp_name,
+        target_name,
+        bytes,
+        target_mode,
+        &mut ops,
+    )
 }
 
 /// Serialisiert den Read–Modify–Write-vorgang pro zieldatei (INV-1): zwei
@@ -605,7 +629,7 @@ where
         }
     });
 
-    let original = read_config_text_bounded(canon, "read target")?;
+    let (original, original_mode) = read_config_text_bounded(canon, "read target")?;
     let Some(patched) = patch(&original)? else {
         return Ok(WriteResult::Unchanged);
     };
@@ -621,7 +645,12 @@ where
     }
     write_backup_no_follow(&backup_rel, backup_dir, &original)?;
 
-    let write_result = persist_atomic(canon, patched.as_bytes(), process_reader);
+    let write_result = persist_atomic(
+        canon,
+        patched.as_bytes(),
+        fd::config_target_mode(original_mode),
+        process_reader,
+    );
     if let Err(e) = write_result {
         return Err(e.to_string());
     }

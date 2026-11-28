@@ -143,7 +143,7 @@ fn open_prefix_folder_nimmt_die_app_id_als_zahl() {
     fn assert_u32_app_id<'a, F, Fut>(_f: F)
     where
         F: Fn(tauri::State<'a, EnvironmentState>, String, u32) -> Fut,
-        Fut: std::future::Future<Output = Result<(), String>>,
+        Fut: std::future::Future<Output = Result<(), crate::commands::errcode::AppError>>,
     {
     }
     assert_u32_app_id(open_prefix_folder);

@@ -761,7 +761,7 @@ fn cross_parser_mapping_ist_echter_rust_output() {
 const MAPPING_PATH_FLACH: [&str; 4] = ["Software", "Valve", "Steam", "CompatToolMapping"];
 const MAPPING_PATHS: [&[&str]; 2] = [&MAPPING_PATH, &MAPPING_PATH_FLACH];
 
-// `pub(crate)`: `fs_ops::tests` prüft mit demselben text den vertrag von
+// `pub(crate)`: `environment_io::tests` prüft mit demselben text den vertrag von
 // `reduce_compat_config` gegen tests/fixtures/cross-parser-mapping-both-layouts.vdf.
 // Der text stand vorher wortgleich in beiden testdateien (Befund 12).
 pub(crate) const BEIDE_LAYOUTS: &str = r#""InstallConfigStore"

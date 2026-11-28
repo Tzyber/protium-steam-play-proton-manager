@@ -1,10 +1,9 @@
 // Generische, plattformgebundene Dateideskriptor-Helfer der Rust-Schicht.
 // Geteilt von Write-Gate (write_gate.rs), Delete-Inspektion (delete_inspect.rs,
-// delete_usage.rs), Read-only-Environment (fs_ops.rs) und Extract
+// delete_usage.rs), Read-only-Environment (environment_io.rs) und Extract
 // (extract.rs). steam.rs war die historische Heimat; die Trennung hält das
 // Write-Gate-Modul fachlich schmal. Alle Helfer sind
-// Linux-no-follow-Deskriptor-Ketten; die Aufrufer steuern ihre eigenen
-// cfg-Fallbacks.
+// Linux-no-follow-Deskriptor-Ketten (Linux-only-Build).
 
 #![cfg(target_os = "linux")]
 
@@ -30,13 +29,11 @@ const O_DIRECTORY: i32 = libc::O_DIRECTORY;
 const O_NOFOLLOW: i32 = libc::O_NOFOLLOW;
 const O_CLOEXEC: i32 = libc::O_CLOEXEC;
 
-#[cfg(target_os = "linux")]
 pub(super) fn component_name(component: &OsStr) -> io::Result<CString> {
     CString::new(component.as_bytes())
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path component contains NUL"))
 }
 
-#[cfg(target_os = "linux")]
 pub(super) fn open_dir_at(parent_fd: RawFd, component: &OsStr) -> io::Result<OwnedFd> {
     let component = component_name(component)?;
     let fd = unsafe {
@@ -56,7 +53,6 @@ pub(super) fn open_dir_at(parent_fd: RawFd, component: &OsStr) -> io::Result<Own
 /// fsync auf einem bereits geöffneten Deskriptor. Ein pfadbasiertes
 /// Nachöffnen würde genau die Identität verlieren, die die Deskriptorkette
 /// belegt (INV-1).
-#[cfg(target_os = "linux")]
 pub(super) fn sync_dir_fd(fd: RawFd) -> io::Result<()> {
     loop {
         let result = unsafe { libc::fsync(fd) };
@@ -74,7 +70,6 @@ pub(super) fn sync_dir_fd(fd: RawFd) -> io::Result<()> {
 /// Parent-Deskriptor. Anlegen und Öffnen bleiben damit an derselben
 /// Verzeichnisidentität; ein neu angelegtes Verzeichnis wird sofort
 /// synchronisiert.
-#[cfg(target_os = "linux")]
 pub(super) fn open_or_create_dir_at(parent_fd: RawFd, component: &OsStr) -> io::Result<OwnedFd> {
     match open_dir_at(parent_fd, component) {
         Ok(dir) => Ok(dir),
@@ -96,19 +91,50 @@ pub(super) fn open_or_create_dir_at(parent_fd: RawFd, component: &OsStr) -> io::
     }
 }
 
+/// Geprüfter regulärer Deskriptor: Identität und **belegter** Platz auf dem
+/// Datenträger (`st_blocks * 512`). `ensure_regular_fd` liefert dagegen die
+/// Dateilänge für Lesegrenzen; hier zählt der Verbrauch, nicht der Inhalt:
+/// ein Hardlink belegt seinen Platz einmal, eine Sparse-Datei nur die
+/// geschriebenen Blöcke.
+pub(super) fn regular_file_usage(
+    file: &std::fs::File,
+    label: &str,
+) -> Result<(FdIdentity, u64), String> {
+    use std::os::unix::fs::MetadataExt;
+    let metadata = file.metadata().map_err(|error| {
+        errcode::with_detail(errcode::UNREADABLE, format!("cannot stat {label}: {error}"))
+    })?;
+    if !metadata.is_file() {
+        return Err(errcode::with_detail(
+            errcode::NOT_A_DIRECTORY,
+            format!("{label} is not a regular file"),
+        ));
+    }
+    let used_bytes = metadata.blocks().checked_mul(512).ok_or_else(|| {
+        errcode::with_detail(errcode::SIZE_LIMIT, format!("{label} block size overflows"))
+    })?;
+    Ok((FdIdentity::of(&metadata), used_bytes))
+}
+
+/// Der Modus, mit dem ein Steam-Config-Ziel nach dem atomaren Rename
+/// erscheint: die Besitzerrechte des Originals, Gruppen- und Andere-Rechte
+/// bleiben entfernt. Ein volles Kopieren von `0644` würde die Doktrin
+/// "nur verengen, nie weiten" brechen (PROTIUM_STATUS.md, SECURITY.md).
+pub(super) fn config_target_mode(original: u32) -> u32 {
+    original & 0o700
+}
+
 /// Legt eine Datei exklusiv und symlinkfrei relativ zu einem gebundenen
 /// Parent-Deskriptor an. `O_EXCL` verhindert das Truncaten einer vorbereiteten
 /// Datei oder eines Symlinks, `O_NOFOLLOW` das Folgen eines solchen.
-#[cfg(target_os = "linux")]
-pub(super) fn create_exclusive_at(dir_fd: RawFd, name: &OsStr) -> io::Result<fs::File> {
-    const MODE_600: u32 = 0o600;
+pub(super) fn create_exclusive_at(dir_fd: RawFd, name: &OsStr, mode: u32) -> io::Result<fs::File> {
     let name = component_name(name)?;
     let fd = unsafe {
         libc::openat(
             dir_fd,
             name.as_ptr(),
             O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
-            MODE_600,
+            mode,
         )
     };
     if fd < 0 {
@@ -120,7 +146,6 @@ pub(super) fn create_exclusive_at(dir_fd: RawFd, name: &OsStr) -> io::Result<fs:
 /// Benennt einen Eintrag relativ zu gebundenen Deskriptoren um. Beide Seiten
 /// bleiben an der geprüften Verzeichnisidentität; das Ziel wird ersetzt, ihm
 /// aber nicht gefolgt.
-#[cfg(target_os = "linux")]
 pub(super) fn rename_at(
     from_dir_fd: RawFd,
     from: &OsStr,
@@ -137,7 +162,6 @@ pub(super) fn rename_at(
 }
 
 /// Entfernt einen Eintrag relativ zu einem gebundenen Deskriptor.
-#[cfg(target_os = "linux")]
 fn unlink_entry_at(dir_fd: RawFd, name: &OsStr, flags: i32) -> io::Result<()> {
     let name = component_name(name)?;
     let result = unsafe { libc::unlinkat(dir_fd, name.as_ptr(), flags) };
@@ -148,18 +172,15 @@ fn unlink_entry_at(dir_fd: RawFd, name: &OsStr, flags: i32) -> io::Result<()> {
 }
 
 /// Entfernt eine Datei oder einen Symlink relativ zu einem gebundenen Deskriptor.
-#[cfg(target_os = "linux")]
 pub(super) fn unlink_at(dir_fd: RawFd, name: &OsStr) -> io::Result<()> {
     unlink_entry_at(dir_fd, name, 0)
 }
 
 /// Entfernt ein leeres Unterverzeichnis relativ zu einem gebundenen Deskriptor.
-#[cfg(target_os = "linux")]
 pub(super) fn unlink_dir_at(dir_fd: RawFd, name: &OsStr) -> io::Result<()> {
     unlink_entry_at(dir_fd, name, libc::AT_REMOVEDIR)
 }
 
-#[cfg(target_os = "linux")]
 pub(super) fn open_absolute_dir(path: &Path) -> io::Result<OwnedFd> {
     const AT_FDCWD: RawFd = -100;
     let path = CString::new(path.as_os_str().as_bytes())
@@ -178,7 +199,6 @@ pub(super) fn open_absolute_dir(path: &Path) -> io::Result<OwnedFd> {
     Ok(unsafe { OwnedFd::from_raw_fd(fd) })
 }
 
-#[cfg(target_os = "linux")]
 pub(super) fn open_bound_root_fd<F>(canonical: &Path, hook: &mut F) -> Result<OwnedFd, String>
 where
     F: FnMut() + ?Sized,
@@ -221,7 +241,6 @@ where
     Ok(fd)
 }
 
-#[cfg(target_os = "linux")]
 pub(super) fn open_file_at(parent_fd: RawFd, name: &OsStr) -> io::Result<std::fs::File> {
     let name = component_name(name)?;
     let fd = unsafe {
@@ -242,14 +261,12 @@ pub(super) fn open_file_at(parent_fd: RawFd, name: &OsStr) -> io::Result<std::fs
 /// Öffnet `steamapps` relativ zu einem gebundenen Library-Deskriptor. Der
 /// Fehler geht unverändert zurück; die Aufrufer behalten ihr eigenes Mapping
 /// (Anlege- und Lesepfad bewerten `ENOENT`/`ENOTDIR` verschieden).
-#[cfg(target_os = "linux")]
 pub(super) fn open_steamapps_fd(library_fd: RawFd) -> io::Result<OwnedFd> {
     open_dir_at(library_fd, OsStr::new("steamapps"))
 }
 
 /// Die drei Einordnungen, die ein Pfad vor dem Öffnen braucht: Verzeichnis
 /// (öffnen), Symlink (ablehnen) und alles andere (kein Verzeichnis).
-#[cfg(target_os = "linux")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum DirEntryKind {
     Directory,
@@ -261,7 +278,6 @@ pub(super) enum DirEntryKind {
 /// Parent. Der Aufrufer vergleicht die Identität nach dem Open: nur so ist ein
 /// Verzeichnis-gegen-Verzeichnis-Tausch zwischen Klassifikation und Open
 /// sichtbar.
-#[cfg(target_os = "linux")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct EntrySnapshot {
     pub kind: DirEntryKind,
@@ -271,7 +287,6 @@ pub(super) struct EntrySnapshot {
 /// Klassifiziert `name` unter `parent_fd` über
 /// `fstatat(..., AT_SYMLINK_NOFOLLOW)`: kein Symlink wird verfolgt, nichts wird
 /// geöffnet.
-#[cfg(target_os = "linux")]
 pub(super) fn entry_snapshot_at(parent_fd: RawFd, name: &OsStr) -> io::Result<EntrySnapshot> {
     let name = component_name(name)?;
     let mut stat = std::mem::MaybeUninit::<libc::stat>::zeroed();
@@ -299,7 +314,6 @@ pub(super) fn entry_snapshot_at(parent_fd: RawFd, name: &OsStr) -> io::Result<En
 }
 
 /// Reine Abbildung eines `readlink`-Fehlers auf einen kanonischen Code.
-#[cfg(target_os = "linux")]
 pub(super) fn fd_path_error(error: &io::Error) -> String {
     match error.kind() {
         io::ErrorKind::NotFound => errcode::NOT_FOUND,
@@ -312,7 +326,6 @@ pub(super) fn fd_path_error(error: &io::Error) -> String {
 /// Prüft die rohen Bytes eines fd-Pfads. Diese Regel lebt allein hier: ein NUL
 /// oder ein `" (deleted)"`-Suffix bedeutet, dass der Deskriptor keinen
 /// benennbaren Ort mehr bezeichnet.
-#[cfg(target_os = "linux")]
 pub(super) fn validate_fd_path_bytes(bytes: &[u8]) -> Result<PathBuf, String> {
     if bytes.contains(&0) || bytes.ends_with(b" (deleted)") {
         return Err(errcode::BLOCKED.to_string());
@@ -323,21 +336,18 @@ pub(super) fn validate_fd_path_bytes(bytes: &[u8]) -> Result<PathBuf, String> {
 /// Pfad eines geöffneten Deskriptors über `/proc/self/fd/<fd>`. Der Pfad ist
 /// nur eine Diagnose des Deskriptors, kein neuer Zugriffspfad: Aufrufer, die
 /// gebunden lesen wollen, lesen über `/proc/self/fd/<fd>` selbst.
-#[cfg(target_os = "linux")]
 pub(super) fn read_fd_path(fd: &impl AsFd) -> Result<PathBuf, String> {
     let link = Path::new("/proc/self/fd").join(fd.as_fd().as_raw_fd().to_string());
     let target = fs::read_link(&link).map_err(|error| fd_path_error(&error))?;
     validate_fd_path_bytes(target.as_os_str().as_bytes())
 }
 
-#[cfg(target_os = "linux")]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct FdIdentity {
     pub dev: u64,
     pub ino: u64,
 }
 
-#[cfg(target_os = "linux")]
 impl FdIdentity {
     /// Identitaet aus bereits gelesenen Metadaten. Aufrufer, die vor dem Open
     /// ohnehin staten, bauen die Form so an genau einer Stelle (r-07).
@@ -360,7 +370,6 @@ impl FdIdentity {
     }
 }
 
-#[cfg(target_os = "linux")]
 pub(super) fn fd_identity(fd: RawFd) -> io::Result<FdIdentity> {
     let mut stat = std::mem::MaybeUninit::<libc::stat>::zeroed();
     let result = unsafe { libc::fstat(fd, stat.as_mut_ptr()) };
@@ -371,7 +380,6 @@ pub(super) fn fd_identity(fd: RawFd) -> io::Result<FdIdentity> {
     Ok(FdIdentity::from_stat(&stat))
 }
 
-#[cfg(target_os = "linux")]
 pub(super) fn ensure_regular_fd(file: &std::fs::File, label: &str) -> Result<u64, String> {
     let metadata = file.metadata().map_err(|error| {
         errcode::with_detail(errcode::UNREADABLE, format!("cannot stat {label}: {error}"))
@@ -389,7 +397,6 @@ pub(super) fn ensure_regular_fd(file: &std::fs::File, label: &str) -> Result<u64
 /// `before_read` unmittelbar vor dem Lesen, `take(max+1)` und Nachprüfung.
 /// Die eine Stelle für alle Cap-Reads (Write-Gate, Delete-Inspektion,
 /// Read-only-Environment, Library-Discovery).
-#[cfg(target_os = "linux")]
 pub(super) fn read_fd_bytes(
     file: &mut std::fs::File,
     label: &str,
@@ -416,7 +423,6 @@ pub(super) fn read_fd_bytes(
     Ok(bytes)
 }
 
-#[cfg(target_os = "linux")]
 pub(super) fn read_fd_text(
     file: &mut std::fs::File,
     label: &str,
@@ -428,7 +434,6 @@ pub(super) fn read_fd_text(
 
 /// Bytes als kleingeschriebener Hex-String. Drei Stellen (Token-Generierung,
 /// Stream-Hash, Diskhash) brauchten dieselbe Umwandlung.
-#[cfg(target_os = "linux")]
 pub(super) fn hex_lower(bytes: &[u8]) -> String {
     use std::fmt::Write;
     let mut hex = String::with_capacity(bytes.len() * 2);
@@ -445,15 +450,17 @@ mod tests {
     // lebt nur in dieser datei. Ein `open_absolute_dir(` und `fd_identity(` im
     // selben aufrufer wäre die alte duplizierung. Die testdateien liegen in
     // eigenen `*_tests.rs`, der hier gelesene text ist also produktion.
-    const CALLER_SOURCES: [(&str, &str); 9] = [
+    const CALLER_SOURCES: [(&str, &str); 11] = [
         ("compat_auth.rs", include_str!("compat_auth.rs")),
         ("prefix.rs", include_str!("prefix.rs")),
         ("delete_ops.rs", include_str!("delete_ops.rs")),
         ("delete_claim.rs", include_str!("delete_claim.rs")),
         ("delete_inspect.rs", include_str!("delete_inspect.rs")),
         ("delete_usage.rs", include_str!("delete_usage.rs")),
+        ("environment_io.rs", include_str!("environment_io.rs")),
         ("ge_install.rs", include_str!("ge_install.rs")),
         ("manifest.rs", include_str!("manifest.rs")),
+        ("measure.rs", include_str!("measure.rs")),
         ("write_gate.rs", include_str!("write_gate.rs")),
     ];
 

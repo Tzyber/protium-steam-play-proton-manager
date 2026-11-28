@@ -1,5 +1,4 @@
-// binary-entrypoint; logik in lib.rs (auch für mobile/tests wiederverwendbar).
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// binary-entrypoint; logik in lib.rs (auch für tests wiederverwendbar).
 
 fn main() {
     protium_lib::run()

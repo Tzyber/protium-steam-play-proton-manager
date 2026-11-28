@@ -509,3 +509,103 @@ fn o_flags_kommen_aus_libc_und_open_helpers_lehnen_symlinks_ab() {
     let file_err = open_file_at(root_fd.as_raw_fd(), OsStr::new("file-link")).unwrap_err();
     assert_eq!(file_err.raw_os_error(), Some(libc::ELOOP));
 }
+
+fn current_process_umask() -> u32 {
+    let status = fs::read_to_string("/proc/self/status").unwrap();
+    let line = status
+        .lines()
+        .find(|line| line.starts_with("Umask:"))
+        .expect("Umask-Zeile in /proc/self/status fehlt");
+    u32::from_str_radix(line.trim_start_matches("Umask:").trim(), 8).unwrap()
+}
+
+#[test]
+fn create_exclusive_at_setzt_expliziten_modus_umask_bewusst() {
+    let fixture = Fixture::new("create-exclusive-mode");
+    let root_fd = fixture.absolute_fd();
+    let umask = current_process_umask();
+
+    for (name, requested) in [("rw.tmp", 0o600u32), ("ro.tmp", 0o400u32)] {
+        let file = create_exclusive_at(root_fd.as_raw_fd(), OsStr::new(name), requested).unwrap();
+        let actual = file.metadata().unwrap().permissions().mode() & 0o7777;
+        assert_eq!(
+            actual,
+            requested & !umask,
+            "create_exclusive_at({requested:o}) mit umask {umask:04o}"
+        );
+        assert_eq!(
+            actual & 0o077,
+            0,
+            "keine Gruppen-/Andere-Rechte: {actual:o}"
+        );
+    }
+
+    // Zweiter Aufruf auf denselben Namen muss wegen O_EXCL fehlschlagen.
+    let dup = create_exclusive_at(root_fd.as_raw_fd(), OsStr::new("rw.tmp"), 0o600).unwrap_err();
+    assert_eq!(dup.kind(), io::ErrorKind::AlreadyExists);
+}
+
+#[test]
+fn config_target_mode_behaelt_nur_besitzerrechte_und_strippt_spezialbits() {
+    for (original, expected) in [
+        (0o4755u32, 0o700u32),
+        (0o6755, 0o700),
+        (0o1755, 0o700),
+        (0o7777, 0o700),
+        (0o644, 0o600),
+        (0o400, 0o400),
+        (0o700, 0o700),
+        (0o000, 0o000),
+    ] {
+        assert_eq!(
+            config_target_mode(original),
+            expected,
+            "original {original:o} muss {expected:o} ergeben"
+        );
+    }
+}
+
+#[test]
+fn regular_file_usage_liefert_identitaet_und_bloecke_und_weist_nicht_regulaere_ab() {
+    use std::os::unix::fs::MetadataExt;
+
+    let fixture = Fixture::new("regular-file-usage");
+    let dir = fixture.bound_dir();
+    let file_path = dir.join("daten.bin");
+    fs::write(&file_path, vec![0x5Au8; 8192]).unwrap();
+
+    let file = fs::File::open(&file_path).unwrap();
+    let expected_meta = file.metadata().unwrap();
+    let (identity, used_bytes) = regular_file_usage(&file, "daten.bin").unwrap();
+    assert_eq!(identity, FdIdentity::of(&expected_meta));
+    assert_eq!(used_bytes, expected_meta.blocks() * 512);
+
+    // Verzeichnis wird abgewiesen.
+    let dir_handle = fs::File::open(&dir).unwrap();
+    let dir_err = regular_file_usage(&dir_handle, "verzeichnis").unwrap_err();
+    assert!(
+        errcode::has_code(&dir_err, errcode::NOT_A_DIRECTORY),
+        "{dir_err}"
+    );
+
+    // Symlink-Deskriptor (O_PATH | O_NOFOLLOW) wird ebenfalls abgewiesen.
+    let link_path = dir.join("verweis");
+    symlink(&file_path, &link_path).unwrap();
+    let dir_fd = fixture.absolute_fd();
+    let link_name = component_name(OsStr::new("verweis")).unwrap();
+    let raw_link_fd = unsafe {
+        libc::openat(
+            dir_fd.as_raw_fd(),
+            link_name.as_ptr(),
+            libc::O_PATH | O_NOFOLLOW | O_CLOEXEC,
+            0,
+        )
+    };
+    assert!(raw_link_fd >= 0, "O_PATH-Open auf Symlink muss gelingen");
+    let link_file = unsafe { fs::File::from_raw_fd(raw_link_fd) };
+    let link_err = regular_file_usage(&link_file, "verweis").unwrap_err();
+    assert!(
+        errcode::has_code(&link_err, errcode::NOT_A_DIRECTORY),
+        "{link_err}"
+    );
+}

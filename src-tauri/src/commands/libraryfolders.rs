@@ -191,21 +191,6 @@ fn libraryfolders_open_error(error: io::Error) -> String {
     }
 }
 
-/// Nicht-Linux baut nicht (Linux-only-App); fail-closed statt Pfad-Read.
-#[cfg(not(target_os = "linux"))]
-fn libraryfolders_contents_with_hook<F>(
-    _steam_root: &Path,
-    _hook: &mut F,
-) -> Result<Option<String>, String>
-where
-    F: FnMut(),
-{
-    Err(errcode::with_detail(
-        errcode::UNSUPPORTED_PLATFORM,
-        "libraryfolders.vdf requires Linux no-follow descriptors",
-    ))
-}
-
 fn read_library_paths_with_hook<F>(steam_root: &Path, hook: &mut F) -> Result<Vec<PathBuf>, String>
 where
     F: FnMut(),
@@ -245,7 +230,6 @@ pub(super) fn canonical_library(
     // würde ihn ablehnen, ohne dass der aufrufer den grund sehen könnte.
     let canonical = match fs::canonicalize(path) {
         Ok(canonical) => canonical,
-        #[cfg(unix)]
         Err(error) => {
             let reason = match error.raw_os_error() {
                 Some(libc::ENOENT) => LibraryUnavailableReason::PathMissing,
@@ -255,15 +239,6 @@ pub(super) fn canonical_library(
                 Some(libc::ELOOP | libc::ENOTDIR | libc::EACCES) => {
                     LibraryUnavailableReason::ReadFailed
                 }
-                _ => LibraryUnavailableReason::ScopeFailed,
-            };
-            return Err((reason, format!("library path: {error}")));
-        }
-        #[cfg(not(unix))]
-        Err(error) => {
-            let reason = match error.kind() {
-                io::ErrorKind::NotFound => LibraryUnavailableReason::PathMissing,
-                io::ErrorKind::PermissionDenied => LibraryUnavailableReason::ReadFailed,
                 _ => LibraryUnavailableReason::ScopeFailed,
             };
             return Err((reason, format!("library path: {error}")));
@@ -393,12 +368,8 @@ fn deduplicate_libraries_by_identity(
                 continue;
             }
         };
-        #[cfg(unix)]
         use std::os::unix::fs::MetadataExt;
-        #[cfg(unix)]
         let identity = (metadata.dev(), metadata.ino());
-        #[cfg(not(unix))]
-        let identity = (0, metadata.len());
         if identities.insert(identity) {
             unique.push(library);
         }

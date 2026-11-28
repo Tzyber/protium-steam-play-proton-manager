@@ -567,11 +567,11 @@ pub fn extract_vdf_blocks(text: &str, paths: &[&[&str]]) -> Result<String, Strin
 /// Login-Tokens). Fehlt der Block, bleibt nur das leere Gerüst.
 ///
 /// Wrapper um [`extract_vdf_blocks`] für genau einen Pfad; seit F5.4 liest der
-/// produktive Pfad (`fs_ops::reduce_compat_config`) mehrere Layouts, deshalb
+/// produktive Pfad (`environment_io::reduce_compat_config`) mehrere Layouts, deshalb
 /// lebt der Einzelpfad-Einstieg nur noch für die Vertragstests
 /// (`extract_vdf_block_*`, `cross_parser_mapping_ist_echter_rust_output`).
 /// Bewusst ohne `pub`: außerhalb der Testmodule (`mod tests` und
-/// `fs_ops::tests`) gibt es keinen Aufrufer, und ein exportierter Einzelpfad-
+/// `environment_io::tests`) gibt es keinen Aufrufer, und ein exportierter Einzelpfad-
 /// Einstieg würde den Mehr-Layout-Vertrag wieder aufweichen.
 #[cfg(test)]
 fn extract_vdf_block(text: &str, path: &[&str]) -> Result<String, String> {
@@ -660,7 +660,7 @@ pub fn remove_vdf_entry(text: &str, path: &[&str]) -> Result<String, String> {
     remove_in_scope(text, &tokens, 0, tokens.len(), path)
 }
 
-// `pub(crate)`, damit `fs_ops::tests` den geteilten Layout-Testtext
+// `pub(crate)`, damit `environment_io::tests` den geteilten Layout-Testtext
 // (`tests::BEIDE_LAYOUTS`) mitbenutzt, statt ihn zu duplizieren (Befund 12).
 #[cfg(test)]
 #[path = "vdf_patch_tests.rs"]

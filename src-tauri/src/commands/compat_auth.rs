@@ -5,8 +5,6 @@
 // delete_inspect.rs (GE-Tool-Identität); die fd-Helfer liegen in fd.rs.
 
 use crate::commands::errcode;
-// fd-Items gibt es nur unter Linux (fd.rs ist leer gekappt); jeder Aufrufer
-// liegt in einem linux-Zweig, deshalb ist der Import bedingt (r-12).
 #[cfg(target_os = "linux")]
 use crate::commands::fd::{
     fd_identity, open_absolute_dir, open_bound_root_fd, open_dir_at, open_file_at, read_fd_text,
@@ -15,7 +13,6 @@ use crate::commands::fd::{
 #[cfg(target_os = "linux")]
 use crate::commands::libraryfolders::LibraryFoldersStage;
 use crate::commands::scope::SYSTEM_COMPAT_DIRS;
-use crate::commands::steam_layout;
 use crate::commands::vdf_patch;
 #[cfg(target_os = "linux")]
 use std::ffi::OsStr;
@@ -27,8 +24,6 @@ use std::io;
 use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use std::path::{Path, PathBuf};
 
-// Manifest-Lesen und -Parsen lebt in `manifest`; nur der Installations-Nachweis
-// wird hier gebraucht, und nur der linux-Zweig ruft ihn (r-12).
 #[cfg(target_os = "linux")]
 use crate::commands::manifest::{is_app_installed_in_steamapps_fd, ManifestReadError};
 
@@ -274,21 +269,6 @@ where
     Ok(false)
 }
 
-#[cfg(not(target_os = "linux"))]
-pub(super) fn compat_root_contains_name_linux_with_hook<F>(
-    _root: &Path,
-    _requested: &str,
-    _hook: &mut F,
-) -> Result<bool, String>
-where
-    F: FnMut(CompatAuthStage),
-{
-    Err(errcode::with_detail(
-        errcode::UNSUPPORTED_PLATFORM,
-        "compat tool authority requires Linux no-follow descriptors",
-    ))
-}
-
 #[cfg(target_os = "linux")]
 fn read_library_folders_from_root_fd<F>(
     steam_root: &Path,
@@ -451,7 +431,7 @@ where
 
 fn is_authorized_compat_tool_with_hook<F>(
     steam_root: &Path,
-    #[cfg(target_os = "linux")] steam_root_fd: Option<&OwnedFd>,
+    steam_root_fd: &OwnedFd,
     requested: &str,
     hook: &mut F,
 ) -> Result<bool, String>
@@ -463,51 +443,31 @@ where
         .find(|(name, _)| *name == requested)
     {
         for app_id in *app_ids {
-            #[cfg(target_os = "linux")]
-            if let Some(root_fd) = steam_root_fd {
-                if valve_builtin_installed_from_fds(steam_root, root_fd, *app_id, hook)? {
-                    return Ok(true);
-                }
-                continue;
+            if valve_builtin_installed_from_fds(steam_root, steam_root_fd, *app_id, hook)? {
+                return Ok(true);
             }
-            #[cfg(not(target_os = "linux"))]
-            let _ = app_id;
         }
-        #[cfg(target_os = "linux")]
         return Ok(false);
-        #[cfg(not(target_os = "linux"))]
-        return Err(errcode::with_detail(
-            errcode::UNSUPPORTED_PLATFORM,
-            "Valve compat tool authority requires Linux no-follow descriptors",
-        ));
     }
 
-    #[cfg(target_os = "linux")]
-    if let Some(root_fd) = steam_root_fd {
-        match open_dir_at(root_fd.as_raw_fd(), OsStr::new("compatibilitytools.d")) {
-            Ok(compat_fd) => {
-                if compat_root_contains_name_at_fd(&compat_fd, requested, hook)? {
-                    return Ok(true);
-                }
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => {
-                return Err(errcode::with_detail(
-                    errcode::code_for_io(&error),
-                    format!("cannot open Steam compatibility root: {error}"),
-                ));
+    match open_dir_at(
+        steam_root_fd.as_raw_fd(),
+        OsStr::new("compatibilitytools.d"),
+    ) {
+        Ok(compat_fd) => {
+            if compat_root_contains_name_at_fd(&compat_fd, requested, hook)? {
+                return Ok(true);
             }
         }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => {
+            return Err(errcode::with_detail(
+                errcode::code_for_io(&error),
+                format!("cannot open Steam compatibility root: {error}"),
+            ));
+        }
     }
-    let mut roots = Vec::new();
-    #[cfg(target_os = "linux")]
-    if steam_root_fd.is_none() {
-        roots.push(steam_layout::compatibilitytools(steam_root));
-    }
-    #[cfg(not(target_os = "linux"))]
-    roots.push(steam_layout::compatibilitytools(steam_root));
-    roots.extend(SYSTEM_COMPAT_DIRS.iter().map(PathBuf::from));
-    for root in roots {
+    for root in SYSTEM_COMPAT_DIRS.iter().map(PathBuf::from) {
         if compat_root_contains_name_linux_with_hook(&root, requested, hook)? {
             return Ok(true);
         }
@@ -517,17 +477,11 @@ where
 
 pub(super) fn is_authorized_compat_tool(
     steam_root: &Path,
-    #[cfg(target_os = "linux")] steam_root_fd: Option<&OwnedFd>,
+    steam_root_fd: &OwnedFd,
     requested: &str,
 ) -> Result<bool, String> {
     let mut no_hook = |_| {};
-    is_authorized_compat_tool_with_hook(
-        steam_root,
-        #[cfg(target_os = "linux")]
-        steam_root_fd,
-        requested,
-        &mut no_hook,
-    )
+    is_authorized_compat_tool_with_hook(steam_root, steam_root_fd, requested, &mut no_hook)
 }
 
 pub(super) fn is_managed_ge_name(name: &str) -> bool {

@@ -13,7 +13,6 @@ use std::path::{Component, Path, PathBuf};
 /// Freier-Platz-Regel (6.9): die validierten Entpack-Bytes müssen am Ziel frei
 /// sein. Rein rechnerisch und damit ohne Syscall testbar; `free_bytes_at`
 /// liefert nur die Zahl. Gleich viel Platz bleibt erlaubt.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn check_unpack_fits(free_bytes: u64, needed_bytes: u64) -> Result<(), String> {
     if free_bytes >= needed_bytes {
         return Ok(());
@@ -54,13 +53,6 @@ fn free_bytes_at(path: &Path) -> Result<u64, String> {
 #[cfg(target_os = "linux")]
 fn require_free_space(dest: &Path, needed_bytes: u64) -> Result<(), String> {
     check_unpack_fits(free_bytes_at(dest)?, needed_bytes)
-}
-
-/// Ohne Linux gibt es keine `statvfs`-Vorprüfung; das Verhalten bleibt wie
-/// zuvor (nur der Größen-Cap greift).
-#[cfg(not(target_os = "linux"))]
-fn require_free_space(_dest: &Path, _needed_bytes: u64) -> Result<(), String> {
-    Ok(())
 }
 
 /// Bekommt den finalen Installations-Rename und führt ihn aus; der Aufrufer
@@ -565,19 +557,6 @@ fn extract_archive_into_bound_parent(
     })();
     let _ = fs::remove_dir_all(&temp_path);
     result
-}
-
-#[cfg(not(target_os = "linux"))]
-fn extract_archive_into_bound_parent(
-    _file: &mut fs::File,
-    _dest_canon: &Path,
-    _expected_tag: &str,
-    _max_unpack_bytes: u64,
-    _cancel: &CancelSignal,
-    _before_bind: &mut dyn FnMut(),
-    _guard_rename: &mut RenameGuard<'_>,
-) -> Result<(), String> {
-    Err(errcode::UNSUPPORTED_PLATFORM.into())
 }
 
 #[cfg(test)]

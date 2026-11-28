@@ -14,20 +14,16 @@ use std::os::fd::{AsRawFd, OwnedFd};
 #[cfg(target_os = "linux")]
 use crate::commands::compat_auth::open_external_library_fd_with_hook;
 use crate::commands::errcode;
-#[cfg(target_os = "linux")]
-use crate::commands::manifest::{read_app_manifest_with_hook, ManifestStage};
-// fd-Items gibt es nur unter Linux (fd.rs ist leer gekappt), deshalb wie ihre
-// Aufrufer bedingt (r-12).
 #[cfg(all(test, target_os = "linux"))]
 use crate::commands::fd::open_bound_root_fd;
 #[cfg(target_os = "linux")]
 use crate::commands::fd::{open_dir_at, open_file_at};
+#[cfg(target_os = "linux")]
+use crate::commands::manifest::{read_app_manifest_with_hook, ManifestStage};
 use crate::commands::shortcuts_bin::parse_binary_shortcut_ids;
 #[cfg(target_os = "linux")]
 use crate::commands::steam_layout;
 
-#[cfg(all(test, not(target_os = "linux")))]
-use crate::commands::delete_inspect::delete_inspection_unsupported;
 #[cfg(target_os = "linux")]
 use crate::commands::delete_inspect::DeleteReadStage;
 use crate::commands::vdf_patch;
@@ -80,17 +76,8 @@ fn is_app_installed_in_libraries(
     libraries: &[PathBuf],
     app_id: u32,
 ) -> Result<Option<String>, String> {
-    #[cfg(target_os = "linux")]
-    {
-        let mut no_hook = |_: DeleteReadStage, _: Option<&mut std::fs::File>| {};
-        is_app_installed_in_libraries_linux_with_hook(libraries, app_id, &mut no_hook)
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = (libraries, app_id);
-        Err(delete_inspection_unsupported())
-    }
+    let mut no_hook = |_: DeleteReadStage, _: Option<&mut std::fs::File>| {};
+    is_app_installed_in_libraries_linux_with_hook(libraries, app_id, &mut no_hook)
 }
 
 #[cfg(target_os = "linux")]
@@ -194,24 +181,15 @@ where
 
 #[cfg(test)]
 fn read_all_shortcut_app_ids(steam_root: &Path) -> Result<HashSet<u32>, String> {
-    #[cfg(target_os = "linux")]
-    {
-        let canonical_root = fs::canonicalize(steam_root).map_err(|error| {
-            errcode::with_detail(
-                errcode::code_for_io(&error),
-                format!("cannot canonicalize Steam root: {error}"),
-            )
-        })?;
-        let root_fd = open_bound_root_fd(&canonical_root, &mut || {})?;
-        let mut no_hook = |_: DeleteReadStage, _: Option<&mut std::fs::File>| {};
-        read_all_shortcut_app_ids_linux_with_hook(&root_fd, &mut no_hook)
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = steam_root;
-        Err(delete_inspection_unsupported())
-    }
+    let canonical_root = fs::canonicalize(steam_root).map_err(|error| {
+        errcode::with_detail(
+            errcode::code_for_io(&error),
+            format!("cannot canonicalize Steam root: {error}"),
+        )
+    })?;
+    let root_fd = open_bound_root_fd(&canonical_root, &mut || {})?;
+    let mut no_hook = |_: DeleteReadStage, _: Option<&mut std::fs::File>| {};
+    read_all_shortcut_app_ids_linux_with_hook(&root_fd, &mut no_hook)
 }
 
 /// Liest die Shortcut-AppIDs eines `userdata`-Eintrags: Symlink-Politik,
@@ -359,24 +337,15 @@ fn find_apps_using_compat_tool(
     steam_root: &Path,
     tool_name: &str,
 ) -> Result<(Vec<u32>, bool), String> {
-    #[cfg(target_os = "linux")]
-    {
-        let canonical_root = fs::canonicalize(steam_root).map_err(|error| {
-            errcode::with_detail(
-                errcode::code_for_io(&error),
-                format!("cannot canonicalize Steam root: {error}"),
-            )
-        })?;
-        let root_fd = open_bound_root_fd(&canonical_root, &mut || {})?;
-        let mut no_hook = |_: DeleteReadStage, _: Option<&mut std::fs::File>| {};
-        find_apps_using_compat_tool_linux_with_hook(&root_fd, &[tool_name], &mut no_hook)
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = (steam_root, tool_name);
-        Err(delete_inspection_unsupported())
-    }
+    let canonical_root = fs::canonicalize(steam_root).map_err(|error| {
+        errcode::with_detail(
+            errcode::code_for_io(&error),
+            format!("cannot canonicalize Steam root: {error}"),
+        )
+    })?;
+    let root_fd = open_bound_root_fd(&canonical_root, &mut || {})?;
+    let mut no_hook = |_: DeleteReadStage, _: Option<&mut std::fs::File>| {};
+    find_apps_using_compat_tool_linux_with_hook(&root_fd, &[tool_name], &mut no_hook)
 }
 
 /// Löst eine Schlüsselkette (`base`) im Tokenstrom bis zu ihrem Block auf.

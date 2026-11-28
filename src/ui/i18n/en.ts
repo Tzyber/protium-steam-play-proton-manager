@@ -419,7 +419,7 @@ export const en = {
       footprint: {
         title: "known footprint",
         source: "local measurement and existence check",
-        meaning: "Sum of the game parts that Protium could measure.",
+        meaning: "Disk space used by the game parts Protium could measure; hardlinks count once.",
       },
       externalCompatdata: {
         title: "external compatdata hint",
@@ -510,7 +510,6 @@ export const en = {
       steamCheckUnavailable:
         "Steam status cannot be checked; writing and deleting stay locked, except for the trash.",
       handlerUnavailable: "No suitable system handler available.",
-      unsupportedPlatform: "Not available on this system.",
       unsupportedArch: "This processor architecture is not supported.",
       toolAlreadyExists: "Tool already exists at destination.",
       invalidAppId: "Invalid App ID.",

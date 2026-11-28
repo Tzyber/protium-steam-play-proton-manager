@@ -16,9 +16,6 @@ pub(crate) const UNALLOWED_SCHEME: &str = "unallowed-scheme";
 pub(crate) const CREDENTIALS_DISALLOWED: &str = "credentials-disallowed";
 pub(crate) const HOST_DISALLOWED: &str = "host-disallowed";
 pub(crate) const HANDLER_UNAVAILABLE: &str = "handler-unavailable";
-/// Nur in den Nicht-Linux-Stummeln verwendet; auf Linux deshalb ungenutzt.
-#[cfg_attr(target_os = "linux", allow(dead_code))]
-pub(crate) const UNSUPPORTED_PLATFORM: &str = "unsupported-platform";
 
 pub(crate) const STEAM_RUNNING: &str = "steam-running";
 /// Der Steam-Status ist nicht belegbar (z. B. `/proc` nicht lesbar): Schreiben
@@ -66,6 +63,89 @@ pub(crate) const BLOCKED: &str = "blocked";
 pub(crate) const UNAVAILABLE: &str = "unavailable";
 pub(crate) const UNREADABLE: &str = "unreadable";
 pub(crate) const INCOMPLETE: &str = "incomplete";
+/// Kein erkannter Code. Traegt eine Meldung ohne Code, damit die Oberflaeche
+/// dieselbe Klasse sieht wie zuvor beim String-Format: `unknown`.
+pub(crate) const UNKNOWN: &str = "unknown";
+
+/// Strukturierter Command-Fehler. Der Code ist der Vertrag zur Oberflaeche,
+/// das Detail ist fuer Diagnose und Log. `Serialize` liefert `{ code, detail }`
+/// als JSON-Objekt an die Webview (Tauri v2: `InvokeError` traegt einen
+/// `serde_json::Value`); `Display` erzeugt weiterhin `"code: detail"`, damit
+/// Logzeilen und Tests byte-identisch bleiben.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct AppError {
+    pub code: &'static str,
+    pub detail: String,
+}
+
+impl AppError {
+    pub fn new(code: &'static str) -> Self {
+        Self {
+            code,
+            detail: String::new(),
+        }
+    }
+
+    pub fn with_detail(code: &'static str, detail: impl std::fmt::Display) -> Self {
+        Self {
+            code,
+            detail: detail.to_string(),
+        }
+    }
+
+    /// Übergang von den bisherigen String-Fehlern: erkennt `"code"` und
+    /// `"code: detail"` über `ALL_CODES`; alles andere wird `unknown` mit dem
+    /// Volltext als Detail. Der Erkenner faellt mit dem Ende der Migration
+    /// weg.
+    pub fn from_text(text: String) -> Self {
+        for code in ALL_CODES {
+            if text == code {
+                return Self::new(code);
+            }
+            if let Some(detail) = text
+                .strip_prefix(code)
+                .and_then(|rest| rest.strip_prefix(": "))
+            {
+                return Self::with_detail(code, detail);
+            }
+        }
+        Self::with_detail(UNKNOWN, text)
+    }
+}
+
+impl std::fmt::Display for AppError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.detail.is_empty() {
+            formatter.write_str(self.code)
+        } else {
+            write!(formatter, "{}: {}", self.code, self.detail)
+        }
+    }
+}
+
+impl From<std::io::Error> for AppError {
+    fn from(error: std::io::Error) -> Self {
+        Self::with_detail(code_for_io(&error), error)
+    }
+}
+
+/// Übergang, nur während der Migration: nimmt die bisherigen String-Fehler der
+/// noch nicht umgestellten Helfer an. Am Ende der Migration entfaellt diese
+/// Implementierung zusammen mit `from_text`.
+impl From<String> for AppError {
+    fn from(text: String) -> Self {
+        Self::from_text(text)
+    }
+}
+
+/// Übergang, nur während der Migration: laesst migrierte Helfer in noch
+/// nicht migrierte `String`-Pfade zuruecklaufen. Am Ende der Migration
+/// entfaellt diese Implementierung.
+impl From<AppError> for String {
+    fn from(error: AppError) -> Self {
+        error.to_string()
+    }
+}
 
 /// Code mit Detail. Das Detail darf Pfad- oder Kontextanteile enthalten und
 /// landet im Log, nicht in der Uebersetzung.
@@ -123,7 +203,6 @@ pub(crate) const ALL_CODES: [&str; 40] = [
     CREDENTIALS_DISALLOWED,
     HOST_DISALLOWED,
     HANDLER_UNAVAILABLE,
-    UNSUPPORTED_PLATFORM,
     STEAM_RUNNING,
     STEAM_CHECK_UNAVAILABLE,
     STEAM_NOT_FOUND,
@@ -156,6 +235,7 @@ pub(crate) const ALL_CODES: [&str; 40] = [
     UNAVAILABLE,
     UNREADABLE,
     INCOMPLETE,
+    UNKNOWN,
 ];
 
 /// Beginnt der Text mit einem Code aus `ALL_CODES`?
@@ -234,6 +314,174 @@ mod tests {
         assert!(!has_code("invalid-appid-x: y", INVALID_APPID));
         assert!(!has_code("not-found-something", NOT_FOUND));
         assert!(has_code("blocked-location: x", BLOCKED_LOCATION));
+    }
+
+    /// Der Fehler erreicht die Webview als Objekt `{ code, detail }`; `Display`
+    /// bleibt beim bisherigen String-Format, damit Logzeilen unverändert sind.
+    #[test]
+    fn app_error_traegt_code_und_detail_byte_identisch() {
+        let bare = AppError::new(STEAM_RUNNING);
+        assert_eq!(bare.code, STEAM_RUNNING);
+        assert_eq!(bare.detail, "");
+        assert_eq!(bare.to_string(), STEAM_RUNNING);
+
+        let detailed = AppError::with_detail(SIZE_LIMIT, "libraryfolders.vdf");
+        assert_eq!(detailed.code, SIZE_LIMIT);
+        assert_eq!(detailed.detail, "libraryfolders.vdf");
+        assert_eq!(
+            detailed.to_string(),
+            "size-limit-exceeded: libraryfolders.vdf"
+        );
+        assert_eq!(
+            detailed.to_string(),
+            with_detail(SIZE_LIMIT, "libraryfolders.vdf")
+        );
+    }
+
+    /// `from_text` ist die Brücke aus dem String-Zeitalter: bekannte Codes
+    /// behalten Code und Detail, unbekannte Texte werden `unknown` mit dem
+    /// Volltext als Detail. Ohne diesen Erkenner ginge die Klassifikation
+    /// aller noch nicht migrierten Helfer verloren.
+    /// Ein Detail, das selbst einen Code nennt, bleibt Detail: die Erkennung
+    /// liest nur den Anfang und den ersten Trenner.
+    #[test]
+    fn from_text_verwechselt_detail_codes_nicht() {
+        let nested = AppError::from_text("unreadable: blocked-location: /pfad".to_string());
+        assert_eq!(nested.code, UNREADABLE);
+        assert_eq!(nested.detail, "blocked-location: /pfad");
+        assert_eq!(nested.to_string(), "unreadable: blocked-location: /pfad");
+
+        // Ein laengerer Code darf nicht als sein Praefix gelesen werden.
+        let longer = AppError::from_text("blocked-location: x".to_string());
+        assert_eq!(longer.code, BLOCKED_LOCATION);
+        assert_eq!(longer.to_string(), "blocked-location: x");
+    }
+
+    #[test]
+    fn from_text_erkennt_code_und_detail() {
+        let bare = AppError::from_text(STEAM_RUNNING.to_string());
+        assert_eq!((bare.code, bare.detail.as_str()), (STEAM_RUNNING, ""));
+
+        let detailed = AppError::from_text(with_detail(UNREADABLE, "cannot read x"));
+        assert_eq!(detailed.code, UNREADABLE);
+        assert_eq!(detailed.detail, "cannot read x");
+        assert_eq!(detailed.to_string(), "unreadable: cannot read x");
+
+        let unknown = AppError::from_text("steam is running".to_string());
+        assert_eq!(unknown.code, UNKNOWN);
+        assert_eq!(unknown.detail, "steam is running");
+        assert_eq!(unknown.to_string(), "unknown: steam is running");
+    }
+
+    #[test]
+    fn app_error_serialisiert_als_code_detail_objekt() {
+        use crate::commands::test_util::{WireSerializer, WireValue};
+        use serde::Serialize;
+
+        let bare = AppError::new(STEAM_RUNNING);
+        assert_eq!(
+            bare.serialize(WireSerializer).unwrap(),
+            WireValue::Object(vec![
+                (
+                    "code".to_string(),
+                    WireValue::String(STEAM_RUNNING.to_string())
+                ),
+                ("detail".to_string(), WireValue::String(String::new())),
+            ])
+        );
+        assert_eq!(bare.to_string(), STEAM_RUNNING);
+
+        let detailed = AppError::with_detail(SIZE_LIMIT, "libraryfolders.vdf");
+        assert_eq!(
+            detailed.serialize(WireSerializer).unwrap(),
+            WireValue::Object(vec![
+                (
+                    "code".to_string(),
+                    WireValue::String(SIZE_LIMIT.to_string())
+                ),
+                (
+                    "detail".to_string(),
+                    WireValue::String("libraryfolders.vdf".to_string()),
+                ),
+            ])
+        );
+        assert_eq!(
+            detailed.to_string(),
+            with_detail(SIZE_LIMIT, "libraryfolders.vdf")
+        );
+
+        let from_legacy = AppError::from_text(with_detail(UNREADABLE, "cannot read x"));
+        assert_eq!(
+            from_legacy.serialize(WireSerializer).unwrap(),
+            WireValue::Object(vec![
+                (
+                    "code".to_string(),
+                    WireValue::String(UNREADABLE.to_string())
+                ),
+                (
+                    "detail".to_string(),
+                    WireValue::String("cannot read x".to_string()),
+                ),
+            ])
+        );
+        assert_eq!(
+            from_legacy.to_string(),
+            with_detail(UNREADABLE, "cannot read x")
+        );
+    }
+
+    #[test]
+    fn app_error_konvertierungen_und_from_text_randfaelle() {
+        let missing = AppError::from(std::io::Error::new(std::io::ErrorKind::NotFound, "missing"));
+        assert_eq!(
+            (missing.code, missing.detail.as_str()),
+            (NOT_FOUND, "missing")
+        );
+
+        let denied = AppError::from(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "denied",
+        ));
+        assert_eq!(
+            (denied.code, denied.detail.as_str()),
+            (UNREADABLE, "denied")
+        );
+
+        assert_eq!(String::from(AppError::new(STEAM_RUNNING)), STEAM_RUNNING);
+        assert_eq!(
+            String::from(AppError::with_detail(SIZE_LIMIT, "x")),
+            with_detail(SIZE_LIMIT, "x")
+        );
+
+        let empty = AppError::from_text(String::new());
+        assert_eq!((empty.code, empty.detail.as_str()), (UNKNOWN, ""));
+
+        let empty_detail = AppError::from_text(format!("{UNREADABLE}: "));
+        assert_eq!(
+            (empty_detail.code, empty_detail.detail.as_str()),
+            (UNREADABLE, "")
+        );
+
+        let already_unknown = AppError::from_text("unknown: x".to_string());
+        assert_eq!(
+            (already_unknown.code, already_unknown.detail.as_str()),
+            (UNKNOWN, "x")
+        );
+
+        let missing_space = AppError::from_text(format!("{UNREADABLE}:x"));
+        assert_eq!(
+            (missing_space.code, missing_space.detail.as_str()),
+            (UNKNOWN, "unreadable:x")
+        );
+
+        let blocked = AppError::from_text("blocked: x".to_string());
+        assert_eq!((blocked.code, blocked.detail.as_str()), (BLOCKED, "x"));
+
+        let blocked_location = AppError::from_text("blocked-location: x".to_string());
+        assert_eq!(
+            (blocked_location.code, blocked_location.detail.as_str()),
+            (BLOCKED_LOCATION, "x")
+        );
     }
 
     #[test]

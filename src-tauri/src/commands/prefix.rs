@@ -160,8 +160,7 @@ fn open_authorized_prefix(
     open_directory_with_handler(spawn, &path).map_err(|_| PrefixError::HandlerUnavailable)
 }
 
-#[tauri::command]
-pub async fn open_prefix_folder(
+async fn open_prefix_folder_cmd(
     state: State<'_, EnvironmentState>,
     library: String,
     app_id: u32,
@@ -183,11 +182,17 @@ pub async fn open_prefix_folder(
         })
         .await
     }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = (state, library, app_id);
-        Err(errcode::BLOCKED.into())
-    }
+}
+
+#[tauri::command]
+pub async fn open_prefix_folder(
+    state: State<'_, EnvironmentState>,
+    library: String,
+    app_id: u32,
+) -> Result<(), errcode::AppError> {
+    open_prefix_folder_cmd(state, library, app_id)
+        .await
+        .map_err(errcode::AppError::from_text)
 }
 
 #[cfg(all(test, target_os = "linux"))]

@@ -60,7 +60,7 @@ fn write_gate_bleibt_crash_durable_gesichert() {
     // persist-sequenz genau einmal enthält
     assert_eq!(
         production
-            .matches("persist_atomic(canon, patched.as_bytes(), process_reader)")
+            .matches("let write_result = persist_atomic(")
             .count(),
         1,
         "die persist-sequenz darf nur einmal im quelltext stehen"
@@ -93,12 +93,157 @@ fn write_gate_bleibt_crash_durable_gesichert() {
         .find("write_backup_no_follow(&backup_rel, backup_dir, &original)?;")
         .expect("backup muss vor dem target-write abgeschlossen werden");
     let target_call = production
-        .find("let write_result = persist_atomic(canon, patched.as_bytes(), process_reader);")
+        .find("let write_result = persist_atomic(")
         .expect("target-write muss im write-gate vorhanden sein");
     assert!(
         backup_call < target_call,
         "ein backup-fehler darf keinen nachfolgenden target-write erreichen"
     );
+    // Der Zielmodus kommt aus dem Original, nicht aus einer festen Zahl: sonst
+    // fiele eine 0400-Config beim naechsten Write auf den Temp-Modus zurueck.
+    assert!(
+        production.contains("fd::config_target_mode(original_mode)"),
+        "der target-write muss den modus aus dem original ableiten"
+    );
+    // Die Modus-Aenderung liegt zwischen Daten-fsync und Rename: davor waere
+    // sie beim Aufraeumen verloren, danach zu spaet fuer den Zielmodus.
+    let set_mode = persist_body
+        .find("(ops.set_mode)(&mut file, target_mode)")
+        .expect("set_mode muss in der persist-sequenz stehen");
+    assert!(
+        tmp_sync.unwrap() < set_mode && set_mode < rename.unwrap(),
+        "set_mode muss nach dem daten-fsync und vor dem rename laufen"
+    );
+    // Metadaten brauchen einen eigenen fsync, sonst ueberlebt der Modus keinen
+    // Stromausfall.
+    let mode_sync = persist_body
+        .rfind("(ops.sync_file)(&mut file)")
+        .expect("fsync nach set_mode fehlt");
+    assert!(
+        set_mode < mode_sync,
+        "der modus muss nach set_mode gefsynct werden"
+    );
+    assert!(
+        mode_sync < check.unwrap(),
+        "der modus-fsync muss vor der letzten prüfung laufen"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn persist_atomic_set_mode_fehler_laesst_ziel_unveraendert_und_raeumt_temp() {
+    let root = wsg_fixture("persist-set-mode-error");
+    let target = root.join("config.vdf");
+    let tmp_name = OsStr::new(".config.vdf.tmp");
+    std::fs::write(&target, "alt").unwrap();
+    let dir = open_absolute_dir(&root).unwrap();
+
+    let mut sync_calls = 0usize;
+    let mut sync_file = |file: &mut std::fs::File| {
+        sync_calls += 1;
+        assert_eq!(
+            sync_calls, 1,
+            "mode-sync darf nach fehlgeschlagenem set_mode nicht erreicht werden"
+        );
+        file.sync_all()
+    };
+    let mut set_mode = |_file: &mut std::fs::File, _mode: u32| {
+        Err(std::io::Error::other("injected set_mode failure"))
+    };
+    let mut before_rename = || -> Result<(), String> {
+        panic!("prüfung darf nach set_mode-fehler nicht erreicht werden")
+    };
+    let mut rename = |_from_dir: RawFd, _from: &OsStr, _to_dir: RawFd, _to: &OsStr| {
+        panic!("rename darf nach set_mode-fehler nicht erreicht werden")
+    };
+    let mut sync_parent =
+        |_fd: RawFd| panic!("parent-sync darf nach set_mode-fehler nicht erreicht werden");
+
+    let error = persist_atomic_with_ops(
+        dir.as_raw_fd(),
+        tmp_name,
+        OsStr::new("config.vdf"),
+        b"neu",
+        0o400,
+        &mut PersistOps {
+            sync_file: &mut sync_file,
+            set_mode: &mut set_mode,
+            before_rename: &mut before_rename,
+            rename: &mut rename,
+            sync_parent: &mut sync_parent,
+        },
+    )
+    .unwrap_err();
+
+    assert_eq!(sync_calls, 1);
+    assert!(
+        errcode::has_code(&error.to_string(), errcode::UNREADABLE),
+        "unexpected error: {error}"
+    );
+    assert!(matches!(error, PersistAtomicError::BeforeRename(_)));
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "alt");
+    assert!(!root.join(tmp_name).exists());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn persist_atomic_mode_sync_fehler_laesst_ziel_unveraendert_und_raeumt_temp() {
+    let root = wsg_fixture("persist-mode-sync-error");
+    let target = root.join("config.vdf");
+    let tmp_name = OsStr::new(".config.vdf.tmp");
+    std::fs::write(&target, "alt").unwrap();
+    let dir = open_absolute_dir(&root).unwrap();
+
+    let mut sync_calls = 0usize;
+    let mut sync_file = |file: &mut std::fs::File| {
+        sync_calls += 1;
+        if sync_calls == 1 {
+            file.sync_all()
+        } else {
+            Err(std::io::Error::other("injected mode sync failure"))
+        }
+    };
+    let mut observed_mode = None;
+    let mut set_mode = |_file: &mut std::fs::File, mode: u32| {
+        observed_mode = Some(mode);
+        Ok(())
+    };
+    let mut before_rename = || -> Result<(), String> {
+        panic!("prüfung darf nach mode-sync-fehler nicht erreicht werden")
+    };
+    let mut rename = |_from_dir: RawFd, _from: &OsStr, _to_dir: RawFd, _to: &OsStr| {
+        panic!("rename darf nach mode-sync-fehler nicht erreicht werden")
+    };
+    let mut sync_parent =
+        |_fd: RawFd| panic!("parent-sync darf nach mode-sync-fehler nicht erreicht werden");
+
+    let error = persist_atomic_with_ops(
+        dir.as_raw_fd(),
+        tmp_name,
+        OsStr::new("config.vdf"),
+        b"neu",
+        0o400,
+        &mut PersistOps {
+            sync_file: &mut sync_file,
+            set_mode: &mut set_mode,
+            before_rename: &mut before_rename,
+            rename: &mut rename,
+            sync_parent: &mut sync_parent,
+        },
+    )
+    .unwrap_err();
+
+    assert_eq!(sync_calls, 2);
+    assert_eq!(observed_mode, Some(0o400));
+    assert!(
+        errcode::has_code(&error.to_string(), errcode::UNREADABLE),
+        "unexpected error: {error}"
+    );
+    assert!(matches!(error, PersistAtomicError::BeforeRename(_)));
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "alt");
+    assert!(!root.join(tmp_name).exists());
+    let _ = std::fs::remove_dir_all(root);
 }
 
 #[cfg(target_os = "linux")]
@@ -124,8 +269,10 @@ fn persist_atomic_temp_sync_fehler_laesst_ziel_unveraendert_und_raeumt_temp() {
         tmp_name,
         OsStr::new("config.vdf"),
         b"neu",
+        0o600,
         &mut PersistOps {
             sync_file: &mut sync_file,
+            set_mode: &mut |_file, _mode| Ok(()),
             before_rename: &mut before_rename,
             rename: &mut rename,
             sync_parent: &mut sync_parent,
@@ -165,8 +312,10 @@ fn persist_atomic_rename_fehler_laesst_ziel_unveraendert_und_raeumt_temp() {
         tmp_name,
         OsStr::new("config.vdf"),
         b"neu",
+        0o600,
         &mut PersistOps {
             sync_file: &mut sync_file,
+            set_mode: &mut |_file, _mode| Ok(()),
             before_rename: &mut before_rename,
             rename: &mut rename,
             sync_parent: &mut sync_parent,
@@ -205,8 +354,10 @@ fn persist_atomic_parent_sync_fehler_signalisiert_moegliche_mutation() {
         tmp_name,
         OsStr::new("config.vdf"),
         b"neu",
+        0o600,
         &mut PersistOps {
             sync_file: &mut sync_file,
+            set_mode: &mut |_file, _mode| Ok(()),
             before_rename: &mut before_rename,
             rename: &mut rename,
             sync_parent: &mut sync_parent,
@@ -242,7 +393,7 @@ fn write_gate_folgt_keinem_vorbereiteten_temp_symlink() {
         }));
     });
     let mut reader = || Ok(false);
-    let error = persist_atomic(&target, b"neu", &mut reader).unwrap_err();
+    let error = persist_atomic(&target, b"neu", 0o600, &mut reader).unwrap_err();
     PERSIST_TEMP_PROBE.with(|slot| *slot.borrow_mut() = None);
 
     assert!(
@@ -293,7 +444,7 @@ fn write_gate_meldet_parent_tausch_ohne_fremdmutation() {
         }));
     });
     let mut reader = || Ok(false);
-    let error = persist_atomic(&target, b"neu", &mut reader).unwrap_err();
+    let error = persist_atomic(&target, b"neu", 0o600, &mut reader).unwrap_err();
     PERSIST_BIND_PROBE.with(|slot| *slot.borrow_mut() = None);
 
     assert!(matches!(error, PersistAtomicError::BeforeRename(_)));
@@ -338,7 +489,7 @@ fn write_gate_meldet_einen_parent_tausch_gegen_ein_echtes_verzeichnis() {
         }));
     });
     let mut reader = || Ok(false);
-    let error = persist_atomic(&target, b"neu", &mut reader).unwrap_err();
+    let error = persist_atomic(&target, b"neu", 0o600, &mut reader).unwrap_err();
     PERSIST_BIND_PROBE.with(|slot| *slot.borrow_mut() = None);
 
     assert!(
@@ -379,7 +530,7 @@ fn write_gate_ersetzt_einen_zwischendurch_gesetzten_ziel_symlink_ohne_zu_folgen(
         }));
     });
     let mut reader = || Ok(false);
-    let result = persist_atomic(&target, b"neu", &mut reader);
+    let result = persist_atomic(&target, b"neu", 0o600, &mut reader);
     PERSIST_RENAME_PROBE.with(|slot| *slot.borrow_mut() = None);
 
     assert!(result.is_ok(), "rename muss den link selbst ersetzen");
@@ -402,7 +553,7 @@ fn write_gate_bricht_vor_dem_rename_ab_wenn_steam_startet() {
     std::fs::write(&target, "alt").unwrap();
 
     let mut reader = || Ok(true);
-    let error = persist_atomic(&target, b"neu", &mut reader).unwrap_err();
+    let error = persist_atomic(&target, b"neu", 0o600, &mut reader).unwrap_err();
 
     assert_eq!(error.to_string(), "steam-running");
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "alt");
@@ -747,10 +898,8 @@ fn config_read_folgt_keinem_vorbereiteten_symlink() {
     // gegenprobe: die echte datei bleibt über dieselbe funktion lesbar
     let real = dir.join("localconfig-echt.vdf");
     std::fs::write(&real, "\"UserLocalConfigStore\"").unwrap();
-    assert_eq!(
-        read_config_text_bounded(&real, "read target").unwrap(),
-        "\"UserLocalConfigStore\""
-    );
+    let (text, _mode) = read_config_text_bounded(&real, "read target").unwrap();
+    assert_eq!(text, "\"UserLocalConfigStore\"");
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -762,13 +911,8 @@ fn config_read_ist_an_den_gebundenen_parent_angebunden() {
     // belegbar (prüflücke), der direkte symlink-fall darüber deckt die
     // no-follow-kette ab.
     let production = production_source(include_str!("write_gate.rs"));
-    let linux_read = production
-        .split("fn read_config_text_bounded")
-        .nth(1)
-        .expect("read_config_text_bounded muss vorhanden sein")
-        .split("#[cfg(not(target_os = \"linux\"))]")
-        .next()
-        .expect("nicht-linux-variante muss markiert sein");
+    let linux_read =
+        crate::commands::test_util::funktion_body(production, "fn read_config_text_bounded(");
     assert!(
         linux_read.contains("open_file_at(parent_fd.as_raw_fd(), file_name)"),
         "config-read muss die datei aus dem gebundenen parent öffnen"
@@ -777,6 +921,44 @@ fn config_read_ist_an_den_gebundenen_parent_angebunden() {
         !linux_read.contains("std::fs::File::open"),
         "config-read darf nicht pfadbasiert öffnen"
     );
+}
+
+/// Ein `renameat` ersetzt die Ziel-Inode: ohne Nachziehen würde jede Config
+/// mit `0600` erscheinen. Übernommen werden nur die Besitzerrechte des
+/// Originals; Gruppen- und Andere-Rechte bleiben entfernt ("nur verengen,
+/// nie weiten").
+#[cfg(target_os = "linux")]
+#[test]
+fn config_write_uebernimmt_nur_die_besitzerrechte_des_originals() {
+    use std::os::unix::fs::PermissionsExt;
+
+    for (original_mode, expected) in [(0o644u32, 0o600u32), (0o400, 0o400), (0o700, 0o700)] {
+        let (_home, cache, steam) = wsg_env(&format!("config-mode-{original_mode:o}"));
+        let target = steam.join("config/config.vdf");
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        std::fs::write(&target, "\"InstallConfigStore\" { \"v\" \"0\" }").unwrap();
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(original_mode)).unwrap();
+
+        let mut reader = || Ok(false);
+        let result = apply_write_gate(
+            &target,
+            &steam,
+            &cache,
+            |ts| format!("config-620-{ts}.vdf"),
+            &mut reader,
+            |_| Ok(Some("\"InstallConfigStore\" { \"v\" \"1\" }".to_string())),
+        )
+        .unwrap();
+        assert_eq!(result, WriteResult::Written);
+
+        let mode = std::fs::metadata(&target).unwrap().permissions().mode() & 0o7777;
+        assert_eq!(
+            mode, expected,
+            "original {original_mode:o} muss als {expected:o} landen"
+        );
+
+        let _ = std::fs::remove_dir_all(steam.parent().unwrap());
+    }
 }
 
 #[cfg(target_os = "linux")]

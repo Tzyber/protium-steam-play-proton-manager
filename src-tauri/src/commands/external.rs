@@ -190,7 +190,11 @@ fn detached_command(program: &str, args: &[&str], target: &OsStr) -> Command {
 /// app-prozesses ungefiltert vererbt, im AppImage genau der grund, warum
 /// play-button und protondb-link dort nichts taten (siehe env_overrides).
 #[tauri::command]
-pub fn open_external(url: String) -> Result<(), String> {
+pub fn open_external(url: String) -> Result<(), errcode::AppError> {
+    open_external_inner(url).map_err(errcode::AppError::from_text)
+}
+
+fn open_external_inner(url: String) -> Result<(), String> {
     let validated = validate_external_url(&url)?;
 
     let mut last_err = String::new();

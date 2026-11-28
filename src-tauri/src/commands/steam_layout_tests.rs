@@ -1,7 +1,7 @@
 // Quelltext-Pins und Paritätstests für das Pfad-Layout (FR-1..FR-4).
 
-/// Die zwölf Produktionsdateien, die das Steam-Layout nicht mehr selbst joinen.
-const PRODUCTION_FILES: [(&str, &str); 12] = [
+/// Die vierzehn Produktionsdateien, die das Steam-Layout nicht mehr selbst joinen.
+const PRODUCTION_FILES: [(&str, &str); 14] = [
     ("steam.rs", include_str!("steam.rs")),
     ("cleanup.rs", include_str!("cleanup.rs")),
     ("prefix.rs", include_str!("prefix.rs")),
@@ -12,7 +12,9 @@ const PRODUCTION_FILES: [(&str, &str); 12] = [
     ("delete_inspect.rs", include_str!("delete_inspect.rs")),
     ("write_gate.rs", include_str!("write_gate.rs")),
     ("libraryfolders.rs", include_str!("libraryfolders.rs")),
-    ("fs_ops.rs", include_str!("fs_ops.rs")),
+    ("environment_io.rs", include_str!("environment_io.rs")),
+    ("measure.rs", include_str!("measure.rs")),
+    ("steam_process.rs", include_str!("steam_process.rs")),
     ("delete_usage.rs", include_str!("delete_usage.rs")),
 ];
 
@@ -27,7 +29,7 @@ const LAYOUT_JOINS: [&str; 7] = [
     "join(\"config\")",
 ];
 
-/// Pfad-Joins, die in keiner der zwölf Produktionsdateien stehen dürfen. Für
+/// Pfad-Joins, die in keiner der vierzehn Produktionsdateien stehen dürfen. Für
 /// `compatdata`/`shadercache` gibt es im Scope keinen Produktions-Join: beide
 /// laufen über die gebundene fd-Kette (`prefix.rs`, `compat_auth.rs`,
 /// `delete_usage.rs`), die ihre Bausteine als `OsStr` an `openat` gibt. Der Pin
@@ -59,7 +61,7 @@ fn production(name: &str) -> &'static str {
     crate::commands::test_util::production_source(source)
 }
 
-/// FR-2: die Pfad-Joins der zwölf Produktionsdateien stehen nur noch in
+/// FR-2: die Pfad-Joins der vierzehn Produktionsdateien stehen nur noch in
 /// `steam_layout.rs`. Der Positiv-Teil hält fest, dass das Layout-Modul die
 /// Literale wirklich trägt; ohne ihn wäre der Pin still grün, wenn ein Join
 /// ersatzlos verschwindet.

@@ -432,40 +432,15 @@ fn open_anonymous_at(directory: &fs::File) -> io::Result<fs::File> {
     }
     Ok(file)
 }
-
-#[cfg(not(target_os = "linux"))]
-fn open_anonymous_download_file(
-    _bound_directory: DownloadDirectoryBinding<'_>,
-    #[cfg(test)] _before_open: Option<&(dyn Fn() + Send + Sync)>,
-) -> io::Result<fs::File> {
-    Err(io::Error::new(
-        io::ErrorKind::Unsupported,
-        "anonymous downloads require Linux O_TMPFILE",
-    ))
-}
-
-#[cfg(unix)]
 pub(super) fn file_identity(file: &fs::File) -> io::Result<(u64, u64)> {
     use std::os::unix::fs::MetadataExt;
     let metadata = file.metadata()?;
     Ok((metadata.dev(), metadata.ino()))
 }
 
-#[cfg(not(unix))]
-pub(super) fn file_identity(file: &fs::File) -> io::Result<(u64, u64)> {
-    let metadata = file.metadata()?;
-    Ok((metadata.len(), 0))
-}
-
-#[cfg(unix)]
 pub(super) fn metadata_identity(metadata: &fs::Metadata) -> (u64, u64) {
     use std::os::unix::fs::MetadataExt;
     (metadata.dev(), metadata.ino())
-}
-
-#[cfg(not(unix))]
-pub(super) fn metadata_identity(metadata: &fs::Metadata) -> (u64, u64) {
-    (metadata.len(), 0)
 }
 
 /// räumt den eintrag nach einem install-lauf ab. auch ein poison-zustand wird
@@ -497,12 +472,19 @@ pub(super) fn cancel_registered_download(
 }
 
 /// markiert einen download zum abbruch; setzt das flag im aktuell registrierten Arc.
-#[tauri::command]
-pub fn cancel_download(
+fn cancel_download_inner(
     state: tauri::State<'_, CancelRegistry>,
     download_id: String,
 ) -> Result<(), String> {
     cancel_registered_download(&state, &download_id)
+}
+
+#[tauri::command]
+pub fn cancel_download(
+    state: tauri::State<'_, CancelRegistry>,
+    download_id: String,
+) -> Result<(), errcode::AppError> {
+    cancel_download_inner(state, download_id).map_err(errcode::AppError::from_text)
 }
 
 #[derive(Debug, PartialEq, Eq)]

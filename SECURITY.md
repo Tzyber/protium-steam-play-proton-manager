@@ -303,8 +303,8 @@ ausgenommen, weil er ohne Steam-Zugriff sicher ist. `hidepid`/`ProtectProc`
 führen damit bewusst zu einer Überblockade; Abhilfe ist `hidepid=0` (Root
 und Remount nötig). Residuen: Steam in einer fremden PID-Namespace bleibt
 unsichtbar; umgekehrt blockiert Protium selbst in einer fremden
-PID-Namespace, weil dort PID 2 nicht `kthreadd` ist. Nicht-Linux blockiert
-fail-closed.
+PID-Namespace, weil dort PID 2 nicht `kthreadd` ist. Die Crate ist Linux-only
+und bricht auf Nicht-Linux zur Compile-Zeit ab (`compile_error!` in `lib.rs`).
 
 `save_compat_tool` akzeptiert ausschließlich `null`/`default`, einen internen
 Namen aus einer nicht-symlinkenden, backendgelesenen `compatibilitytool.vdf`
@@ -318,8 +318,9 @@ Die Custom-Quelle wird komponentenweise descriptorgebunden geöffnet: Root und
 Toolordner über `openat` mit `O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC`, die VDF-Datei
 über `openat` mit `O_RDONLY|O_NOFOLLOW|O_CLOEXEC`. `fstat` verlangt eine
 reguläre Datei innerhalb des Größenlimits; gelesen und geparst wird aus genau
-diesem geöffneten Descriptor. Nicht-Linux verweigert Custom-Autorität
-fail-closed. Root-, Toolordner- und VDF-Swap-Races autorisieren keinen fremden
+diesem geöffneten Descriptor. Auf Nicht-Linux baut die Crate zur Compile-Zeit
+nicht (`compile_error!` in `lib.rs`). Root-, Toolordner- und VDF-Swap-Races
+autorisieren keinen fremden
 Namen.
 
 Die Config-Reads beider Write-Pfade sind gedeckelt (16 MiB, cap+1-Read,
@@ -341,6 +342,14 @@ Vorgang fail-closed enden. Die Daten werden vor dem Rename gefsynct, das
 Parent-Verzeichnis danach. Das Backup wird ebenfalls über
 no-follow-Deskriptoren geschrieben; sowohl seine Datei als auch der
 Verzeichniseintrag und neu angelegte Backup-Verzeichnisse werden synchronisiert.
+Die Temp-Datei für das Config-Ziel entsteht mit `0600` und erhält nach dem
+Daten-fsync und vor dem Rename die **Besitzerrechte der Originaldatei**
+(`original & 0700`); Gruppen- und Andere-Rechte bleiben entfernt. Das ist die
+Fortsetzung der Doktrin „nur verengen, nie weiten“: eine `0400`-Config bleibt
+`0400` und wird nicht auf `0600` geweitet, eine `0644`-Config verliert ihre
+Gruppen- und Andere-Rechte. Ohne diesen Schritt erbte das Ziel durch den
+`renameat` immer den Modus der Temp-Datei. Backups behalten `0600`; sie liegen
+in einem auf `0700` verengten Verzeichnis.
 Nach einem erfolgreichen atomaren Target-Write räumt das Gate im Backup-Ordner
 best-effort über gebundene `O_NOFOLLOW`-Deskriptoren ältere Backups ab (`5`
 neueste pro `(kind, target_id)` und maximal `200` pro `kind`), schont dabei

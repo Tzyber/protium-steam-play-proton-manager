@@ -526,16 +526,11 @@ fn valve_authority_nicht_gemountete_library_blockiert_spaetere_nicht() {
         "proton in keiner library liefert false statt fehler"
     );
     assert_eq!(
-        is_authorized_compat_tool_with_hook(
-            &steam,
-            Some(&root_fd),
-            "proton_experimental",
-            &mut |_| {}
-        ),
+        is_authorized_compat_tool_with_hook(&steam, &root_fd, "proton_experimental", &mut |_| {}),
         Ok(true)
     );
     assert_eq!(
-        is_authorized_compat_tool_with_hook(&steam, Some(&root_fd), "proton_10", &mut |_| {}),
+        is_authorized_compat_tool_with_hook(&steam, &root_fd, "proton_10", &mut |_| {}),
         Ok(false)
     );
 
@@ -798,5 +793,32 @@ mod manifest_reader_tests {
             );
         }
         fs::remove_dir_all(root).unwrap();
+    }
+}
+
+/// Die Tabelle ist die Schreib-Autorität für Valve-Toolnamen. Ein doppelter
+/// Name würde `.find()` still auf den ersten Eintrag festlegen, eine leere
+/// App-ID-Liste würde jede Prüfung überspringen.
+#[test]
+fn valve_compat_tools_ist_konsistent() {
+    let mut seen = std::collections::HashSet::new();
+    let mut seen_app_ids = std::collections::HashSet::new();
+    for (name, app_ids) in VALVE_COMPAT_TOOLS {
+        assert!(!name.is_empty(), "leerer Toolname");
+        assert!(
+            seen.insert(*name),
+            "doppelter Toolname in VALVE_COMPAT_TOOLS: {name}"
+        );
+        assert!(
+            !app_ids.is_empty(),
+            "{name} hat keine App-ID und autorisiert damit nichts"
+        );
+        for app_id in *app_ids {
+            assert!(*app_id > 0, "{name} traegt die App-ID 0");
+            assert!(
+                seen_app_ids.insert(*app_id),
+                "doppelte App-ID {app_id} in VALVE_COMPAT_TOOLS (bei {name})"
+            );
+        }
     }
 }

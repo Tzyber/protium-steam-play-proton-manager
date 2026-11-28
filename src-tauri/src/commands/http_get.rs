@@ -87,8 +87,7 @@ async fn fetch(
     Ok(HttpGetResponse { status, text, etag })
 }
 
-#[tauri::command]
-pub async fn http_get(
+async fn http_get_cmd(
     url: String,
     if_none_match: Option<String>,
 ) -> Result<HttpGetResponse, String> {
@@ -96,6 +95,16 @@ pub async fn http_get(
         return Err(errcode::with_detail(errcode::INVALID_URL, url));
     }
     fetch(&url, if_none_match.as_deref(), MAX_BODY_BYTES, TIMEOUT).await
+}
+
+#[tauri::command]
+pub async fn http_get(
+    url: String,
+    if_none_match: Option<String>,
+) -> Result<HttpGetResponse, errcode::AppError> {
+    http_get_cmd(url, if_none_match)
+        .await
+        .map_err(errcode::AppError::from_text)
 }
 
 #[cfg(test)]
@@ -248,6 +257,6 @@ mod tests {
         let error = http_get("https://evil.example/".into(), None)
             .await
             .unwrap_err();
-        assert!(error.contains(errcode::INVALID_URL), "{error}");
+        assert_eq!(error.code, errcode::INVALID_URL, "{error}");
     }
 }

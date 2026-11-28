@@ -667,7 +667,6 @@ impl LibraryUnavailableReason {
 /// erhalten ebenfalls `0700`. Der Default-Modus (`create_dir_all`) folgt dem
 /// umask und gibt einem zweiten lokalen Account Einblick in Logs, Backups und
 /// Cache-Metadaten (audit 2026-10-20, 6.1).
-#[cfg(unix)]
 pub(crate) fn create_private_dir_all(path: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;
     fs::DirBuilder::new()
@@ -676,17 +675,11 @@ pub(crate) fn create_private_dir_all(path: &Path) -> std::io::Result<()> {
         .create(path)
 }
 
-#[cfg(not(unix))]
-pub(crate) fn create_private_dir_all(path: &Path) -> std::io::Result<()> {
-    fs::create_dir_all(path)
-}
-
 /// FR-1/R9: die einzige Stelle, die den privaten Modus berechnet. Gruppen- und
 /// Andere-Rechte sowie Spezialbits (setuid, setgid, sticky) fallen weg;
 /// Besitzerrechte werden nie geweitet (`0o500` bleibt `0o500`, `0o700` bleibt
 /// `0o700`). Reine Funktion ohne I/O, damit Deskriptorweg, Pfad-Fallback und der
 /// Loghelfer dieselbe Regel tragen.
-#[cfg(unix)]
 pub(crate) fn owner_only_mode(mode: u32) -> Option<u32> {
     if mode & 0o7077 == 0 {
         return None;
@@ -697,7 +690,6 @@ pub(crate) fn owner_only_mode(mode: u32) -> Option<u32> {
 /// Pfadbasierter Fallback: nur verengen, Leaf-Symlinks ueberspringen.
 /// Braucht kein Leserecht auf das Verzeichnis und traegt deshalb die Faelle, in
 /// denen der Deskriptor nicht aufgeht (`0111`, `0355`).
-#[cfg(unix)]
 fn restrict_dir_to_owner_by_path(path: &Path) {
     use std::os::unix::fs::PermissionsExt;
     let Ok(metadata) = fs::symlink_metadata(path) else {
@@ -742,14 +734,6 @@ fn restrict_dir_to_owner(path: &Path) {
         let _ = file.set_permissions(fs::Permissions::from_mode(private));
     }
 }
-
-#[cfg(all(unix, not(target_os = "linux")))]
-fn restrict_dir_to_owner(path: &Path) {
-    restrict_dir_to_owner_by_path(path);
-}
-
-#[cfg(not(unix))]
-fn restrict_dir_to_owner(_path: &Path) {}
 
 /// Anlegen und Bestand verengen, ohne `exists()`-Vorpruefung: so zieht auch
 /// ein bereits vorhandenes Verzeichnis nach (Panic-Pfad ohne Discovery).
@@ -904,8 +888,7 @@ pub(crate) fn prepare_app_dir(
     Ok(canonical)
 }
 
-#[tauri::command]
-pub async fn discover_steam_environment(
+async fn discover_steam_environment_cmd(
     app: tauri::AppHandle,
     state: tauri::State<'_, EnvironmentState>,
 ) -> Result<EnvironmentInfo, String> {
@@ -944,6 +927,16 @@ pub async fn discover_steam_environment(
         Ok(state.current()?.to_info())
     })
     .await
+}
+
+#[tauri::command]
+pub async fn discover_steam_environment(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, EnvironmentState>,
+) -> Result<EnvironmentInfo, errcode::AppError> {
+    discover_steam_environment_cmd(app, state)
+        .await
+        .map_err(errcode::AppError::from_text)
 }
 
 /// der einzige trennschnitt am letzten "/steamapps/" (FR-3): library davor,

@@ -6,7 +6,6 @@ use tauri::Manager;
 use crate::commands::errcode;
 use crate::commands::external::{open_directory_with_handler, spawn_detached_os};
 use crate::commands::path::unix_seconds;
-#[cfg(unix)]
 use crate::commands::scope::owner_only_mode;
 use crate::commands::scope::{ensure_private_dir, prepare_app_dir};
 use crate::commands::spawn_blocking_io;
@@ -56,7 +55,6 @@ pub fn rotate_logs_if_needed(log_dir: &Path) {
 
 /// Logfile ohne Symlink-Verfolgung oeffnen (No-follow wie im Write-Gate).
 /// `0600` gilt nur bei der Neuanlage; Bestand zieht `write_log_line` nach.
-#[cfg(unix)]
 fn open_log_file(path: &Path) -> std::io::Result<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
     OpenOptions::new()
@@ -67,13 +65,7 @@ fn open_log_file(path: &Path) -> std::io::Result<std::fs::File> {
         .open(path)
 }
 
-#[cfg(not(unix))]
-fn open_log_file(path: &Path) -> std::io::Result<std::fs::File> {
-    OpenOptions::new().create(true).append(true).open(path)
-}
-
 /// Nur lesend oeffnen; ein Append-Handle laesst sich nicht lesen.
-#[cfg(unix)]
 fn open_log_file_for_read(path: &Path) -> std::io::Result<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
     OpenOptions::new()
@@ -82,17 +74,11 @@ fn open_log_file_for_read(path: &Path) -> std::io::Result<std::fs::File> {
         .open(path)
 }
 
-#[cfg(not(unix))]
-fn open_log_file_for_read(path: &Path) -> std::io::Result<std::fs::File> {
-    OpenOptions::new().read(true).open(path)
-}
-
 /// Best effort: Bestand aus aelteren Versionen verengen, ohne einen bereits
 /// engeren Modus zu weiten. Gruppen-/Andere-Rechte und Spezialbits (setuid,
 /// setgid, sticky) entfernt dieselbe Regel wie bei den App-Verzeichnissen
 /// (`owner_only_mode`). Rotationsgenerationen erben den Modus der Datei
 /// und bleiben ueber den 0700-Logordner geschuetzt.
-#[cfg(unix)]
 fn restrict_log_file_to_owner(file: &fs::File) {
     use std::os::unix::fs::PermissionsExt;
     let Ok(metadata) = file.metadata() else {
@@ -102,9 +88,6 @@ fn restrict_log_file_to_owner(file: &fs::File) {
         let _ = file.set_permissions(fs::Permissions::from_mode(private));
     }
 }
-
-#[cfg(not(unix))]
-fn restrict_log_file_to_owner(_file: &fs::File) {}
 
 pub fn append_log_entry(log_dir: &Path, level: &str, message: &str) -> Result<(), String> {
     let _guard = lock_log();
@@ -359,8 +342,7 @@ pub fn read_log_tail_from_dir(log_dir: &Path) -> Result<String, String> {
     Ok(String::from_utf8_lossy(slice).into_owned())
 }
 
-#[tauri::command]
-pub async fn read_log_tail(app: tauri::AppHandle) -> Result<String, String> {
+async fn read_log_tail_cmd(app: tauri::AppHandle) -> Result<String, String> {
     let data_dir = app
         .path()
         .app_local_data_dir()
@@ -374,6 +356,13 @@ pub async fn read_log_tail(app: tauri::AppHandle) -> Result<String, String> {
     .await
 }
 
+#[tauri::command]
+pub async fn read_log_tail(app: tauri::AppHandle) -> Result<String, errcode::AppError> {
+    read_log_tail_cmd(app)
+        .await
+        .map_err(errcode::AppError::from_text)
+}
+
 /// Panic-Hook: schreibt in dieselbe rotierende Datei, aber nie blockierend
 /// (siehe `append_panic_entry`). Eigene Fehler werden geschluckt.
 pub fn install_panic_hook(log_dir: std::path::PathBuf) {
@@ -383,8 +372,7 @@ pub fn install_panic_hook(log_dir: std::path::PathBuf) {
     }));
 }
 
-#[tauri::command]
-pub async fn log_diagnostic(
+async fn log_diagnostic_cmd(
     app: tauri::AppHandle,
     level: String,
     message: String,
@@ -401,7 +389,17 @@ pub async fn log_diagnostic(
 }
 
 #[tauri::command]
-pub async fn open_logs_folder(app: tauri::AppHandle) -> Result<(), String> {
+pub async fn log_diagnostic(
+    app: tauri::AppHandle,
+    level: String,
+    message: String,
+) -> Result<(), errcode::AppError> {
+    log_diagnostic_cmd(app, level, message)
+        .await
+        .map_err(errcode::AppError::from_text)
+}
+
+async fn open_logs_folder_cmd(app: tauri::AppHandle) -> Result<(), String> {
     let data_dir = app
         .path()
         .app_local_data_dir()
@@ -414,11 +412,13 @@ pub async fn open_logs_folder(app: tauri::AppHandle) -> Result<(), String> {
         })
         .await
     }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = data_dir;
-        Err(errcode::UNSUPPORTED_PLATFORM.into())
-    }
+}
+
+#[tauri::command]
+pub async fn open_logs_folder(app: tauri::AppHandle) -> Result<(), errcode::AppError> {
+    open_logs_folder_cmd(app)
+        .await
+        .map_err(errcode::AppError::from_text)
 }
 
 #[cfg(test)]

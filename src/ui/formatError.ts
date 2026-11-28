@@ -9,7 +9,6 @@ const CODE_KEYS: Record<string, Key> = {
   "steam-not-found": "errors.codes.steamNotFound",
   "steam-root-symlink-unsupported": "errors.codes.steamRootSymlinkUnsupported",
   "handler-unavailable": "errors.codes.handlerUnavailable",
-  "unsupported-platform": "errors.codes.unsupportedPlatform",
   "unsupported-arch": "errors.codes.unsupportedArch",
   "tool-already-exists": "errors.codes.toolAlreadyExists",
   "invalid-appid": "errors.codes.invalidAppId",

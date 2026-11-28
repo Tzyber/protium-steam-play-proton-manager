@@ -10,11 +10,11 @@ use crate::commands::compat_auth::is_authorized_compat_tool;
 use crate::commands::errcode;
 #[cfg(target_os = "linux")]
 use crate::commands::fd::open_bound_root_fd;
-use crate::commands::fs_ops::is_steam_running_sync;
 use crate::commands::path::sanitize_path;
 use crate::commands::scope::EnvironmentState;
 use crate::commands::spawn_blocking_io;
 use crate::commands::steam_layout;
+use crate::commands::steam_process::is_steam_running_sync;
 use crate::commands::vdf_patch;
 use crate::commands::write_gate::{apply_write_gate, canonical_allowed_steam_root, ensure_size};
 
@@ -211,12 +211,7 @@ where
                     Ok(Some(vdf_patch::remove_vdf_entry(original, &base)?))
                 }
                 Some(tool) => {
-                    if !is_authorized_compat_tool(
-                        auth_root,
-                        #[cfg(target_os = "linux")]
-                        Some(&steam_root_fd),
-                        tool,
-                    )? {
+                    if !is_authorized_compat_tool(auth_root, &steam_root_fd, tool)? {
                         return Err(errcode::UNKNOWN_TOOL.into());
                     }
                     if current_name.as_deref() == Some(tool) {
@@ -248,8 +243,7 @@ fn path_resolution_error(label: &str, error: impl std::fmt::Display) -> String {
 
 /// Schreibt die startoptionen der app über das write-gate in die
 /// `localconfig.vdf` des accounts.
-#[tauri::command]
-pub async fn save_launch_options(
+async fn save_launch_options_cmd(
     app: tauri::AppHandle,
     env: tauri::State<'_, EnvironmentState>,
     steam_root: String,
@@ -279,7 +273,20 @@ pub async fn save_launch_options(
 }
 
 #[tauri::command]
-pub async fn save_compat_tool(
+pub async fn save_launch_options(
+    app: tauri::AppHandle,
+    env: tauri::State<'_, EnvironmentState>,
+    steam_root: String,
+    account_id: String,
+    app_id: u32,
+    launch_options: String,
+) -> Result<WriteResult, errcode::AppError> {
+    save_launch_options_cmd(app, env, steam_root, account_id, app_id, launch_options)
+        .await
+        .map_err(errcode::AppError::from_text)
+}
+
+async fn save_compat_tool_cmd(
     app: tauri::AppHandle,
     env: tauri::State<'_, EnvironmentState>,
     steam_root: String,
@@ -304,6 +311,19 @@ pub async fn save_compat_tool(
         )
     })
     .await
+}
+
+#[tauri::command]
+pub async fn save_compat_tool(
+    app: tauri::AppHandle,
+    env: tauri::State<'_, EnvironmentState>,
+    steam_root: String,
+    app_id: u32,
+    tool_name: Option<String>,
+) -> Result<WriteResult, errcode::AppError> {
+    save_compat_tool_cmd(app, env, steam_root, app_id, tool_name)
+        .await
+        .map_err(errcode::AppError::from_text)
 }
 
 /// Art eines config-backups. Der Wire-Name (`localconfig`, `config`) kommt aus
@@ -397,8 +417,7 @@ pub(super) fn list_config_backups_in_dir(
     Ok(results)
 }
 
-#[tauri::command]
-pub async fn list_config_backups(app: tauri::AppHandle) -> Result<Vec<ConfigBackupEntry>, String> {
+async fn list_config_backups_cmd(app: tauri::AppHandle) -> Result<Vec<ConfigBackupEntry>, String> {
     let backup_dir = app
         .path()
         .app_cache_dir()
@@ -408,7 +427,15 @@ pub async fn list_config_backups(app: tauri::AppHandle) -> Result<Vec<ConfigBack
 }
 
 #[tauri::command]
-pub async fn open_backups_folder(app: tauri::AppHandle) -> Result<(), String> {
+pub async fn list_config_backups(
+    app: tauri::AppHandle,
+) -> Result<Vec<ConfigBackupEntry>, errcode::AppError> {
+    list_config_backups_cmd(app)
+        .await
+        .map_err(errcode::AppError::from_text)
+}
+
+async fn open_backups_folder_cmd(app: tauri::AppHandle) -> Result<(), String> {
     let cache_dir = app
         .path()
         .app_cache_dir()
@@ -439,11 +466,13 @@ pub async fn open_backups_folder(app: tauri::AppHandle) -> Result<(), String> {
         })
         .await
     }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = cache_dir;
-        Err(errcode::UNSUPPORTED_PLATFORM.into())
-    }
+}
+
+#[tauri::command]
+pub async fn open_backups_folder(app: tauri::AppHandle) -> Result<(), errcode::AppError> {
+    open_backups_folder_cmd(app)
+        .await
+        .map_err(errcode::AppError::from_text)
 }
 
 #[cfg(test)]

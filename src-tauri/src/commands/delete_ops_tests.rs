@@ -317,7 +317,7 @@ fn tokenquelle_bleibt_plattformunabhaengig_und_os_gesichert() {
     let source = include_str!("delete_ops.rs");
     assert!(source.contains("getrandom::fill"));
     assert!(!source.contains(&["/dev/", "urandom"].concat()));
-    assert!(!source.contains(&["cfg(", "not(unix))"].concat()));
+    assert!(!source.contains(&["cfg(", "not(", "unix))"].concat()));
     assert!(!source.contains(&["as_", "nanos"].concat()));
 }
 
@@ -410,7 +410,7 @@ fn dialog_sicherheitsgrenze_bleibt_statisch_geschlossen() {
 fn produktionswrapper_bindet_nur_löschpipeline() {
     let source = production_source(include_str!("delete_ops.rs"));
     let start = source
-        .find("pub async fn execute_delete(")
+        .find("async fn execute_delete_cmd(")
         .expect("tauri execute wrapper must exist");
     let command = &source[start..];
     assert!(command.contains("token: String"));

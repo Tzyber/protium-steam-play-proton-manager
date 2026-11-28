@@ -90,7 +90,7 @@ fn write_atomic_at(
 ) -> Result<(), String> {
     let dir_fd = fd::open_absolute_dir(dir).map_err(|error| errcode::label_error(label, &error))?;
     let tmp_name = OsString::from(format!(".{target_name}.{}.tmp", random_suffix()));
-    let mut file = fd::create_exclusive_at(dir_fd.as_raw_fd(), &tmp_name)
+    let mut file = fd::create_exclusive_at(dir_fd.as_raw_fd(), &tmp_name, 0o600)
         .map_err(|error| errcode::label_error(label, &error))?;
 
     let write_result = file.write_all(content).and_then(|()| file.sync_all());
@@ -114,7 +114,6 @@ fn write_atomic_at(
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
 pub(crate) fn read_window_setting_at(dir: &Path) -> (u32, u32) {
     let Ok(dir_fd) = fd::open_absolute_dir(dir) else {
         return DEFAULT_WINDOW_SIZE;
@@ -128,11 +127,6 @@ pub(crate) fn read_window_setting_at(dir: &Path) -> (u32, u32) {
     parse_window_size(&raw).unwrap_or(DEFAULT_WINDOW_SIZE)
 }
 
-#[cfg(not(target_os = "linux"))]
-pub(crate) fn read_window_setting_at(_dir: &Path) -> (u32, u32) {
-    DEFAULT_WINDOW_SIZE
-}
-
 pub(crate) fn read_window_setting(app: &tauri::AppHandle) -> (u32, u32) {
     match app.path().app_config_dir() {
         Ok(dir) => read_window_setting_at(&dir),
@@ -140,7 +134,6 @@ pub(crate) fn read_window_setting(app: &tauri::AppHandle) -> (u32, u32) {
     }
 }
 
-#[cfg(target_os = "linux")]
 pub(crate) fn save_window_setting_at(
     dir: &Path,
     physical: (u32, u32),
@@ -153,16 +146,6 @@ pub(crate) fn save_window_setting_at(
     write_atomic_at(dir, WINDOW_FILE_NAME, formatted.as_bytes(), "window size")
 }
 
-#[cfg(not(target_os = "linux"))]
-pub(crate) fn save_window_setting_at(
-    _dir: &Path,
-    _physical: (u32, u32),
-    _scale: f64,
-) -> Result<(), String> {
-    Err(errcode::UNSUPPORTED_PLATFORM.into())
-}
-
-#[cfg(target_os = "linux")]
 pub(super) fn load_settings_at(dir: &Path) -> Result<Option<String>, String> {
     let dir_fd =
         fd::open_absolute_dir(dir).map_err(|error| errcode::label_error("app settings", &error))?;
@@ -174,19 +157,16 @@ pub(super) fn load_settings_at(dir: &Path) -> Result<Option<String>, String> {
     fd::read_fd_text(&mut file, "app settings", MAX_SETTINGS_BYTES).map(Some)
 }
 
-#[cfg(target_os = "linux")]
 pub(super) fn save_settings_at(dir: &Path, value: &str) -> Result<(), String> {
     ensure_size(value, MAX_SETTINGS_BYTES, "app settings")?;
     write_atomic_at(dir, SETTINGS_FILE_NAME, value.as_bytes(), "app settings")
 }
 
-#[tauri::command]
-pub async fn load_app_settings(app: tauri::AppHandle) -> Result<Option<String>, String> {
+async fn load_app_settings_cmd(app: tauri::AppHandle) -> Result<Option<String>, String> {
     let config_dir = app
         .path()
         .app_config_dir()
         .map_err(|error| errcode::with_detail(errcode::UNAVAILABLE, error))?;
-    #[cfg(target_os = "linux")]
     {
         spawn_blocking_io(move || {
             let config_root = config_dir.parent().ok_or_else(|| {
@@ -197,20 +177,20 @@ pub async fn load_app_settings(app: tauri::AppHandle) -> Result<Option<String>, 
         })
         .await
     }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = config_dir;
-        Err(errcode::UNSUPPORTED_PLATFORM.into())
-    }
 }
 
 #[tauri::command]
-pub async fn save_app_settings(app: tauri::AppHandle, value: String) -> Result<(), String> {
+pub async fn load_app_settings(app: tauri::AppHandle) -> Result<Option<String>, errcode::AppError> {
+    load_app_settings_cmd(app)
+        .await
+        .map_err(errcode::AppError::from_text)
+}
+
+async fn save_app_settings_cmd(app: tauri::AppHandle, value: String) -> Result<(), String> {
     let config_dir = app
         .path()
         .app_config_dir()
         .map_err(|error| errcode::with_detail(errcode::UNAVAILABLE, error))?;
-    #[cfg(target_os = "linux")]
     {
         spawn_blocking_io(move || {
             let config_root = config_dir.parent().ok_or_else(|| {
@@ -221,11 +201,16 @@ pub async fn save_app_settings(app: tauri::AppHandle, value: String) -> Result<(
         })
         .await
     }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = (config_dir, value);
-        Err(errcode::UNSUPPORTED_PLATFORM.into())
-    }
+}
+
+#[tauri::command]
+pub async fn save_app_settings(
+    app: tauri::AppHandle,
+    value: String,
+) -> Result<(), errcode::AppError> {
+    save_app_settings_cmd(app, value)
+        .await
+        .map_err(errcode::AppError::from_text)
 }
 
 #[cfg(test)]

@@ -123,8 +123,7 @@ fn collect_trash_entries_with_cap(
 /// Environment-Snapshot autorisiert die Library und den Backend-Read atomar;
 /// die Webview erhält dafür keinen Dateisystem-Grant.
 /// async + spawn_blocking (verzeichnis-read auf dem main-thread vermeiden).
-#[tauri::command]
-pub async fn list_trash_entries(
+async fn list_trash_entries_cmd(
     state: State<'_, EnvironmentState>,
     library: String,
 ) -> Result<TrashListing, String> {
@@ -133,6 +132,16 @@ pub async fn list_trash_entries(
         state.with_authorized_library(&library, |real| list_trash_entries_at(&real))
     })
     .await
+}
+
+#[tauri::command]
+pub async fn list_trash_entries(
+    state: State<'_, EnvironmentState>,
+    library: String,
+) -> Result<TrashListing, errcode::AppError> {
+    list_trash_entries_cmd(state, library)
+        .await
+        .map_err(errcode::AppError::from_text)
 }
 
 #[cfg(test)]

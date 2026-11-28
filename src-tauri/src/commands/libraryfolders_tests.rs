@@ -143,51 +143,38 @@ fn read_library_folders_lehnt_symlink_und_nicht_regulaere_datei_ab() {
     std::fs::write(&external_vdf, &valid_vdf).unwrap();
     std::fs::write(steamapps.join("libraryfolders.vdf"), &valid_vdf).unwrap();
 
-    #[cfg(unix)]
-    {
-        std::os::unix::fs::symlink(&external_vdf, &target).unwrap();
-        let error = read_library_folders(&steam).unwrap_err();
-        assert!(error.contains("symlink"), "error: {error}");
-        std::fs::remove_file(&target).unwrap();
+    std::os::unix::fs::symlink(&external_vdf, &target).unwrap();
+    let error = read_library_folders(&steam).unwrap_err();
+    assert!(error.contains("symlink"), "error: {error}");
+    std::fs::remove_file(&target).unwrap();
 
-        let dangling_target = root.join("missing-libraryfolders.vdf");
-        std::os::unix::fs::symlink(&dangling_target, &target).unwrap();
-        let error = read_library_folders(&steam).unwrap_err();
-        assert!(error.contains("symlink"), "error: {error}");
-        std::fs::remove_file(&target).unwrap();
-    }
+    let dangling_target = root.join("missing-libraryfolders.vdf");
+    std::os::unix::fs::symlink(&dangling_target, &target).unwrap();
+    let error = read_library_folders(&steam).unwrap_err();
+    assert!(error.contains("symlink"), "error: {error}");
+    std::fs::remove_file(&target).unwrap();
 
     std::fs::create_dir(&target).unwrap();
     assert!(read_library_folders(&steam).is_err());
     std::fs::remove_dir(&target).unwrap();
 
     let steamapps_vdf = steamapps.join("libraryfolders.vdf");
-    #[cfg(unix)]
-    {
-        std::fs::remove_file(&steamapps_vdf).unwrap();
-        std::os::unix::fs::symlink(&external_vdf, &steamapps_vdf).unwrap();
-        let error = read_library_folders(&steam).unwrap_err();
-        assert!(error.contains("symlink"), "error: {error}");
-        std::fs::remove_file(&steamapps_vdf).unwrap();
+    std::fs::remove_file(&steamapps_vdf).unwrap();
+    std::os::unix::fs::symlink(&external_vdf, &steamapps_vdf).unwrap();
+    let error = read_library_folders(&steam).unwrap_err();
+    assert!(error.contains("symlink"), "error: {error}");
+    std::fs::remove_file(&steamapps_vdf).unwrap();
 
-        std::fs::create_dir(&steamapps_vdf).unwrap();
-        assert!(read_library_folders(&steam).is_err());
-        std::fs::remove_dir(&steamapps_vdf).unwrap();
+    std::fs::create_dir(&steamapps_vdf).unwrap();
+    assert!(read_library_folders(&steam).is_err());
+    std::fs::remove_dir(&steamapps_vdf).unwrap();
 
-        let external_steamapps = root.join("external-steamapps");
-        std::fs::create_dir_all(&external_steamapps).unwrap();
-        std::fs::write(external_steamapps.join("libraryfolders.vdf"), &valid_vdf).unwrap();
-        std::fs::remove_dir(&steamapps).unwrap();
-        std::os::unix::fs::symlink(&external_steamapps, &steamapps).unwrap();
-        assert!(read_library_folders(&steam).is_err());
-    }
-
-    #[cfg(not(unix))]
-    {
-        std::fs::remove_file(&steamapps_vdf).unwrap();
-        std::fs::create_dir(&steamapps_vdf).unwrap();
-        assert!(read_library_folders(&steam).is_err());
-    }
+    let external_steamapps = root.join("external-steamapps");
+    std::fs::create_dir_all(&external_steamapps).unwrap();
+    std::fs::write(external_steamapps.join("libraryfolders.vdf"), &valid_vdf).unwrap();
+    std::fs::remove_dir(&steamapps).unwrap();
+    std::os::unix::fs::symlink(&external_steamapps, &steamapps).unwrap();
+    assert!(read_library_folders(&steam).is_err());
 
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -424,7 +411,6 @@ fn read_library_folders_mit_failures_klassifiziert_und_sammelt_gruende() {
     let unreadable = root.join("library-d");
     std::fs::create_dir_all(&unreadable).unwrap();
     let read_failed_reason = LibraryUnavailableReason::ReadFailed;
-    #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&unreadable, std::fs::Permissions::from_mode(0o000)).unwrap();
@@ -437,11 +423,6 @@ fn read_library_folders_mit_failures_klassifiziert_und_sammelt_gruende() {
         }
         // chmod 000 greift für cleanup und für den fixture-rest nicht mehr.
         let _ = std::fs::set_permissions(&unreadable, std::fs::Permissions::from_mode(0o700));
-    }
-    #[cfg(not(unix))]
-    {
-        std::fs::create_dir_all(&unreadable).unwrap();
-        std::fs::write(unreadable.join("steamapps"), b"").unwrap();
     }
     let read_failed_path = unreadable.clone();
 

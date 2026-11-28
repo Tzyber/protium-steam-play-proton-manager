@@ -22,22 +22,10 @@ pub(super) fn parse_dialog_locale(raw: &str) -> Result<DialogLocale, String> {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ConfirmationKind {
-    Warning,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ConfirmationButtons {
-    OkCancel,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct UnverifiedConfirmationRequest {
     title: String,
     message: String,
-    kind: ConfirmationKind,
-    buttons: ConfirmationButtons,
 }
 
 fn unverified_confirmation_request(
@@ -63,8 +51,6 @@ fn unverified_confirmation_request(
     UnverifiedConfirmationRequest {
         title: title.to_string(),
         message,
-        kind: ConfirmationKind::Warning,
-        buttons: ConfirmationButtons::OkCancel,
     }
 }
 
@@ -100,12 +86,8 @@ pub(super) async fn show_native_unverified_confirmation(
     app.dialog()
         .message(request.message)
         .title(request.title)
-        .kind(match request.kind {
-            ConfirmationKind::Warning => MessageDialogKind::Warning,
-        })
-        .buttons(match request.buttons {
-            ConfirmationButtons::OkCancel => MessageDialogButtons::OkCancel,
-        })
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancel)
         .show(move |confirmed| {
             let _ = tx.send(confirmed);
         });

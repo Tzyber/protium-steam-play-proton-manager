@@ -689,13 +689,6 @@ fn open_downloads_directory(cache_dir: &Path) -> Result<(fs::File, (u64, u64)), 
         })?;
         fs::File::from(fd)
     };
-    #[cfg(not(target_os = "linux"))]
-    let directory = fs::File::open(&downloads_dir).map_err(|error| {
-        errcode::with_detail(
-            errcode::code_for_io(&error),
-            format!("open downloads directory: {error}"),
-        )
-    })?;
     Ok((directory, expected_identity))
 }
 
@@ -847,9 +840,13 @@ async fn verify_downloaded_artifact(
     Ok((result_status, downloaded_file))
 }
 
-#[tauri::command]
-pub fn ge_target_arch() -> Result<String, String> {
+fn ge_target_arch_cmd() -> Result<String, String> {
     Ok(compile_target_arch()?.as_str().to_string())
+}
+
+#[tauri::command]
+pub fn ge_target_arch() -> Result<String, errcode::AppError> {
+    ge_target_arch_cmd().map_err(errcode::AppError::from_text)
 }
 
 #[derive(Serialize, Clone)]
@@ -863,9 +860,8 @@ struct InstallPhasePayload {
 /// würde die IPC fluten (r-11: die Schwelle war ein Literal).
 const PROGRESS_EMIT_STEP_BYTES: u64 = 1_000_000;
 
-#[tauri::command]
 #[allow(clippy::too_many_arguments)]
-pub async fn install_ge_proton(
+async fn install_ge_proton_cmd(
     app: AppHandle,
     state: tauri::State<'_, CancelRegistry>,
     environment: tauri::State<'_, crate::commands::scope::EnvironmentState>,
@@ -953,6 +949,32 @@ pub async fn install_ge_proton(
     clear_registered_download(&state, &download_id);
 
     res
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn install_ge_proton(
+    app: AppHandle,
+    state: tauri::State<'_, CancelRegistry>,
+    environment: tauri::State<'_, crate::commands::scope::EnvironmentState>,
+    steam_root: String,
+    release_tag: String,
+    download_url: String,
+    download_id: String,
+    locale: String,
+) -> Result<InstallGeResult, errcode::AppError> {
+    install_ge_proton_cmd(
+        app,
+        state,
+        environment,
+        steam_root,
+        release_tag,
+        download_url,
+        download_id,
+        locale,
+    )
+    .await
+    .map_err(errcode::AppError::from_text)
 }
 
 #[cfg(test)]

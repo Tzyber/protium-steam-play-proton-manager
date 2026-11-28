@@ -115,15 +115,6 @@ fn open_delete_target_handle(path: &Path) -> Result<fs::File, String> {
     }
     Ok(handle)
 }
-
-#[cfg(not(target_os = "linux"))]
-fn open_delete_target_handle(_path: &Path) -> Result<fs::File, String> {
-    Err(errcode::with_detail(
-        errcode::UNSUPPORTED_PLATFORM,
-        "delete target identity binding",
-    ))
-}
-
 /// Öffnet oder erzeugt `<library>/steamapps/.protium-trash` entlang gebundener
 /// Deskriptoren (N3): die Library wird identitätsgeprüft geöffnet, `steamapps`
 /// und der Papierkorb folgen relativ dazu mit `O_NOFOLLOW`. Damit gibt es kein
@@ -157,18 +148,6 @@ where
     })?;
     Ok(fs::File::from(trash_fd))
 }
-
-#[cfg(not(target_os = "linux"))]
-fn open_trash_dir<F>(_library: &Path, _hook: &mut F) -> Result<fs::File, String>
-where
-    F: FnMut() + ?Sized,
-{
-    Err(errcode::with_detail(
-        errcode::UNSUPPORTED_PLATFORM,
-        "trash directory binding",
-    ))
-}
-
 /// Die drei Prüffenster des gebundenen Papierkorb-Opens für das Listing; der
 /// Testhaken mutiert genau zwischen Klassifikation, Open und Pfadprüfung.
 // WARUM das gemeinsame Präfix: die Namen bezeichnen die drei Zeitpunkte nach
@@ -223,12 +202,6 @@ impl TrashListingHandle {
         if observed != self.reference_dir {
             return Err(errcode::UNREADABLE.to_string());
         }
-        Ok(())
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    pub(super) fn recheck_after_read(&self) -> Result<(), String> {
-        // Ohne Deskriptor-Read (Stummel) gibt es nichts nachzuprüfen.
         Ok(())
     }
 }
@@ -334,18 +307,6 @@ pub(super) fn open_trash_dir_for_listing_with_hook(
         reference_dir,
     })
 }
-
-#[cfg(not(target_os = "linux"))]
-pub(super) fn open_trash_dir_for_listing_with_hook(
-    _library: &Path,
-    _hook: &mut dyn FnMut(TrashListingStage),
-) -> Result<TrashListingHandle, String> {
-    Err(errcode::with_detail(
-        errcode::UNSUPPORTED_PLATFORM,
-        "trash listing binding",
-    ))
-}
-
 #[cfg(target_os = "linux")]
 pub(super) fn delete_handle_identity(handle: &fs::File) -> Result<FdIdentity, String> {
     let metadata = handle.metadata().map_err(|error| {
@@ -391,18 +352,6 @@ pub(super) fn open_delete_child_handle(
     let _ = delete_handle_identity(&handle)?;
     Ok(handle)
 }
-
-#[cfg(not(target_os = "linux"))]
-pub(super) fn open_delete_child_handle(
-    _parent: &fs::File,
-    _name: &OsStr,
-) -> Result<fs::File, String> {
-    Err(errcode::with_detail(
-        errcode::UNSUPPORTED_PLATFORM,
-        "delete target identity binding",
-    ))
-}
-
 #[cfg(target_os = "linux")]
 pub(super) fn renameat2_no_replace(
     source_dir: &fs::File,
@@ -429,20 +378,6 @@ pub(super) fn renameat2_no_replace(
     }
     Ok(())
 }
-
-#[cfg(not(target_os = "linux"))]
-pub(super) fn renameat2_no_replace(
-    _source_dir: &fs::File,
-    _source_name: &OsStr,
-    _target_dir: &fs::File,
-    _target_name: &OsStr,
-) -> Result<(), String> {
-    Err(errcode::with_detail(
-        errcode::UNSUPPORTED_PLATFORM,
-        "delete target claim",
-    ))
-}
-
 /// Der gebundene Parent-Deskriptor einer vorbereiteten Löschung; fehlt er,
 /// ist der `PendingDelete`-Zustand defekt. Eine Form für alle sechs
 /// Mutationsstellen statt vier kodierter und zwei roher Kopien desselben
@@ -622,20 +557,6 @@ pub(crate) fn execute_delete_pipeline(
         &mut |claimed, parent| remove_claimed_tree_linux(claimed, parent),
     )
 }
-
-#[cfg(not(target_os = "linux"))]
-pub(crate) fn execute_delete_pipeline(
-    _registry: &PendingDeleteRegistry,
-    _token: &str,
-    _scope_ok: &(dyn Fn(&Path) -> bool + Send + Sync),
-    _is_steam_running_fn: impl Fn() -> Result<bool, String>,
-) -> Result<DeleteResult, String> {
-    Err(errcode::with_detail(
-        errcode::UNSUPPORTED_PLATFORM,
-        "delete pipeline requires Linux",
-    ))
-}
-
 #[cfg(target_os = "linux")]
 fn execute_delete_pipeline_inner(
     registry: &PendingDeleteRegistry,
@@ -987,8 +908,7 @@ fn apply_delete_mutation_with_precheck(
     Ok(())
 }
 
-#[tauri::command]
-pub async fn prepare_delete(
+async fn prepare_delete_cmd(
     state: tauri::State<'_, PendingDeleteRegistry>,
     env: tauri::State<'_, EnvironmentState>,
     request: PrepareDeleteRequest,
@@ -1003,10 +923,21 @@ pub async fn prepare_delete(
     crate::commands::spawn_blocking_io(move || {
         let snapshot = env.current()?;
         prepare_delete_inner(&registry, &request, &snapshot, || {
-            crate::commands::fs_ops::is_steam_running_sync()
+            crate::commands::steam_process::is_steam_running_sync()
         })
     })
     .await
+}
+
+#[tauri::command]
+pub async fn prepare_delete(
+    state: tauri::State<'_, PendingDeleteRegistry>,
+    env: tauri::State<'_, EnvironmentState>,
+    request: PrepareDeleteRequest,
+) -> Result<PendingDeleteInfo, errcode::AppError> {
+    prepare_delete_cmd(state, env, request)
+        .await
+        .map_err(errcode::AppError::from_text)
 }
 
 /// S-10: Gibt ein vorbereitetes Token samt offenen Deskriptoren vor Ablauf der
@@ -1025,8 +956,7 @@ pub(super) fn cancel_delete_inner(
     Ok(())
 }
 
-#[tauri::command]
-pub fn cancel_delete(
+fn cancel_delete_cmd(
     state: tauri::State<'_, PendingDeleteRegistry>,
     token: String,
 ) -> Result<(), String> {
@@ -1034,7 +964,14 @@ pub fn cancel_delete(
 }
 
 #[tauri::command]
-pub async fn execute_delete(
+pub fn cancel_delete(
+    state: tauri::State<'_, PendingDeleteRegistry>,
+    token: String,
+) -> Result<(), errcode::AppError> {
+    cancel_delete_cmd(state, token).map_err(errcode::AppError::from_text)
+}
+
+async fn execute_delete_cmd(
     state: tauri::State<'_, PendingDeleteRegistry>,
     env: tauri::State<'_, EnvironmentState>,
     token: String,
@@ -1044,10 +981,21 @@ pub async fn execute_delete(
     crate::commands::spawn_blocking_io(move || {
         let snapshot = env.current()?;
         execute_delete_pipeline(&registry, &token, &|p| snapshot.authorizes(p), || {
-            crate::commands::fs_ops::is_steam_running_sync()
+            crate::commands::steam_process::is_steam_running_sync()
         })
     })
     .await
+}
+
+#[tauri::command]
+pub async fn execute_delete(
+    state: tauri::State<'_, PendingDeleteRegistry>,
+    env: tauri::State<'_, EnvironmentState>,
+    token: String,
+) -> Result<DeleteResult, errcode::AppError> {
+    execute_delete_cmd(state, env, token)
+        .await
+        .map_err(errcode::AppError::from_text)
 }
 
 #[cfg(test)]

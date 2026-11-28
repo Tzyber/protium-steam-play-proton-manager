@@ -17,12 +17,7 @@ use crate::commands::delete_usage::{
     find_apps_using_compat_tool_linux_with_hook, is_app_installed_in_libraries_linux_with_hook,
     read_all_shortcut_app_ids_linux_with_hook,
 };
-// errcode ist plattformunabhängig und wird auch von den Nicht-Linux-Zweigen
-// gebraucht (`validate_trash_target`, der unsupported-Arm); der frühere
-// cfg-bedingte Import war inkonsistent (r-12).
 use crate::commands::errcode;
-// fd-Items gibt es nur unter Linux (fd.rs ist leer gekappt), deshalb wie ihre
-// Aufrufer bedingt (r-12).
 #[cfg(target_os = "linux")]
 use crate::commands::fd::open_bound_root_fd;
 use crate::commands::libraryfolders::read_library_folders_with_failures;
@@ -80,14 +75,6 @@ pub struct DeletionInspection {
     pub dev: u64,
     pub ino: u64,
     pub consequences: Vec<DeleteConsequence>,
-}
-
-#[cfg(not(target_os = "linux"))]
-pub(super) fn delete_inspection_unsupported() -> String {
-    errcode::with_detail(
-        errcode::UNSUPPORTED_PLATFORM,
-        "delete inspection requires Linux no-follow descriptors",
-    )
 }
 
 #[cfg(target_os = "linux")]
@@ -173,23 +160,14 @@ pub(super) fn inspect_deletion_target(
     target_path_str: &str,
     scope_ok: &(dyn Fn(&Path) -> bool + Send + Sync),
 ) -> Result<DeletionInspection, String> {
-    #[cfg(target_os = "linux")]
-    {
-        let mut no_hook = |_: DeleteReadStage, _: Option<&mut std::fs::File>| {};
-        inspect_deletion_target_linux_with_hook(
-            steam_root_str,
-            target_type,
-            target_path_str,
-            scope_ok,
-            &mut no_hook,
-        )
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = (steam_root_str, target_type, target_path_str, scope_ok);
-        Err(delete_inspection_unsupported())
-    }
+    let mut no_hook = |_: DeleteReadStage, _: Option<&mut std::fs::File>| {};
+    inspect_deletion_target_linux_with_hook(
+        steam_root_str,
+        target_type,
+        target_path_str,
+        scope_ok,
+        &mut no_hook,
+    )
 }
 
 /// Gemeinsamer Zielkontext der drei Löscharten (r-10): Eingabe- und kanonischer
@@ -525,13 +503,10 @@ where
         return Err(errcode::SYMLINK_REJECTED.into());
     }
 
-    #[cfg(unix)]
     let (dev, ino) = {
         use std::os::unix::fs::MetadataExt;
         (meta.dev(), meta.ino())
     };
-    #[cfg(not(unix))]
-    let (dev, ino) = (0, 0);
 
     let context = DeleteTargetContext {
         target_path: target_path_str,

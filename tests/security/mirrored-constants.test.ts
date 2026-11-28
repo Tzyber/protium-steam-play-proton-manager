@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { BLOCKLIST } from "../../src/core/blocklist.js";
+import { BLOCKLIST, isManifestToolName } from "../../src/core/blocklist.js";
 import { DELETE_CLAIM_PREFIX } from "../../src/core/cleanup.js";
 import { EXTRACT_TEMP_PREFIX } from "../../src/core/compat.js";
 import { parseError } from "../../src/core/errtext.js";
@@ -93,6 +93,87 @@ describe("TypeScript-/Rust-Spiegelwerte", () => {
         tsIds.sort((a, b) => a - b),
         `BLOCKLIST fehlt der tool-name "${name}"`,
       ).toEqual([...appIds].sort((a, b) => a - b));
+    }
+
+    // Beide Richtungen oben sind Mengenvergleiche je Name. Ein Rust-name ohne
+    // TS-Zeile bliebe hier nur dann unbemerkt, wenn die TS-Zeile zwar fehlt,
+    // aber zufällig dieselben IDs trägt; deshalb zusätzlich die Namensmengen
+    // als Ganzes.
+    expect(
+      [...rustPairs.keys()].sort(),
+      "Rust- und TS-Namensmengen müssen deckungsgleich sein",
+    ).toEqual([...new Set(builtins.map((entry) => entry.toolName ?? ""))].sort());
+
+    // Präsenz in der Blocklist ist die Bedingung, unter der
+    // `presentToolNames` einen Namen als belegt meldet. Ein Rust-name, den
+    // `isManifestToolName` nicht kennt, wäre für die UI unsichtbar.
+    for (const name of rustPairs.keys()) {
+      expect(isManifestToolName(name), `"${name}" fehlt in isManifestToolName`).toBe(true);
+    }
+
+    // Kollisionen: ein Rust-name, der zugleich als Runtime-Name oder Alias
+    // geführt wird, würde in `presentToolNames` die falsche Herkunft melden.
+    for (const entry of BLOCKLIST.filter((row) => row.category === "runtime")) {
+      for (const name of [entry.toolName, ...(entry.toolAliases ?? [])]) {
+        if (!name) continue;
+        expect(rustPairs.has(name), `"${name}" ist zugleich Runtime-Name und Valve-Tool`).toBe(
+          false,
+        );
+      }
+    }
+
+    // Dropdown-Stabilität: jedes Label ist gesetzt und eindeutig.
+    const labels = builtins.map((entry) => entry.label);
+    expect(labels.every((label) => label.trim().length > 0)).toBe(true);
+    expect(new Set(labels).size, "Labels müssen eindeutig sein").toBe(labels.length);
+
+    // `proton-builtin`-Einträge kennen keine Aliase (Rust `VALVE_COMPAT_TOOLS`
+    // führt nur kanonische Namen).
+    for (const entry of builtins) {
+      expect(
+        entry.toolAliases,
+        `proton-builtin "${entry.toolName}" darf keine toolAliases tragen`,
+      ).toBeUndefined();
+    }
+
+    // Unter `runtime` muss jeder gesetzte `toolName` eindeutig sein, sonst
+    // überschreiben sich Einträge in `availableRuntimes`.
+    const runtimeToolNames = BLOCKLIST.filter((entry) => entry.category === "runtime")
+      .map((entry) => entry.toolName)
+      .filter((name): name is string => name !== undefined);
+    expect(new Set(runtimeToolNames).size, "Runtime-toolName-Werte müssen eindeutig sein").toBe(
+      runtimeToolNames.length,
+    );
+
+    // Alle `toolAliases` flach: nicht-leer, getrimmt, global eindeutig und
+    // disjunkt zu allen `toolName`-Werten (kein Selbst-Alias, kein Verdecken
+    // eines anderen Tools).
+    const allToolNames = new Set(
+      BLOCKLIST.map((entry) => entry.toolName).filter((name): name is string => name !== undefined),
+    );
+    const aliases = BLOCKLIST.flatMap((entry) => entry.toolAliases ?? []);
+    for (const alias of aliases) {
+      expect(alias.trim(), `Alias "${alias}" darf nicht leer oder ungetrimmt sein`).toBe(alias);
+      expect(alias.length, "Alias darf nicht leer sein").toBeGreaterThan(0);
+      expect(allToolNames.has(alias), `Alias "${alias}" kollidiert mit einem toolName`).toBe(false);
+    }
+    expect(new Set(aliases).size, "toolAliases müssen global eindeutig sein").toBe(aliases.length);
+
+    // Ein Name darf mehrfach vorkommen, wenn er denselben Tool bezeichnet
+    // (`proton_11` für x86_64 und ARM64, siehe SECURITY.md). Er darf aber nie
+    // zwei verschiedene Tools oder einen Alias verdecken: `presentToolNames`
+    // und `availableRuntimes` mappen Name auf genau ein Ziel.
+    const ownerByName = new Map<string, Set<string>>();
+    for (const entry of BLOCKLIST) {
+      for (const name of [entry.toolName, ...(entry.toolAliases ?? [])]) {
+        if (name === undefined) continue;
+        const owners = ownerByName.get(name) ?? new Set<string>();
+        owners.add(entry.toolName ?? `app-${entry.appId}`);
+        ownerByName.set(name, owners);
+      }
+    }
+    for (const [name, owners] of ownerByName) {
+      expect(owners.size, `"${name}" zeigt auf mehrere Tools: ${[...owners].join(", ")}`).toBe(1);
     }
   });
 
@@ -210,7 +291,6 @@ describe("TypeScript-/Rust-Spiegelwerte", () => {
       "credentials-disallowed": "blocked",
       "host-disallowed": "blocked",
       "handler-unavailable": "unavailable",
-      "unsupported-platform": "unavailable",
       "steam-running": "blocked",
       // P8: ein nicht belegbarer Steam-Status blockiert schreiben/löschen,
       // ist aber keine erkannte blockade und kein "kein steam".
@@ -245,6 +325,7 @@ describe("TypeScript-/Rust-Spiegelwerte", () => {
       unavailable: "unavailable",
       unreadable: "unreadable",
       incomplete: "incomplete",
+      unknown: "unknown",
     };
     expect(new Set(Object.keys(expectedKinds))).toEqual(new Set(codes));
 
@@ -254,6 +335,9 @@ describe("TypeScript-/Rust-Spiegelwerte", () => {
       expect(parseError(code).kind, `Code ${code} hat die falsche Klasse`).toBe(
         expectedKinds[code] ?? "<fehlt>",
       );
+      // `unknown` ist der Klassentext selbst; fuer diesen einen Code ist der
+      // Fallback die richtige Antwort.
+      if (code === "unknown") continue;
       // Der Fallback von formatError ist der Klassentext, nicht zwingend
       // "unknown": fuer codes der klasse unavailable oder blocked waere die
       // ersatzantwort ein anderer satz. Die assertion weist deshalb nur den

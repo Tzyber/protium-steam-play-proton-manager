@@ -5,8 +5,10 @@ function isCodedError(e: unknown): e is { code: string; detail?: unknown } {
   return !(e instanceof Error) && isRecord(e) && typeof e.code === "string";
 }
 
-/** rust-commands rejecten mit einem rohen string (kein Error-objekt).
- *  `(e as Error).message` wäre dann `undefined` und die echte ursache weg. */
+/** rust-commands rejecten mit einem strukturierten `AppError`-objekt
+ *  (`{ code, detail }`) oder in der übergangsform mit einem rohen string
+ *  (beides kein `Error`-objekt; `(e as Error).message` wäre `undefined`
+ *  und die echte ursache weg). */
 export function errText(e: unknown): string {
   if (typeof e === "string") return e;
   if (e instanceof Error) return e.message;
@@ -30,7 +32,6 @@ const CODE_KINDS: Record<string, ProtiumErrorKind> = {
   "credentials-disallowed": "blocked",
   "host-disallowed": "blocked",
   "handler-unavailable": "unavailable",
-  "unsupported-platform": "unavailable",
   "unsupported-arch": "unavailable",
   "steam-running": "blocked",
   // P8: ein nicht belegbarer Steam-Status ist weder "läuft" noch "läuft

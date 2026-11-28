@@ -420,7 +420,8 @@ export const de = {
       footprint: {
         title: "Bekannt belegter Speicher",
         source: "lokale Messung und Existenzprüfung",
-        meaning: "Summe der Spielteile, die Protium messen konnte.",
+        meaning:
+          "Belegter Platz der Spielteile, die Protium messen konnte; Hardlinks zählen einmal.",
       },
       externalCompatdata: {
         title: "Externer Compatdata-Hinweis",
@@ -511,7 +512,6 @@ export const de = {
       steamCheckUnavailable:
         "Steam-Status ist nicht prüfbar; Schreiben und Löschen bleiben gesperrt, ausgenommen ist nur der Papierkorb.",
       handlerUnavailable: "Kein passender System-Handler verfügbar.",
-      unsupportedPlatform: "Auf diesem System nicht verfügbar.",
       unsupportedArch: "Diese Prozessorarchitektur wird nicht unterstützt.",
       toolAlreadyExists: "Tool existiert am Zielort bereits.",
       invalidAppId: "Ungültige App-ID.",

@@ -16,8 +16,6 @@ use crate::commands::delete_ops::{
     bound_parent, delete_handle_identity, generate_os_random_128, open_delete_child_handle,
     renameat2_no_replace, PendingDelete,
 };
-#[cfg(not(target_os = "linux"))]
-use crate::commands::delete_ops::{renameat2_no_replace, PendingDelete};
 use crate::commands::errcode;
 #[cfg(target_os = "linux")]
 use crate::commands::fd::{
@@ -104,14 +102,6 @@ pub(super) fn claim_delete_target(pending: &PendingDelete) -> Result<ClaimedDele
     Err(errcode::with_detail(
         errcode::UNAVAILABLE,
         "unique claim name",
-    ))
-}
-
-#[cfg(not(target_os = "linux"))]
-pub(super) fn claim_delete_target(_pending: &PendingDelete) -> Result<(), String> {
-    Err(errcode::with_detail(
-        errcode::UNSUPPORTED_PLATFORM,
-        "delete target claim",
     ))
 }
 

@@ -1,5 +1,13 @@
 mod commands;
 
+// Die Anwendung ist Linux-only: gebaut und geprüft wird ausschließlich
+// `target_os = "linux"` (CI und Release bauen nur Ubuntu). Ohne diese Schranke
+// wären die Nicht-Linux-Zweige ein zweiter, ungeprüfter Codepfad.
+#[cfg(not(target_os = "linux"))]
+compile_error!(
+    "protium ist Linux-only: gebaut und geprüft wird ausschließlich target_os = \"linux\""
+);
+
 // whitelist statt blacklist: nur die eigene app (bzw. der vite-dev-server)
 // darf in die webview navigieren. alles andere, auch file:/data:/mailto:,
 // gehört in den system-browser (openExternal). die alte blacklist liess
@@ -161,18 +169,18 @@ pub fn run() {
         .manage(commands::delete_ops::PendingDeleteRegistry::default())
         .manage(commands::scope::EnvironmentState::default())
         .invoke_handler(tauri::generate_handler![
-            commands::fs_ops::is_steam_running,
+            commands::steam_process::is_steam_running,
             commands::external::open_external,
             commands::http_get::http_get,
             commands::prefix::open_prefix_folder,
-            commands::fs_ops::dir_size,
-            commands::fs_ops::batch_dir_sizes,
-            commands::fs_ops::environment_exists,
-            commands::fs_ops::environment_read_text,
-            commands::fs_ops::environment_read_binary,
-            commands::fs_ops::environment_read_dir,
+            commands::measure::dir_size,
+            commands::measure::batch_dir_sizes,
+            commands::environment_io::environment_exists,
+            commands::environment_io::environment_read_text,
+            commands::environment_io::environment_read_binary,
+            commands::environment_io::environment_read_dir,
             commands::scope::discover_steam_environment,
-            commands::fs_ops::path_identity,
+            commands::environment_io::path_identity,
             commands::ge_install::ge_target_arch,
             commands::ge_install::install_ge_proton,
             commands::download::cancel_download,

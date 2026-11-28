@@ -364,7 +364,7 @@ describe("parseCompatToolMapping liest das reduzierte config.vdf", () => {
 
 // Cross-parser-vertrag für beide layouts: die datei ist der byte-genaue output
 // von reduce_compat_config für einen text mit klassischem UND flachem layout
-// (src-tauri/src/commands/fs_ops_tests.rs,
+// (src-tauri/src/commands/environment_io_tests.rs,
 // reduce_compat_config_beide_layouts_ist_byte_gleich_der_fixture).
 describe("parseCompatToolMapping liest das reduzierte config.vdf mit beiden layouts", () => {
   const RUST_OUTPUT = readFileSync(
