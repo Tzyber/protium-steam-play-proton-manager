@@ -36,6 +36,8 @@ verbindlich. Erklärtexte verwenden diese Begriffe wörtlich.
 | Proton-Logging im Entwurf aktiv | Proton logging enabled in draft | der aktuelle Startoptionen-Entwurf enthält ein eng erkanntes `PROTON_LOG=1` vor `%command%` |
 | Prefix-Formatstand | prefix format state | interner Wert aus einer belegten Prefix-Metadatei |
 | ProtonDB-Tier | ProtonDB tier | aggregierter Community-Befund |
+| ProtonDB-Berichtszahl | ProtonDB report count | Anzahl der eingegangenen Community-Berichte aus der ProtonDB-API |
+| ProtonDB-Trend | ProtonDB trend | aktuelle Einstufungstendenz neuerer Berichte aus der ProtonDB-API |
 | vollständig | complete | alle vorgesehenen Scanquellen dieses Laufs verarbeitet |
 | eingeschränkt | limited | fehlende oder mehrdeutig gewählte Config bei sonst auswertbaren Quellen |
 | vorhandener Anzeigestand | existing displayed state | gespeicherte UI-Beobachtungen ohne zugesicherte Aktualität oder vollständige Prüfung |

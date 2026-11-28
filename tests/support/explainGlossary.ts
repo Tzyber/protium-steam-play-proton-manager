@@ -33,6 +33,8 @@ export const EXPLAIN_GLOSSARY = {
   ],
   protondb: [
     { de: "ProtonDB-Tier", en: "ProtonDB tier" },
+    { de: "ProtonDB-Berichtszahl", en: "ProtonDB report count" },
+    { de: "ProtonDB-Trend", en: "ProtonDB trend" },
     { de: "unbekannt", en: "unknown" },
   ],
   "scan-coverage": [

@@ -137,7 +137,12 @@ export interface Game {
   installdir?: string;
   compatTool: string; // "GE-Proton9-27" | "proton_experimental" | "default" | "unknown"
   compatToolSource: CompatToolSource;
-  protonDb: { tier: Tier; confidence: string } | null;
+  protonDb: {
+    tier: Tier;
+    confidence: string;
+    total?: number;
+    trendingTier?: Tier;
+  } | null;
   localHeader: string | null; // bevorzugt (CDN-unabhängig)
   headerImage: string | null; // CDN-fallback
   launchOptions?: string;

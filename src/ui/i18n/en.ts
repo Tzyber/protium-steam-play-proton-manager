@@ -332,6 +332,9 @@ export const en = {
     protondbLink: "view on protondb ↗",
     protondbLookup: "check on protondb ↗",
     protondbLoading: "loading ProtonDB…",
+    protondbReportSingle: "{n} report",
+    protondbReports: "{n} reports",
+    protondbTrend: "trend: {tier}",
     protondbOpenFailed: "could not open protondb: {error}",
     protondbHint:
       "reports with operating system, proton version and notes from other players. data from protondb (ODbL).",
@@ -403,8 +406,8 @@ export const en = {
       },
       protondb: {
         title: "ProtonDB tier",
-        source: "existing ProtonDB community report",
-        meaning: "Combined experiences from the ProtonDB community.",
+        source: "ProtonDB API (community summary)",
+        meaning: "Aggregated community finding with optional report count and recent trend rating.",
       },
       scanCoverage: {
         title: "scan coverage",

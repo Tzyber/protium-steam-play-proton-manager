@@ -32,6 +32,8 @@ export async function enrichProtondb(
     game.protonDb = {
       tier: result?.tier ?? "unknown",
       confidence: result?.confidence ?? "unknown",
+      ...(result?.total !== undefined ? { total: result.total } : {}),
+      ...(result?.trendingTier !== undefined ? { trendingTier: result.trendingTier } : {}),
     };
     options.onSettled?.(game);
     // null ist ein fehlgeschlagener Abruf, kein Cache-Treffer. Die Pause gilt

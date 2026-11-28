@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { ProtonDbClient } from "../../src/core/protondb.js";
 import { fakeHttp, memCache } from "../support/fakeSteam";
 
-const summary = (tier: string, confidence = "strong") => ({
+const summary = (tier: string, confidence = "strong", extra: Record<string, unknown> = {}) => ({
   status: 200,
   ok: true,
-  text: JSON.stringify({ tier, confidence }),
+  text: JSON.stringify({ tier, confidence, ...extra }),
   headers: {},
 });
 
@@ -205,7 +205,7 @@ describe("ProtonDbClient", () => {
     const cache = memCache();
     await cache.set(
       "protondb:620",
-      JSON.stringify({ tier: "evil", confidence: "x", fetchedAt: 0 }),
+      JSON.stringify({ v: 2, tier: "evil", confidence: "x", fetchedAt: 0 }),
     );
     const c = new ProtonDbClient(http, cache, () => 0); // TTL frisch
 
@@ -213,6 +213,138 @@ describe("ProtonDbClient", () => {
 
     expect(res).toEqual({ tier: "unknown", confidence: "x", fromCache: true });
     expect(calls).toBe(0); // cache-hit, aber validiert
+  });
+
+  it("übernimmt total und trendingTier und speichert Cache v2", async () => {
+    const cache = memCache();
+    let calls = 0;
+    const http = {
+      async get() {
+        calls++;
+        return summary("gold", "strong", { total: 42, trendingTier: "platinum" });
+      },
+    };
+    const c = new ProtonDbClient(http, cache, () => 1_000);
+
+    const fresh = await c.getSummary(620);
+    expect(fresh).toEqual({
+      tier: "gold",
+      confidence: "strong",
+      total: 42,
+      trendingTier: "platinum",
+      fromCache: false,
+    });
+
+    const raw = await cache.get("protondb:620");
+    expect(raw).not.toBeNull();
+    const parsed: unknown = JSON.parse(raw ?? "{}");
+    expect(parsed).toMatchObject({
+      v: 2,
+      tier: "gold",
+      confidence: "strong",
+      total: 42,
+      trendingTier: "platinum",
+      fetchedAt: 1_000,
+    });
+
+    const cached = await c.getSummary(620);
+    expect(cached).toEqual({
+      tier: "gold",
+      confidence: "strong",
+      total: 42,
+      trendingTier: "platinum",
+      fromCache: true,
+    });
+    expect(calls).toBe(1);
+  });
+
+  it("lässt fehlendes oder ungültiges total strikt undefined (nie 0), erlaubt aber explizites 0", async () => {
+    const invalidInputs: Array<Record<string, unknown>> = [
+      {},
+      { total: -1 },
+      { total: 1.5 },
+      { total: "42" },
+      { total: null },
+      { total: Number.MAX_SAFE_INTEGER + 1 },
+    ];
+    for (const extra of invalidInputs) {
+      const c = new ProtonDbClient(
+        fakeHttp({ [url(620)]: summary("gold", "strong", extra) }),
+        memCache(),
+      );
+      const res = await c.getSummary(620);
+      expect(res?.total).toBeUndefined();
+    }
+
+    const zeroClient = new ProtonDbClient(
+      fakeHttp({ [url(620)]: summary("gold", "strong", { total: 0 }) }),
+      memCache(),
+    );
+    expect((await zeroClient.getSummary(620))?.total).toBe(0);
+  });
+
+  it("ignoriert ungültiges oder fehlendes trendingTier als undefined", async () => {
+    for (const extra of [
+      {},
+      { trendingTier: "unknown" },
+      { trendingTier: "diamond" },
+      { trendingTier: 123 },
+    ]) {
+      const c = new ProtonDbClient(
+        fakeHttp({ [url(620)]: summary("gold", "strong", extra) }),
+        memCache(),
+      );
+      expect((await c.getSummary(620))?.trendingTier).toBeUndefined();
+    }
+  });
+
+  it("behandelt alte v1-Cache-Einträge ohne v: 2 als Cache-Miss und überschreibt sie mit v: 2", async () => {
+    let calls = 0;
+    const cache = memCache();
+    await cache.set(
+      "protondb:620",
+      JSON.stringify({ tier: "silver", confidence: "strong", fetchedAt: 0 }),
+    );
+    const http = {
+      async get() {
+        calls++;
+        return summary("gold", "strong", { total: 7, trendingTier: "platinum" });
+      },
+    };
+    const c = new ProtonDbClient(http, cache, () => 100);
+
+    const res = await c.getSummary(620);
+    expect(calls).toBe(1);
+    expect(res).toEqual({
+      tier: "gold",
+      confidence: "strong",
+      total: 7,
+      trendingTier: "platinum",
+      fromCache: false,
+    });
+    const stored: unknown = JSON.parse((await cache.get("protondb:620")) ?? "{}");
+    expect(stored).toMatchObject({ v: 2, total: 7, trendingTier: "platinum" });
+  });
+
+  it("validiert optionales total und trendingTier auch beim Lesen aus dem v2-Cache", async () => {
+    const cache = memCache();
+    await cache.set(
+      "protondb:620",
+      JSON.stringify({
+        v: 2,
+        tier: "gold",
+        confidence: "strong",
+        total: -5,
+        trendingTier: "evil",
+        fetchedAt: 0,
+      }),
+    );
+    const c = new ProtonDbClient(fakeHttp({}), cache, () => 0);
+
+    const res = await c.getSummary(620);
+    expect(res).toEqual({ tier: "gold", confidence: "strong", fromCache: true });
+    expect(res?.total).toBeUndefined();
+    expect(res?.trendingTier).toBeUndefined();
   });
 
   it("abgelaufener cache-eintrag → refetch", async () => {

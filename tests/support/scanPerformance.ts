@@ -217,7 +217,7 @@ export async function warmScanPerformanceCache(
     appIds.map((appId) =>
       cache.set(
         `protondb:${appId}`,
-        JSON.stringify({ tier: "gold", confidence: "strong", fetchedAt }),
+        JSON.stringify({ v: 2, tier: "gold", confidence: "strong", fetchedAt }),
       ),
     ),
   );

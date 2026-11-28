@@ -334,6 +334,9 @@ export const de = {
     protondbLink: "auf protondb ansehen ↗",
     protondbLookup: "auf protondb nachsehen ↗",
     protondbLoading: "ProtonDB lädt…",
+    protondbReportSingle: "{n} Bericht",
+    protondbReports: "{n} Berichte",
+    protondbTrend: "Trend: {tier}",
     protondbOpenFailed: "protondb konnte nicht geöffnet werden: {error}",
     protondbHint:
       "reports mit betriebssystem, proton-version und notizen anderer spieler. daten von protondb (ODbL).",
@@ -404,8 +407,9 @@ export const de = {
       },
       protondb: {
         title: "ProtonDB-Tier",
-        source: "vorhandener ProtonDB-Community-Befund",
-        meaning: "Zusammengefasste Erfahrungen aus der ProtonDB-Community.",
+        source: "ProtonDB-API (Community-Zusammenfassung)",
+        meaning:
+          "Aggregierter Community-Befund mit optionaler Berichtszahl und aktueller Trend-Einstufung.",
       },
       scanCoverage: {
         title: "Scan-Abdeckung",

@@ -27,7 +27,12 @@ describe("enrichProtondb", () => {
             return {
               status: 200,
               ok: true,
-              text: JSON.stringify({ tier: "gold", confidence: "strong" }),
+              text: JSON.stringify({
+                tier: "gold",
+                confidence: "strong",
+                total: 120,
+                trendingTier: "platinum",
+              }),
               headers: {},
             };
           }
@@ -40,7 +45,7 @@ describe("enrichProtondb", () => {
 
     expect(calls).toEqual([620, 570]);
     expect(games.map((candidate) => candidate.protonDb)).toEqual([
-      { tier: "gold", confidence: "strong" },
+      { tier: "gold", confidence: "strong", total: 120, trendingTier: "platinum" },
       { tier: "unknown", confidence: "unknown" },
     ]);
   });
@@ -55,7 +60,7 @@ describe("enrichProtondb", () => {
     for (const appId of [620, 570, 730]) {
       await cache.set(
         `protondb:${appId}`,
-        JSON.stringify({ tier: "gold", confidence: "strong", fetchedAt: Date.now() }),
+        JSON.stringify({ v: 2, tier: "gold", confidence: "strong", fetchedAt: Date.now() }),
       );
     }
     const ports = {

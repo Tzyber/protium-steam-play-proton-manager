@@ -1,13 +1,15 @@
 <script setup lang="ts">
+import { computed } from "vue";
+import { validNonNegativeInteger } from "../../core/guards";
 import type { Game } from "../../core/types";
 import { formatBytes } from "../format";
-import { t } from "../i18n";
+import { getLocale, t } from "../i18n";
 import { tierName } from "../tier";
 import ExplainInfo from "./ExplainInfo.vue";
 import PlayButton from "./PlayButton.vue";
 import TierBadge from "./TierBadge.vue";
 
-defineProps<{
+const props = defineProps<{
   game: Game;
   titleId: string;
   cover: string | null;
@@ -20,6 +22,21 @@ const emit = defineEmits<{
   "cover-error": [];
   "copy-support": [];
 }>();
+
+const reportCountText = computed(() => {
+  const total = validNonNegativeInteger(props.game.protonDb?.total);
+  if (total === null) return null;
+  const formatted = new Intl.NumberFormat(getLocale()).format(total);
+  return total === 1
+    ? t("drawer.protondbReportSingle", { n: formatted })
+    : t("drawer.protondbReports", { n: formatted });
+});
+
+const trendingTierText = computed(() => {
+  const trend = props.game.protonDb?.trendingTier;
+  if (!trend || trend === "unknown") return null;
+  return t("drawer.protondbTrend", { tier: tierName(trend) });
+});
 </script>
 
 <template>
@@ -39,6 +56,12 @@ const emit = defineEmits<{
   <p class="meta mono">{{ formatBytes(game.sizeBytes) }} · {{ t("drawer.metaAppId", { appId: game.appId }) }}</p>
   <p class="meta-tier">
     {{ protonDbLoading ? t("drawer.protondbLoading") : tierName(game.protonDb?.tier ?? "unknown") }}
+    <span v-if="!protonDbLoading && reportCountText" class="meta-tier-detail" data-testid="protondb-total">
+      · {{ reportCountText }}
+    </span>
+    <span v-if="!protonDbLoading && trendingTierText" class="meta-tier-detail" data-testid="protondb-trend">
+      · {{ trendingTierText }}
+    </span>
     <ExplainInfo
       :label="t('explain.topics.protondb.title')"
       :topics="['protondb']"
