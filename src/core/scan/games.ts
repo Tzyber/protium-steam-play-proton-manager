@@ -10,9 +10,15 @@ import { resolveLocalHeader } from "./cover.js";
 
 const MANIFEST_RE = /^appmanifest_(\d+)\.acf$/;
 
+export interface BlockedManifest {
+  library: string;
+  installdir?: string;
+}
+
 interface ScanGamesResult {
   games: Game[];
   blockedAppIds: Set<number>;
+  blockedManifests: Map<number, BlockedManifest>;
   warnings: ScanWarning[];
   skippedLibraries: SkippedLibrary[];
   cleanupUnsafeLibraries: string[];
@@ -170,6 +176,7 @@ async function readManifestFile(
 function dropBlockedGame(
   warnings: ScanWarning[],
   blockedAppIds: Set<number>,
+  blockedManifests: Map<number, BlockedManifest>,
   lib: string,
   manifestName: string,
   data: ManifestData,
@@ -177,6 +184,10 @@ function dropBlockedGame(
   const block = blockReason(data.appId, data.name);
   if (block === "id") {
     blockedAppIds.add(data.appId);
+    blockedManifests.set(data.appId, {
+      library: lib,
+      ...(data.installdir !== undefined ? { installdir: data.installdir } : {}),
+    });
     return true;
   }
   if (block === "name-heuristic") {
@@ -235,6 +246,7 @@ export async function scanGames(
   const cleanupUnsafeLibraries = new Set<string>();
   const games: Game[] = [];
   const blockedAppIds = new Set<number>();
+  const blockedManifests = new Map<number, BlockedManifest>();
   const seenManifests = new Map<number, { library: string; manifestPath: string }>();
   const manifestCounts: ReadFailedCounts = { read: 0, failed: 0 };
   let localConfigDegraded: string | null = null;
@@ -264,7 +276,8 @@ export async function scanGames(
         manifestCounts,
       );
       if (data === null) continue;
-      if (dropBlockedGame(warnings, blockedAppIds, lib, entry.name, data)) continue;
+      if (dropBlockedGame(warnings, blockedAppIds, blockedManifests, lib, entry.name, data))
+        continue;
       games.push(await buildGame(fs, steamRoot, compatFor, lib, data, apps));
     }
   }
@@ -272,6 +285,7 @@ export async function scanGames(
   return {
     games,
     blockedAppIds,
+    blockedManifests,
     warnings,
     skippedLibraries,
     cleanupUnsafeLibraries: [...cleanupUnsafeLibraries],

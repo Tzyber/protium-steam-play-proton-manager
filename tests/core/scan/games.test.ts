@@ -470,6 +470,37 @@ describe("scanGames", () => {
     expect(result.blockedAppIds.has(4183110)).toBe(true);
   });
 
+  it("behält Library und sicheres installdir für blocklistete Manifeste in blockedManifests", async () => {
+    const { root, lib2 } = await buildFakeSteam();
+    await writeFile(
+      join(root, "steamapps/appmanifest_1493710.acf"),
+      `"AppState"\n{\n\t"appid"\t\t"1493710"\n\t"name"\t\t"Proton Experimental"\n\t"installdir"\t\t"Proton - Experimental"\n}\n`,
+    );
+    await writeFile(
+      join(lib2, "steamapps/appmanifest_1628350.acf"),
+      `"AppState"\n{\n\t"appid"\t\t"1628350"\n\t"name"\t\t"Steam Linux Runtime 3.0 (sniper)"\n\t"installdir"\t\t"SteamLinuxRuntime_sniper"\n}\n`,
+    );
+    await writeFile(
+      join(lib2, "steamapps/appmanifest_1826330.acf"),
+      `"AppState"\n{\n\t"appid"\t\t"1826330"\n\t"name"\t\t"Proton EasyAntiCheat Runtime"\n\t"installdir"\t\t"../evil"\n}\n`,
+    );
+
+    const result = await scanGames(nodeFs(), root, [root, lib2], defaultResolver, null);
+
+    expect(result.blockedManifests.get(1493710)).toEqual({
+      library: root,
+      installdir: "Proton - Experimental",
+    });
+    expect(result.blockedManifests.get(1628350)).toEqual({
+      library: lib2,
+      installdir: "SteamLinuxRuntime_sniper",
+    });
+    expect(result.blockedManifests.get(1826330)).toEqual({
+      library: lib2,
+      installdir: undefined,
+    });
+  });
+
   it("degradiert bei defekt in einem fremden app-block, behält aber alle spiele und die intakten optionen", async () => {
     const { root, lib2 } = await buildFakeSteam();
     const localConfigText = `"UserLocalConfigStore"

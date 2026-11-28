@@ -39,6 +39,7 @@ function fakeLocalResult(result = scanResultWithGame()): Awaited<ReturnType<type
     games: result.games,
     compatToolsInstalled: result.compatToolsInstalled,
     builtinProtonsInstalled: result.builtinProtonsInstalled,
+    runtimesInstalled: result.runtimesInstalled,
     defaultCompatTool: result.defaultCompatTool,
     compatConfigStatus: result.compatConfigStatus,
     launchConfigStatus: result.launchConfigStatus,

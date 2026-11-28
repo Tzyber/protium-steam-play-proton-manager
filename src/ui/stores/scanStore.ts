@@ -1,5 +1,6 @@
 import { defineStore } from "pinia";
-import { recomputeToolUsedBy } from "../../core/compatTools";
+import { blocklistMappingNames } from "../../core/blocklist";
+import { explicitUsedByForNames, recomputeToolUsedBy } from "../../core/compatTools";
 import { parseError } from "../../core/errtext";
 import { deriveProtonCheck } from "../../core/protoncheck";
 import { deriveScanCoverage } from "../../core/scan/coverage";
@@ -67,6 +68,8 @@ export const useScanStore = defineStore("scan", {
     warnings: (s) => s.result?.warnings ?? [],
     coverage: (s) => (s.status === "done" && s.result ? deriveScanCoverage(s.result) : null),
     compatTools: (s) => s.result?.compatToolsInstalled ?? [],
+    builtinProtons: (s) => s.result?.builtinProtonsInstalled ?? [],
+    runtimes: (s) => s.result?.runtimesInstalled ?? [],
     protonChecks: (s) => (s.result ? deriveProtonCheck(s.result) : []),
     protonCheckAppIds(): Set<number> {
       return new Set(this.protonChecks.map((check) => check.appId));
@@ -169,6 +172,19 @@ export const useScanStore = defineStore("scan", {
         // usedBy der tools folgt dem mapping, nach dem wechsel neu aus den
         // spielen rechnen, sonst zeigt der proton-manager stale zähler.
         recomputeToolUsedBy(result.compatToolsInstalled, result.games);
+        for (const builtin of result.builtinProtonsInstalled) {
+          const names =
+            builtin.appId !== undefined
+              ? blocklistMappingNames(builtin.appId)
+              : [builtin.internalName];
+          builtin.usedBy = explicitUsedByForNames(names, result.games);
+        }
+        for (const runtime of result.runtimesInstalled) {
+          runtime.usedBy = explicitUsedByForNames(
+            blocklistMappingNames(runtime.appId),
+            result.games,
+          );
+        }
         pruneFiltersForResult(result);
       }
     },

@@ -53,6 +53,7 @@ export async function scanLocal(
     gamesResult.blockedAppIds,
     gamesResult.games,
     environment.systemCompatDirs,
+    gamesResult.blockedManifests,
   );
   // ein erst beim per-spiel-read sichtbarer strukturschaden der localconfig
   // degradiert den status scan-weit; die warnung entsteht genau einmal hier,
@@ -71,6 +72,7 @@ export async function scanLocal(
     games: gamesResult.games,
     compatToolsInstalled: toolsResult.compatToolsInstalled,
     builtinProtonsInstalled: toolsResult.builtinProtonsInstalled,
+    runtimesInstalled: toolsResult.runtimesInstalled,
     defaultCompatTool: toolsResult.defaultCompatTool,
     compatConfigStatus: mappingResult.compatConfigStatus,
     steamUserId: launchResult.steamUserId,

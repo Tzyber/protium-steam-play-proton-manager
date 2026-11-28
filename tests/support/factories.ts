@@ -37,6 +37,7 @@ export function scanResult(overrides: Partial<ScanResult> = {}): ScanResult {
     games: [],
     compatToolsInstalled: [],
     builtinProtonsInstalled: [],
+    runtimesInstalled: [],
     defaultCompatTool: null,
     compatConfigStatus: "available",
     launchConfigStatus: "available",

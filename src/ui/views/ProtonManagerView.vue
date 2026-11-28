@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { isManagedGeName } from "../../core/geprotonNames";
 import type { CompatTool } from "../../core/types";
+import BuiltinToolsPanel from "../components/BuiltinToolsPanel.vue";
 import ExplainInfo from "../components/ExplainInfo.vue";
 import ReleaseRow from "../components/ReleaseRow.vue";
 import { relativeTime } from "../dateTime";
@@ -10,9 +11,11 @@ import { t } from "../i18n";
 import { formatSizeSummary } from "../sizeSummary";
 import { useConfirmStore } from "../stores/confirmStore";
 import { useProtonStore } from "../stores/protonStore";
+import { useScanStore } from "../stores/scanStore";
 import { useUiStore } from "../stores/uiStore";
 
 const proton = useProtonStore();
+const scan = useScanStore();
 const confirm = useConfirmStore();
 const ui = useUiStore();
 
@@ -183,6 +186,12 @@ const statusLine = computed(() => {
         </div>
       </li>
     </ul>
+
+    <BuiltinToolsPanel
+      :builtin-protons="scan.builtinProtons ?? []"
+      :runtimes="scan.runtimes ?? []"
+      @select-tool="ui.showLibraryForTool"
+    />
 
     <!-- verfügbar -->
     <h3 class="section">{{ t("proton.geReleases") }}</h3>

@@ -1,7 +1,7 @@
 // Tabelle statt Liste: kanonische Quelle für Filter und Dropdown.
 // (availableBuiltinProtons filtert die tabelle nach den app-ids, die ein App-Manifest haben).
 
-import type { BuiltinProton } from "./types.js";
+import type { BuiltinProton, InstalledRuntime } from "./types.js";
 
 type BlockCategory =
   | "proton-builtin" // valve-eigene proton-builds, eigene steam-app
@@ -113,9 +113,38 @@ export function blockReason(appId: number, name: string): BlockReason {
 /** die built-in protons, deren steam-app ein vorhandenes App-Manifest im scan hat
  *  (der aufrufer übergibt die blocklisteten app-ids aus `scanGames`; K-08). */
 export function availableBuiltinProtons(manifestAppIds: ReadonlySet<number>): BuiltinProton[] {
-  return BLOCKLIST.filter(
-    (e) => e.category === "proton-builtin" && manifestAppIds.has(e.appId),
-  ).map((e) => ({ internalName: e.toolName as string, displayName: e.label }));
+  const out: BuiltinProton[] = [];
+  for (const e of BLOCKLIST) {
+    if (e.category !== "proton-builtin" || e.toolName === undefined) continue;
+    if (!manifestAppIds.has(e.appId)) continue;
+    out.push({ internalName: e.toolName, displayName: e.label, appId: e.appId });
+  }
+  return out;
+}
+
+/** installierte valve-runtimes (wählbare container und hilfs-runtimes) mit
+ *  vorhandenem app-manifest im scan. */
+export function availableInstalledRuntimes(
+  manifestAppIds: ReadonlySet<number>,
+): InstalledRuntime[] {
+  const out: InstalledRuntime[] = [];
+  for (const entry of BLOCKLIST) {
+    if (entry.category !== "runtime" || !manifestAppIds.has(entry.appId)) continue;
+    out.push({
+      appId: entry.appId,
+      displayName: entry.label,
+      ...(entry.toolName !== undefined ? { internalName: entry.toolName } : {}),
+      usedBy: [],
+    });
+  }
+  return out;
+}
+
+/** alle mapping-namen (kanonischer toolName und aliase) einer blocklist-app-id. */
+export function blocklistMappingNames(appId: number): readonly string[] {
+  const entry = BLOCKLIST.find((e) => e.appId === appId);
+  if (!entry || entry.toolName === undefined) return [];
+  return [entry.toolName, ...(entry.toolAliases ?? [])];
 }
 
 /** wählbare runtimes, deren manifest im scan liegt: jeder exakte mapping-name

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { availableBuiltinProtons, BLOCKLIST, blockReason } from "../../src/core/blocklist.js";
+import {
+  availableBuiltinProtons,
+  availableInstalledRuntimes,
+  BLOCKLIST,
+  blocklistMappingNames,
+  blockReason,
+} from "../../src/core/blocklist.js";
 
 describe("blocklist", () => {
   it("blockt bekannte proton-appid", () =>
@@ -27,7 +33,30 @@ describe("kanonische tabelle (blocklist ↔ dropdown-flow)", () => {
         `appId ${entry.appId} (${entry.label}) muss mit toolName "${entry.toolName}" im dropdown auftauchen`,
       ).toBeDefined();
       expect(match?.displayName).toBe(entry.label);
+      expect(match?.appId).toBe(entry.appId);
     }
+  });
+
+  it("liefert installierte Runtimes mit optionalem internalName und Mapping-Namen samt Aliasen", () => {
+    const installed = new Set([1628350, 1826330, 1493710]);
+    const runtimes = availableInstalledRuntimes(installed);
+
+    expect(runtimes).toEqual([
+      {
+        appId: 1826330,
+        displayName: "Proton EasyAntiCheat Runtime",
+        usedBy: [],
+      },
+      {
+        appId: 1628350,
+        displayName: "Steam Linux Runtime 3.0 (sniper)",
+        internalName: "steamlinuxruntime_sniper",
+        usedBy: [],
+      },
+    ]);
+    expect(blocklistMappingNames(1628350)).toEqual(["steamlinuxruntime_sniper", "sniper"]);
+    expect(blocklistMappingNames(1826330)).toEqual([]);
+    expect(blocklistMappingNames(1493710)).toEqual(["proton_experimental"]);
   });
 
   it("kein dropdown-eintrag ohne korrespondierenden blocklist-eintrag", () => {

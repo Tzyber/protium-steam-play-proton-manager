@@ -103,3 +103,17 @@ export function recomputeToolUsedBy(
     tool.usedBy = usedBy(tool.internalName, mapping, installed);
   }
 }
+
+/** Sortierte AppIDs aller Spiele mit expliziter Zuordnung zu einem der Namen
+ *  (kanonischer Name oder Alias); der globale Standard zählt nicht mit. */
+export function explicitUsedByForNames(
+  names: readonly string[],
+  games: readonly { appId: number; compatTool: string; compatToolSource: string }[],
+): number[] {
+  if (names.length === 0) return [];
+  const nameSet = new Set(names);
+  return games
+    .filter((game) => game.compatToolSource === "explicit" && nameSet.has(game.compatTool))
+    .map((game) => game.appId)
+    .sort((a, b) => a - b);
+}

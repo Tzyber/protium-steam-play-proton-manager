@@ -4,7 +4,7 @@ import { mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { reactive } from "vue";
 import type { GeRelease } from "../../src/core/geprotonReleases";
-import type { CompatTool } from "../../src/core/types";
+import type { BuiltinProton, CompatTool, InstalledRuntime } from "../../src/core/types";
 import { setLocale } from "../../src/ui/i18n";
 import { useProtonStore } from "../../src/ui/stores/protonStore";
 import { customTool } from "../support/factories";
@@ -33,6 +33,8 @@ const { protonState, scanState, uiState, confirmState } = vi.hoisted(() => ({
   },
   scanState: {
     games: [],
+    builtinProtons: [] as BuiltinProton[],
+    runtimes: [] as InstalledRuntime[],
   },
   uiState: {
     inertMain: false,
@@ -390,5 +392,46 @@ describe("ProtonManagerView fehlerzuordnung (A-05)", () => {
     protonState.extractLeftovers = [];
     protonState.loadError = null;
     wrapper.unmount();
+  });
+});
+
+describe("ProtonManagerView Valve-Protons und Runtimes (F11)", () => {
+  it("bindet BuiltinToolsPanel read-only ein und springt beim Klick gefiltert in die Bibliothek", async () => {
+    setLocale("de");
+    scanState.builtinProtons = [
+      {
+        internalName: "proton_experimental",
+        displayName: "Proton Experimental",
+        appId: 1493710,
+        sizeBytes: 2048,
+        usedBy: [620],
+      },
+    ];
+    scanState.runtimes = [
+      {
+        appId: 1826330,
+        displayName: "Proton EasyAntiCheat Runtime",
+        sizeBytes: undefined,
+        usedBy: [],
+      },
+    ];
+    uiState.showLibraryForTool.mockClear();
+
+    try {
+      const wrapper = mount(ProtonManagerView);
+      const panel = wrapper.get('[data-testid="builtin-tools-panel"]');
+      expect(panel.text()).toContain("Proton Experimental");
+      expect(panel.text()).toContain("2.0 KB");
+      expect(panel.text()).toContain("Proton EasyAntiCheat Runtime");
+      expect(panel.text()).toContain("nicht gemessen");
+      expect(panel.findAll("button.rm")).toHaveLength(0);
+
+      await panel.get("button.used").trigger("click");
+      expect(uiState.showLibraryForTool).toHaveBeenCalledExactlyOnceWith("proton_experimental");
+      wrapper.unmount();
+    } finally {
+      scanState.builtinProtons = [];
+      scanState.runtimes = [];
+    }
   });
 });

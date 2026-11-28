@@ -18,7 +18,7 @@
 /** Der mutierbare logikbereich in blocklist.ts: ab BLOCKED_IDS bis zum Ende
  *  von isManifestToolName. Die datentabelle (Zeilen davor) bleibt
  *  ausgenommen, sonst mutiert stryker nur nachschlage-daten. */
-const BLOCKLIST_LOGIC_RANGE = "91-139";
+const BLOCKLIST_LOGIC_RANGE = "91-168";
 /** @type {import('@stryker-mutator/api/core').PartialStrykerOptions} */
 const config = {
   testRunner: "vitest",

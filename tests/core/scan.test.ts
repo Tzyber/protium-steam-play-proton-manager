@@ -121,7 +121,12 @@ describe("voller Scan (integration, dominiks reales setup)", () => {
     // installierte built-in protons (proton experimental) werden erfasst, obwohl sie aus games rausgefiltert sind
     expect(result.builtinProtonsInstalled).toEqual(
       expect.arrayContaining([
-        { internalName: "proton_experimental", displayName: "Proton Experimental" },
+        {
+          internalName: "proton_experimental",
+          displayName: "Proton Experimental",
+          appId: 1493710,
+          usedBy: [],
+        },
       ]),
     );
     expect(result.games.some((g) => g.appId === 1493710)).toBe(false);

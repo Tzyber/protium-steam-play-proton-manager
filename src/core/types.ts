@@ -110,6 +110,20 @@ export function isCompatToolSentinel(value: string): value is CompatToolSentinel
 export interface BuiltinProton {
   internalName: string;
   displayName: string;
+  appId?: number;
+  installdir?: string;
+  sizeBytes?: number;
+  usedBy?: number[];
+}
+
+/** installierte valve-runtime (steam linux runtime, eac/battleye runtime). */
+export interface InstalledRuntime {
+  appId: number;
+  displayName: string;
+  internalName?: string;
+  installdir?: string;
+  sizeBytes?: number;
+  usedBy: number[];
 }
 
 /** zähler eines scan-abschnitts: gelesen gegen fehlgeschlagen. */
@@ -168,6 +182,8 @@ export interface ScanResult {
   compatToolsInstalled: CompatTool[];
   /** installierte built-in protons (experimental, hotfix, proton_9/10/…). */
   builtinProtonsInstalled: BuiltinProton[];
+  /** installierte valve-runtimes (z. b. steam linux runtime 1.0 bis 4.0, eac/battleye). */
+  runtimesInstalled: InstalledRuntime[];
   /** globaler default aus CompatToolMapping[0] ("für alle spiele"), sonst null. */
   defaultCompatTool: string | null;
   compatConfigStatus: CompatConfigStatus;
