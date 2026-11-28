@@ -356,9 +356,13 @@ fn entry_snapshot_at_klassifiziert_und_folgt_keinem_symlink() {
     let missing = entry_snapshot_at(root_fd.as_raw_fd(), OsStr::new("fehlt")).unwrap_err();
 
     assert_eq!(directory.kind, DirEntryKind::Directory);
+    assert!(!directory.is_regular_file);
     assert_eq!(file.kind, DirEntryKind::Other);
+    assert!(file.is_regular_file);
+    assert!(file.modified_secs.is_some());
     // der verweis wird nicht verfolgt: sonst stuende hier Directory.
     assert_eq!(link.kind, DirEntryKind::Symlink);
+    assert!(!link.is_regular_file);
     assert_eq!(missing.kind(), io::ErrorKind::NotFound);
     // die identitaet ist die des klassifizierten, nicht die des ziels.
     let opened = open_dir_at(root_fd.as_raw_fd(), OsStr::new("verzeichnis")).unwrap();

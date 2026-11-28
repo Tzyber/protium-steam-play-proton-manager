@@ -173,6 +173,8 @@ pub fn run() {
             commands::external::open_external,
             commands::http_get::http_get,
             commands::prefix::open_prefix_folder,
+            commands::prefix_meta::read_prefix_versions,
+            commands::orphan_saves::inspect_orphan_saves,
             commands::measure::dir_size,
             commands::measure::batch_dir_sizes,
             commands::environment_io::environment_exists,

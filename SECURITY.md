@@ -122,6 +122,42 @@ ohne sie zu schließen. Protium schreibt, verschiebt oder löscht dabei nichts.
 Der gestartete Dateimanager läuft mit Nutzerrechten weiter und kann selbst
 Daten verändern. „Dateimanager gestartet“ bestätigt nur den Prozessstart.
 
+### Read-only-Prefix-Inspektion (Prefix-Metadaten und Orphan-Spielstände)
+
+`read_prefix_versions` und `inspect_orphan_saves` sind rein lesende
+Backend-Commands ohne Schreib- oder Löschautorität und ohne neue
+Webview-Capabilities. Beide laufen vollständig in `spawn_blocking_io`,
+autorisieren jede angeforderte `library` gegen den aktuellen kanonischen
+`EnvironmentState`-Snapshot (inklusive Generationsprüfung gegen
+Snapshot-Wechsel) und steigen ab der identitätsgeprüften Library ausschließlich
+über deskriptorgebundene `O_NOFOLLOW`-Ketten (`fd.rs`) ab. Nicht autorisierte
+Libraries oder `appId == 0` lösen keine Dateisystem-IO aus und liefern
+fail-closed `unclear` beziehungsweise `unknown`.
+
+- **`read_prefix_versions`:** Batch-Cap von 4096 Einträgen (`size-limit-exceeded`).
+  Öffnet unter `steamapps/compatdata/<appId>` ausschließlich die Dateien
+  `version` und `config_info` per `openat(O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK)`
+  mit einem Leselimit von 4 KiB je Datei. Aus `config_info` wird nach
+  optionalem Entfernen eines führenden `/run/host`-Präfixes ausschließlich das
+  einzelne Verzeichnissegment `<tool_dir>` nach `/compatibilitytools.d/` oder
+  `/steamapps/common/` vor `/files/` oder `/dist/` extrahiert; `version` liefert
+  nur die erste nicht-leere Zeile. Beide Werte sind auf maximal 128 Bytes ohne
+  `/`, `\`, `.`, `..` oder Steuerzeichen begrenzt. Rohpfade und Benutzernamen
+  verlassen Rust niemals. Symlinks, Traversal-Segmente oder widersprüchliche
+  `tool_dir`-Zeilen liefern `unclear`; fehlende Dateien `missing`; übergroße,
+  nicht-reguläre, nicht-UTF-8- oder unlesbare Dateien `unreadable`.
+- **`inspect_orphan_saves`:** Batch-Cap von 512 Einträgen (`size-limit-exceeded`).
+  Steigt unter `steamapps/compatdata/<appId>/pfx/drive_c/users/steamuser`
+  ausschließlich in die vier festen Unterbäume `Documents`, `AppData/Roaming`,
+  `AppData/Local` und `Saved Games` ab. Der Walk ist pro Orphan auf maximal
+  5000 besuchte Einträge und Tiefe 8 gedeckelt; jeder Eintrag wird per
+  `fstatat(AT_SYMLINK_NOFOLLOW)` klassifiziert. Die Antwort enthält
+  ausschließlich `appId`, `library`, `state` (`found`, `empty`, `unknown`),
+  `fileCount` und optional `latestModifiedSecs`, niemals Dateinamen,
+  Unterordnernamen oder Dateiinhalte. Jeder Symlink, Identitätswechsel,
+  IO-/Rechtefehler sowie jede Cap-Überschreitung liefert strikt fail-closed
+  `unknown` (niemals fälschlich `empty`).
+
 ### VDF-Lesepfad (Textdateien)
 
 Von Protium gelesene Text-VDF-Dateien (Manifeste, `config.vdf`,

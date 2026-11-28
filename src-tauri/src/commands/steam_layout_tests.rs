@@ -1,10 +1,12 @@
 // Quelltext-Pins und Paritätstests für das Pfad-Layout (FR-1..FR-4).
 
-/// Die vierzehn Produktionsdateien, die das Steam-Layout nicht mehr selbst joinen.
-const PRODUCTION_FILES: [(&str, &str); 14] = [
+/// Die sechzehn Produktionsdateien, die das Steam-Layout nicht mehr selbst joinen.
+const PRODUCTION_FILES: [(&str, &str); 16] = [
     ("steam.rs", include_str!("steam.rs")),
     ("cleanup.rs", include_str!("cleanup.rs")),
     ("prefix.rs", include_str!("prefix.rs")),
+    ("prefix_meta.rs", include_str!("prefix_meta.rs")),
+    ("orphan_saves.rs", include_str!("orphan_saves.rs")),
     ("scope.rs", include_str!("scope.rs")),
     ("discovery.rs", include_str!("discovery.rs")),
     ("compat_auth.rs", include_str!("compat_auth.rs")),

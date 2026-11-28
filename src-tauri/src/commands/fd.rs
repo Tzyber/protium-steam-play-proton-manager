@@ -285,6 +285,8 @@ pub(super) enum DirEntryKind {
 pub(super) struct EntrySnapshot {
     pub kind: DirEntryKind,
     pub identity: FdIdentity,
+    pub is_regular_file: bool,
+    pub modified_secs: Option<u64>,
 }
 
 /// Klassifiziert `name` unter `parent_fd` über
@@ -305,14 +307,19 @@ pub(super) fn entry_snapshot_at(parent_fd: RawFd, name: &OsStr) -> io::Result<En
         return Err(io::Error::last_os_error());
     }
     let stat = unsafe { stat.assume_init() };
-    let kind = match stat.st_mode & libc::S_IFMT {
+    let mode_type = stat.st_mode & libc::S_IFMT;
+    let kind = match mode_type {
         libc::S_IFDIR => DirEntryKind::Directory,
         libc::S_IFLNK => DirEntryKind::Symlink,
         _ => DirEntryKind::Other,
     };
+    let is_regular_file = mode_type == libc::S_IFREG;
+    let modified_secs = (stat.st_mtime > 0).then_some(stat.st_mtime as u64);
     Ok(EntrySnapshot {
         kind,
         identity: FdIdentity::from_stat(&stat),
+        is_regular_file,
+        modified_secs,
     })
 }
 
@@ -455,9 +462,11 @@ mod tests {
     // lebt nur in dieser datei. Ein `open_absolute_dir(` und `fd_identity(` im
     // selben aufrufer wäre die alte duplizierung. Die testdateien liegen in
     // eigenen `*_tests.rs`, der hier gelesene text ist also produktion.
-    const CALLER_SOURCES: [(&str, &str); 11] = [
+    const CALLER_SOURCES: [(&str, &str); 13] = [
         ("compat_auth.rs", include_str!("compat_auth.rs")),
         ("prefix.rs", include_str!("prefix.rs")),
+        ("prefix_meta.rs", include_str!("prefix_meta.rs")),
+        ("orphan_saves.rs", include_str!("orphan_saves.rs")),
         ("delete_ops.rs", include_str!("delete_ops.rs")),
         ("delete_claim.rs", include_str!("delete_claim.rs")),
         ("delete_inspect.rs", include_str!("delete_inspect.rs")),
