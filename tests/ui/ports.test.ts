@@ -73,6 +73,13 @@ const ipcCases: IpcCase[] = [
     expected: [],
   },
   {
+    method: "inspectOrphanSaves",
+    call: () => ports.system.inspectOrphanSaves([{ appId: 999, library: "/library" }]),
+    command: "inspect_orphan_saves",
+    args: { entries: [{ appId: 999, library: "/library" }] },
+    expected: [],
+  },
+  {
     method: "listConfigBackups",
     call: () => ports.system.listConfigBackups(),
     command: "list_config_backups",

@@ -67,4 +67,5 @@ export const EXPLAIN_GLOSSARY = {
   ],
   "scan-changes": [{ de: "Änderung seit letztem Scan", en: "change since last scan" }],
   "prefix-format-state": [{ de: "Prefix-Formatstand", en: "prefix format state" }],
+  "orphan-save-hint": [{ de: "Spielstands-Hinweis", en: "save data hint" }],
 } as const satisfies Readonly<Record<ExplainTopic, readonly ExplainGlossaryAnchor[]>>;

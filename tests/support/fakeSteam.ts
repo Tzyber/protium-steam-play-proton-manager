@@ -403,6 +403,14 @@ export function fakeSystem(opts?: { environment?: EnvironmentSnapshot }): System
         state: "missing" as const,
       }));
     },
+    async inspectOrphanSaves(entries) {
+      return entries.map((entry) => ({
+        appId: entry.appId,
+        library: entry.library,
+        state: "unknown" as const,
+        fileCount: 0,
+      }));
+    },
     async listConfigBackups() {
       return [];
     },

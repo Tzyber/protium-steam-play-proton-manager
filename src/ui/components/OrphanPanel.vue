@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import type { OrphanSaveState } from "../../core/ports";
 import type { OrphanEntry } from "../../core/types";
 import type { useSelection } from "../composables/useSelection";
+import { shortDate } from "../dateTime";
 import { formatKnownBytes, shortPath, sizeText } from "../format";
 import { t } from "../i18n";
 import { formatSizeSummary } from "../sizeSummary";
@@ -36,12 +38,46 @@ const unavailable = computed(() =>
 function orphanLabel(o: OrphanEntry): string {
   return cleanup.orphanNames[o.path] ?? String(o.appId);
 }
+
+/** Sichtbarer Spielstands-Hinweis fuer Prefix-Orphans (F9, Q3: fehlend = unbekannt). */
+function orphanSaveDisplay(o: OrphanEntry): { text: string; tone: OrphanSaveState } | null {
+  if (props.kind !== "prefix") return null;
+  const hint = cleanup.orphanSaveHints[o.path];
+  if (!hint || hint.state === "unknown") {
+    return { text: t("cleanup.orphanSavesUnknown"), tone: "unknown" };
+  }
+  if (hint.state === "empty") {
+    return { text: t("cleanup.orphanSavesEmpty"), tone: "empty" };
+  }
+  const single = hint.fileCount === 1;
+  if (hint.latestModifiedSecs !== undefined) {
+    return {
+      text: t(single ? "cleanup.orphanSavesFoundSingleDate" : "cleanup.orphanSavesFoundDate", {
+        n: hint.fileCount,
+        date: shortDate(hint.latestModifiedSecs * 1000),
+      }),
+      tone: "found",
+    };
+  }
+  return {
+    text: t(single ? "cleanup.orphanSavesFoundSingle" : "cleanup.orphanSavesFound", {
+      n: hint.fileCount,
+    }),
+    tone: "found",
+  };
+}
 </script>
 
 <template>
   <div class="section-bar">
     <span class="section">
       <span v-if="kind === 'prefix'" class="warn-label">{{ t("cleanup.winePrefixWarn") }}</span>
+      <ExplainInfo
+        v-if="kind === 'prefix' && entries.length"
+        class="explain-inline"
+        :label="t('explain.topics.orphanSaveHint.title')"
+        :topics="['orphan-save-hint']"
+      />
       <span class="count" :data-testid="kind === 'shader' ? 'shader-total' : 'prefix-total'">{{
         t("cleanup.total", { size: total })
       }}</span>
@@ -90,6 +126,8 @@ function orphanLabel(o: OrphanEntry): string {
         :warning="
           kind === 'prefix' && o.potentialShortcut ? t('cleanup.potentialShortcutTooltip') : undefined
         "
+        :save-hint="orphanSaveDisplay(o)?.text"
+        :save-hint-tone="orphanSaveDisplay(o)?.tone"
         @toggle="emit('toggle', o.path)"
       />
     </li>

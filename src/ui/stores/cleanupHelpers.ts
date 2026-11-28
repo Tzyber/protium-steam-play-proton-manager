@@ -3,8 +3,9 @@
 // und werden hier für Store- und Test-Aufrufer weitergereicht.
 
 import { ProtiumError } from "../../core/errors";
-import { validNonNegativeInteger } from "../../core/guards";
-import type { DirectorySize } from "../../core/ports";
+import { isRecord, validNonNegativeInteger } from "../../core/guards";
+import type { DirectorySize, OrphanSaveHint, System } from "../../core/ports";
+import type { OrphanEntry } from "../../core/types";
 import type { Key } from "../i18n";
 import { t } from "../i18n";
 
@@ -121,4 +122,84 @@ export function trashDeleteBlockedText(blocked: boolean): string | null {
 export function toggleInSet(set: Set<string>, key: string): void {
   if (set.has(key)) set.delete(key);
   else set.add(key);
+}
+
+const MAX_ORPHAN_SAVE_BATCH = 512;
+
+function unknownSaveHint(entry: Pick<OrphanEntry, "appId" | "library">): OrphanSaveHint {
+  return { appId: entry.appId, library: entry.library, state: "unknown", fileCount: 0 };
+}
+
+function normalizeSaveHint(
+  raw: unknown,
+  entry: Pick<OrphanEntry, "appId" | "library">,
+): OrphanSaveHint {
+  if (!isRecord(raw)) return unknownSaveHint(entry);
+  const state = raw.state;
+  const fileCount = validNonNegativeInteger(raw.fileCount);
+  if (
+    (state !== "found" && state !== "empty" && state !== "unknown") ||
+    fileCount === null ||
+    (state === "found" && fileCount === 0)
+  ) {
+    return unknownSaveHint(entry);
+  }
+  if (state !== "found") {
+    return { appId: entry.appId, library: entry.library, state, fileCount: 0 };
+  }
+  const latest =
+    raw.latestModifiedSecs === undefined
+      ? undefined
+      : validNonNegativeInteger(raw.latestModifiedSecs);
+  return {
+    appId: entry.appId,
+    library: entry.library,
+    state: "found",
+    fileCount,
+    ...(latest !== undefined && latest !== null ? { latestModifiedSecs: latest } : {}),
+  };
+}
+
+/** Laedt Spielstands-Hinweise fuer compatdata-Orphans. Fehler oder ausgelassene
+ *  Eintraege degradieren strikt auf `unknown`, niemals `empty` (F9, Q3). */
+export async function loadOrphanSaveHints(
+  system: Pick<System, "inspectOrphanSaves">,
+  orphans: readonly OrphanEntry[],
+  isCurrent: () => boolean,
+): Promise<Record<string, OrphanSaveHint> | null> {
+  const prefixes = orphans.filter((o) => o.type === "compatdata");
+  if (prefixes.length === 0) return {};
+
+  const out: Record<string, OrphanSaveHint> = {};
+  for (const entry of prefixes) {
+    out[entry.path] = unknownSaveHint(entry);
+  }
+
+  for (let offset = 0; offset < prefixes.length; offset += MAX_ORPHAN_SAVE_BATCH) {
+    const chunk = prefixes.slice(offset, offset + MAX_ORPHAN_SAVE_BATCH);
+    try {
+      const response = await system.inspectOrphanSaves(
+        chunk.map((entry) => ({ appId: entry.appId, library: entry.library })),
+      );
+      if (!isCurrent()) return null;
+      if (!Array.isArray(response)) continue;
+      const byKey = new Map<string, unknown>();
+      for (const item of response) {
+        if (!isRecord(item) || typeof item.appId !== "number" || typeof item.library !== "string") {
+          continue;
+        }
+        byKey.set(`${item.library}\0${item.appId}`, item);
+      }
+      for (const entry of chunk) {
+        const raw = byKey.get(`${entry.library}\0${entry.appId}`);
+        if (raw !== undefined) {
+          out[entry.path] = normalizeSaveHint(raw, entry);
+        }
+      }
+    } catch {
+      if (!isCurrent()) return null;
+      // Fehler degradieren auf `unknown`, blockieren Cleanup nicht (Q3).
+    }
+  }
+  return out;
 }

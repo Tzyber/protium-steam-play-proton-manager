@@ -25,10 +25,11 @@ const TOPICS: readonly ExplainTopic[] = [
   "ge-delete-scope",
   "scan-changes",
   "prefix-format-state",
+  "orphan-save-hint",
 ];
 
 describe("Explain-Registry", () => {
-  it("registriert genau die sechzehn typisierten Topics", () => {
+  it("registriert genau die siebzehn typisierten Topics", () => {
     expect(Object.keys(EXPLAIN_TOPICS).sort()).toEqual([...TOPICS].sort());
   });
 

@@ -22,6 +22,7 @@ import {
 } from "../../core/cleanupGate";
 import { readAppNames } from "../../core/localconfig";
 import { paths } from "../../core/paths";
+import type { OrphanSaveHint } from "../../core/ports";
 import { readAllShortcutAppIds, type ShortcutResult } from "../../core/shortcuts";
 import type { OrphanEntry, ScanResult } from "../../core/types";
 import { localizeConsequences } from "../consequences";
@@ -35,6 +36,7 @@ import {
   batchTooLargeText,
   combineErrors,
   confirmTitle,
+  loadOrphanSaveHints,
 } from "./cleanupHelpers";
 import { MAX_PENDING_DELETES } from "./cleanupStore";
 import { runDeleteFlow } from "./deleteFlow";
@@ -49,6 +51,7 @@ interface OrphanStore {
    *  vollständiger Scan (INV-2). */
   orphanUnreadable: OrphanUnreadable[];
   orphanNames: Record<string, string>;
+  orphanSaveHints: Record<string, OrphanSaveHint>;
   steamOwnedPrefixes: SteamOwnedPrefix[];
   incompleteDeletions: IncompleteDeletion[];
   incompleteDeletionsUnreadable: string[];
@@ -222,6 +225,11 @@ export async function scanOrphans(store: OrphanStore): Promise<void> {
     if (!isCurrent()) return;
     attachSizes(store.orphans, sizes);
     attachSizes(store.steamOwnedPrefixes, sizes);
+
+    const saveHints = await loadOrphanSaveHints(ports.system, store.orphans, isCurrent);
+    if (saveHints !== null && isCurrent()) {
+      store.orphanSaveHints = saveHints;
+    }
   } catch (e) {
     logError("Orphan-Scan fehlgeschlagen", e);
     if (isCurrent()) store.setOrphanScanError(formatError(e));
@@ -379,6 +387,7 @@ export async function deleteOrphans(
     },
     onExecuted: (p) => {
       store.orphans = store.orphans.filter((o) => o.path !== p.path);
+      delete store.orphanSaveHints[p.path];
       if (p.type === "compatdata") trashedCompatdata = true;
     },
     onExecuteError: (p, e) => {

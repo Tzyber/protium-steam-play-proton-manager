@@ -8,6 +8,8 @@ import { paths } from "../../src/core/paths";
 import type {
   DirEntry,
   DirectorySize,
+  OrphanSaveHint,
+  OrphanSaveRequest,
   PendingDeleteInfo,
   PrepareDeleteRequest,
   TrashListing,
@@ -101,6 +103,15 @@ const hoisted = vi.hoisted(() => {
     async (reqPaths) =>
       Object.fromEntries(reqPaths.map((path) => [path, { status: "missing" as const }])),
   );
+  const mockInspectOrphanSaves = vi.fn<(entries: OrphanSaveRequest[]) => Promise<OrphanSaveHint[]>>(
+    async (entries) =>
+      entries.map((entry) => ({
+        appId: entry.appId,
+        library: entry.library,
+        state: "unknown" as const,
+        fileCount: 0,
+      })),
+  );
   const mockIsSteamRunning = vi.fn(async () => false);
 
   return {
@@ -125,6 +136,7 @@ const hoisted = vi.hoisted(() => {
     mockExecuteDelete,
     mockCancelDelete,
     mockBatchDirSizes,
+    mockInspectOrphanSaves,
     mockIsSteamRunning,
   };
 });
@@ -135,6 +147,7 @@ export const {
   mockCancelDelete,
   mockExecuteDelete,
   mockExists,
+  mockInspectOrphanSaves,
   mockIsSteamRunning,
   mockListTrashEntries,
   mockPrepareDelete,
@@ -156,6 +169,7 @@ vi.mock("../../src/core/adapters/tauri", () => ({
       isSteamRunning: hoisted.mockIsSteamRunning,
       listTrashEntries: hoisted.mockListTrashEntries,
       batchDirSizes: hoisted.mockBatchDirSizes,
+      inspectOrphanSaves: hoisted.mockInspectOrphanSaves,
       prepareDelete: hoisted.mockPrepareDelete,
       executeDelete: hoisted.mockExecuteDelete,
       cancelDelete: hoisted.mockCancelDelete,
@@ -208,6 +222,15 @@ export function resetCleanupMocks(opts: { clearCache?: boolean } = {}): void {
   hoisted.mockBatchDirSizes.mockReset();
   hoisted.mockBatchDirSizes.mockImplementation(async (reqPaths) =>
     Object.fromEntries(reqPaths.map((path) => [path, { status: "missing" as const }])),
+  );
+  hoisted.mockInspectOrphanSaves.mockReset();
+  hoisted.mockInspectOrphanSaves.mockImplementation(async (entries) =>
+    entries.map((entry) => ({
+      appId: entry.appId,
+      library: entry.library,
+      state: "unknown" as const,
+      fileCount: 0,
+    })),
   );
   hoisted.mockIsSteamRunning.mockReset();
   hoisted.mockIsSteamRunning.mockResolvedValue(false);

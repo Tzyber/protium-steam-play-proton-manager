@@ -2,7 +2,7 @@
 // Eine Zeile der Cleanup-Listen (Shader, Prefixe, Papierkorb). Die drei
 // Bereiche hatten dasselbe Markup mit unterschiedlichen Spalten drumherum;
 // Name, Zusatzspalte und Auswahlzustand kommen als Props/Slots.
-import { t } from "../i18n";
+import type { OrphanSaveState } from "../../core/ports";
 
 defineProps<{
   label: string;
@@ -17,6 +17,9 @@ defineProps<{
   extraTitle?: string;
   /** Warnhinweis hinter dem Namen (möglicher Shortcut) */
   warning?: string;
+  /** Sichtbarer Spielstands-Hinweis auf verwaisten Prefixen (F9) */
+  saveHint?: string;
+  saveHintTone?: OrphanSaveState;
   /** Papierkorb-Zeilen tragen eine zusätzliche Datumsspalte */
   withDate?: boolean;
 }>();
@@ -38,7 +41,17 @@ defineEmits<{ toggle: [] }>();
       <span v-if="warning" class="sc-warn" :title="warning" aria-hidden="true">?</span>
       <span v-if="warning" class="sr-only">{{ warning }}</span>
     </span>
-    <span class="rpath mono" :title="path">{{ shortPath }}<span class="sr-only">{{ path }}</span></span>
+    <span class="rinfo">
+      <span class="rpath mono" :title="path">{{ shortPath }}<span class="sr-only">{{ path }}</span></span>
+      <span
+        v-if="saveHint"
+        class="rsave"
+        :class="`rsave--${saveHintTone ?? 'unknown'}`"
+        data-testid="orphan-save-hint"
+      >
+        {{ saveHint }}
+      </span>
+    </span>
     <span v-if="extra !== undefined" class="rdate mono" :title="extraTitle">{{ extra }}</span>
     <span class="rsize mono">{{ sizeText }}</span>
   </button>
@@ -92,9 +105,30 @@ position: relative;
   background: var(--warning-surface);
   color: var(--warning-text); border: 1px solid var(--warning-border);
 }
+.rinfo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
 .rpath {
   min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
   color: var(--fg-1); font-size: var(--text-md);
+}
+.rsave {
+  font-family: var(--font-body);
+  font-size: var(--text-xs);
+  line-height: var(--leading-tight);
+  align-self: flex-start;
+  padding: 2px var(--space-2);
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line);
+  color: var(--fg-2);
+}
+.rsave--found {
+  color: var(--warning-text);
+  background: var(--warning-surface);
+  border-color: var(--warning-border);
 }
 .rsize { color: var(--fg-1); font-size: var(--text-md); white-space: nowrap; text-align: right; }
 .rdate { color: var(--fg-2); font-size: var(--text-md); white-space: nowrap; text-align: right; }

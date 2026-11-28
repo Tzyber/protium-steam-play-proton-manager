@@ -88,6 +88,21 @@ export interface PrefixVersion {
   toolDir?: string;
 }
 
+export interface OrphanSaveRequest {
+  appId: number;
+  library: string;
+}
+
+export type OrphanSaveState = "found" | "empty" | "unknown";
+
+export interface OrphanSaveHint {
+  appId: number;
+  library: string;
+  state: OrphanSaveState;
+  fileCount: number;
+  latestModifiedSecs?: number;
+}
+
 export interface System {
   /** Liefert ausschließlich die vom Rust-Backend kompilierte GE-Zielarchitektur. */
   geTargetArch(): Promise<TargetArch>;
@@ -132,6 +147,8 @@ export interface System {
   openPrefixFolder(library: string, appId: number): Promise<void>;
   /** Liest sanitisierte Prefix-Metadaten (version/toolDir) ohne Rohpfade. */
   readPrefixVersions(entries: PrefixVersionRequest[]): Promise<PrefixVersion[]>;
+  /** Prueft Standard-Spielstandordner in verwaisten Prefixen ohne Dateinamen. */
+  inspectOrphanSaves(entries: OrphanSaveRequest[]): Promise<OrphanSaveHint[]>;
   listConfigBackups(): Promise<ConfigBackupEntry[]>;
   openBackupsFolder(): Promise<void>;
   logDiagnostic(level: "info" | "warn" | "error", message: string): Promise<void>;

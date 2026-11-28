@@ -178,6 +178,12 @@ export const de = {
     shaderCaches: "Shader-Caches",
     winePrefixes: "Wine-Prefixes",
     winePrefixWarn: "Vorsicht, kann lokale Spielstände enthalten!",
+    orphanSavesFoundDate: "enthält vermutlich Spielstände ({n} Dateien, zuletzt {date})",
+    orphanSavesFoundSingleDate: "enthält vermutlich Spielstände ({n} Datei, zuletzt {date})",
+    orphanSavesFound: "enthält vermutlich Spielstände ({n} Dateien)",
+    orphanSavesFoundSingle: "enthält vermutlich Spielstände ({n} Datei)",
+    orphanSavesEmpty: "keine Dateien in Standard-Spielstandordnern",
+    orphanSavesUnknown: "Spielstände unbekannt",
     total: "Insgesamt {size}",
     partialSize: "{size} (teilweise)",
     selectAll: "alle auswählen",
@@ -490,6 +496,13 @@ export const de = {
         source: "compatdata/<AppID>/version und config_info (nur Metadaten, keine Rohpfade)",
         meaning:
           "Interner Wert aus einer belegten Prefix-Metadatei. Kein Beweis für das Tool beim nächsten Start und kein vollständiger Nutzungsbeweis.",
+      },
+      orphanSaveHint: {
+        title: "Spielstands-Hinweis",
+        source:
+          "gedeckelte Prüfung von Documents, AppData/Roaming, AppData/Local und Saved Games im verwaisten Prefix (ohne Dateinamen)",
+        meaning:
+          "Zeigt gefundene Dateien in den vier Standardordnern als Hinweis. Andere Spielstandorte, Symlinks oder überschrittene Prüfgrenzen sind nicht abgedeckt.",
       },
     },
   },

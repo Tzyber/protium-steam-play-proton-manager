@@ -5,6 +5,7 @@ import {
   fakeScan,
   fakeTrashEntry,
   mockBatchDirSizes,
+  mockInspectOrphanSaves,
   mockIsSteamRunning,
   mockListTrashEntries,
   mockPrepareDelete,
@@ -418,5 +419,57 @@ describe("cleanupStore scan, gates & cache", () => {
 
     mockReadTextFile.mockRejectedValueOnce(new Error("EACCES"));
     expect(await store.readOrphanNames({ ...fakeScan(), steamUserId: "12345" })).toEqual({});
+  });
+
+  it("laedt Spielstands-Hinweise nur fuer compatdata-Orphans und degradiert bei Fehler/Fehlen auf unknown (F9, Q3)", async () => {
+    const scanStore = useScanStore();
+    scanStore.result = fakeScan();
+    setOrphanDirs([
+      { appId: 12345, type: "compatdata" },
+      { appId: 12346, type: "compatdata" },
+      { appId: 99999, type: "shadercache" },
+    ]);
+    const p1 = paths.compatdataPath(STEAM_ROOT, "12345");
+    const p2 = paths.compatdataPath(STEAM_ROOT, "12346");
+    mockInspectOrphanSaves.mockResolvedValueOnce([
+      {
+        appId: 12345,
+        library: STEAM_ROOT,
+        state: "found",
+        fileCount: 3,
+        latestModifiedSecs: 1_750_000_000,
+      },
+      // 12346 bewusst ausgelassen -> muss unknown bleiben, nie empty (Q3)
+    ]);
+
+    const store = useCleanupStore();
+    await store.scanOrphans();
+
+    expect(mockInspectOrphanSaves).toHaveBeenCalledExactlyOnceWith([
+      { appId: 12345, library: STEAM_ROOT },
+      { appId: 12346, library: STEAM_ROOT },
+    ]);
+    expect(store.orphanSaveHints[p1]).toEqual({
+      appId: 12345,
+      library: STEAM_ROOT,
+      state: "found",
+      fileCount: 3,
+      latestModifiedSecs: 1_750_000_000,
+    });
+    expect(store.orphanSaveHints[p2]).toEqual({
+      appId: 12346,
+      library: STEAM_ROOT,
+      state: "unknown",
+      fileCount: 0,
+    });
+    expect(store.error).toBeNull();
+
+    // IPC-Fehler blockiert Cleanup nicht und degradiert alle Eintraege auf unknown (Q3)
+    mockInspectOrphanSaves.mockRejectedValueOnce(new Error("unavailable: io"));
+    await store.scanOrphans();
+    expect(store.error).toBeNull();
+    expect(store.orphans).toHaveLength(3);
+    expect(store.orphanSaveHints[p1]?.state).toBe("unknown");
+    expect(store.orphanSaveHints[p2]?.state).toBe("unknown");
   });
 });

@@ -5,6 +5,7 @@ import {
   cleanupBlockedFlags,
   hasUnreadableOrphanType,
 } from "../../core/cleanupGate";
+import type { OrphanSaveHint } from "../../core/ports";
 import type { TrashEntry, TrashLibraryStatus } from "../../core/trash";
 import type { OrphanEntry, ScanResult } from "../../core/types";
 import { formatDetail } from "../formatError";
@@ -31,6 +32,8 @@ export const useCleanupStore = defineStore("cleanup", {
     /** spielnamen je orphan-pfad aus steams localconfig (kosmetik; fehlt der
      *  name, zeigt die view die app-id). */
     orphanNames: {} as Record<string, string>,
+    /** spielstands-hinweis je compatdata-orphan-pfad (F9; fehlend = unbekannt). */
+    orphanSaveHints: {} as Record<string, OrphanSaveHint>,
     /** prefixes von steam-eigenen paketen (proton-builtins, runtimes): nur
      *  gemeldet (zahl + größe), nie als löschkandidaten angeboten. */
     steamOwnedPrefixes: [] as SteamOwnedPrefix[],
@@ -163,6 +166,7 @@ export const useCleanupStore = defineStore("cleanup", {
       this.orphans = [];
       this.orphanUnreadable = [];
       this.orphanNames = {};
+      this.orphanSaveHints = {};
       this.steamOwnedPrefixes = [];
       this.incompleteDeletions = [];
       this.incompleteDeletionsUnreadable = [];

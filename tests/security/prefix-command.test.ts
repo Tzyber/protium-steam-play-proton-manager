@@ -20,6 +20,10 @@ const ipcPins: IpcPin[] = [
     registration: "commands::prefix_meta::read_prefix_versions,",
   },
   {
+    command: "inspect_orphan_saves",
+    registration: "commands::orphan_saves::inspect_orphan_saves,",
+  },
+  {
     command: "load_app_settings",
     registration: "commands::settings::load_app_settings,",
   },

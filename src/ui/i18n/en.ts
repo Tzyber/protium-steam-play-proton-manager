@@ -181,6 +181,12 @@ export const en = {
     shaderCaches: "shader-caches",
     winePrefixes: "Wine-Prefixes",
     winePrefixWarn: "warning, may contain local savegames!",
+    orphanSavesFoundDate: "likely contains save data ({n} files, latest {date})",
+    orphanSavesFoundSingleDate: "likely contains save data ({n} file, latest {date})",
+    orphanSavesFound: "likely contains save data ({n} files)",
+    orphanSavesFoundSingle: "likely contains save data ({n} file)",
+    orphanSavesEmpty: "no files in standard save folders",
+    orphanSavesUnknown: "save data unknown",
     total: "total {size}",
     partialSize: "{size} (partial)",
     selectAll: "select all",
@@ -485,6 +491,13 @@ export const en = {
         source: "compatdata/<AppID>/version and config_info (metadata only, no raw paths)",
         meaning:
           "Internal value from an established prefix metadata file. Not proof of the tool used on the next launch and not complete proof of usage.",
+      },
+      orphanSaveHint: {
+        title: "save data hint",
+        source:
+          "capped inspection of Documents, AppData/Roaming, AppData/Local and Saved Games in the orphaned prefix (no filenames)",
+        meaning:
+          "Reports files found in the four standard folders as a hint. Other save locations, symlinks, or exceeded traversal caps are not covered.",
       },
     },
   },

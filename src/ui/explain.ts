@@ -16,7 +16,8 @@ export type ExplainTopic =
   | "explicit-mapping-count"
   | "ge-delete-scope"
   | "scan-changes"
-  | "prefix-format-state";
+  | "prefix-format-state"
+  | "orphan-save-hint";
 
 interface ExplainTopicDefinition {
   readonly titleKey: Key;
@@ -104,5 +105,10 @@ export const EXPLAIN_TOPICS = {
     titleKey: "explain.topics.prefixFormatState.title",
     sourceKey: "explain.topics.prefixFormatState.source",
     meaningKey: "explain.topics.prefixFormatState.meaning",
+  },
+  "orphan-save-hint": {
+    titleKey: "explain.topics.orphanSaveHint.title",
+    sourceKey: "explain.topics.orphanSaveHint.source",
+    meaningKey: "explain.topics.orphanSaveHint.meaning",
   },
 } as const satisfies Readonly<Record<ExplainTopic, ExplainTopicDefinition>>;

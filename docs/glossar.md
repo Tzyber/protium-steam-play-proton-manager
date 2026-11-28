@@ -54,6 +54,7 @@ verbindlich. Erklärtexte verwenden diese Begriffe wörtlich.
 | Löschumfang einer Compat-Tool-Entfernung | compat tool removal scope | entfernt wird das Tool-Verzeichnis |
 | Dateimanager gestartet | file manager launched | Protium hat den Systemhandler mit dem geprüften Ordner gestartet |
 | Änderung seit letztem Scan | change since last scan | Abweichung zwischen zwei lokalen Scans außerhalb eigener Protium-Schreibvorgänge, deren Ursache unbekannt bleibt |
+| Spielstands-Hinweis | save data hint | gedeckelte Prüfung der vier Standard-Spielstandordner im verwaisten Prefix, kein vollständiger Beleg über alle Spielstandorte |
 
 ## Änderungsvertrag
 
