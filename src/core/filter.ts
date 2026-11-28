@@ -13,6 +13,7 @@ export interface LibraryQuery {
   libraries: ReadonlySet<string>; // leer = alle
   compatSource?: CompatToolSource; // undefiniert = alle
   protonCheckAppIds?: ReadonlySet<number>; // undefiniert = alle
+  prefixDiffersAppIds?: ReadonlySet<number>; // undefiniert = alle
 }
 
 // best → schlecht; kanonische reihenfolge für filter-UI und sortierung.
@@ -49,6 +50,7 @@ export function filterAndSortGames(games: readonly Game[], q: LibraryQuery): Gam
     if (q.compatSource && g.compatToolSource !== q.compatSource) return false;
     if (q.libraries.size && !q.libraries.has(g.library)) return false;
     if (q.protonCheckAppIds && !q.protonCheckAppIds.has(g.appId)) return false;
+    if (q.prefixDiffersAppIds && !q.prefixDiffersAppIds.has(g.appId)) return false;
     return true;
   });
 

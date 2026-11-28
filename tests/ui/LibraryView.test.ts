@@ -137,6 +137,59 @@ describe("LibraryView proton-check und ProtonDB-Nachlauf", () => {
     expect(wrapper.findAll(".mock-card").map((card) => card.text())).toEqual(["Needs Check"]);
   });
 
+  it("zeigt mit aktivem Filter Prefix weicht ab nur differs-Spiele und niemals unknown (Q3)", () => {
+    const scan = useScanStore();
+    scan.result = scanResult({
+      games: [
+        game({
+          appId: 42,
+          name: "Differs Game",
+          compatTool: "GE-Proton10-1",
+          compatToolSource: "explicit",
+        }),
+        game({
+          appId: 43,
+          name: "Unknown Game",
+          compatTool: "GE-Proton10-1",
+          compatToolSource: "explicit",
+        }),
+        game({
+          appId: 44,
+          name: "Match Game",
+          compatTool: "GE-Proton9-27",
+          compatToolSource: "explicit",
+        }),
+      ],
+      compatToolsInstalled: [
+        {
+          name: "GE-Proton9-27",
+          internalName: "GE-Proton9-27",
+          displayName: "GE-Proton9-27",
+          usedBy: [44],
+          source: "user",
+        },
+        {
+          name: "GE-Proton10-1",
+          internalName: "GE-Proton10-1",
+          displayName: "GE-Proton10-1",
+          usedBy: [42, 43],
+          source: "user",
+        },
+      ],
+    });
+    scan.prefixMetaStatus = "ready";
+    scan.prefixMetaByAppId = {
+      42: { appId: 42, library: "/home/u/.steam", state: "ok", toolDir: "GE-Proton9-27" },
+      43: { appId: 43, library: "/home/u/.steam", state: "ok", version: "11.0-100" },
+      44: { appId: 44, library: "/home/u/.steam", state: "ok", toolDir: "GE-Proton9-27" },
+    };
+    const lib = useLibraryStore();
+    lib.prefixDiffers = true;
+
+    const wrapper = mount(LibraryView);
+    expect(wrapper.findAll(".mock-card").map((card) => card.text())).toEqual(["Differs Game"]);
+  });
+
   it("filtert die karten über die quelle der proton-zuordnung", () => {
     const scan = useScanStore();
     const [first, second] = scan.result?.games ?? [];

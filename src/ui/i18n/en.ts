@@ -123,6 +123,8 @@ export const en = {
     proton: "proton",
     protonCheck: "proton-check",
     protonCheckAria: "show only games with proton-check notices",
+    prefixDiffers: "prefix differs",
+    prefixDiffersAria: "show only games whose prefix format state differs",
     disk: "disk",
     compatSource: "mapping",
     compatSourceAll: "all",
@@ -252,6 +254,12 @@ export const en = {
     distroReadonly: "distro · read-only",
     usedBy: "explicit game mappings: {n} →",
     unused: "no known explicit game mappings",
+    prefixFormatCount: "prefixes with this format state: {n}",
+    prefixFormatNotMeasured: "prefixes with this format state: not measured",
+    removeExplicitMappings: "explicit mappings: {n}",
+    removeExplicitMappingsUnknown: "explicit mappings: unknown",
+    removePrefixEvidenceBoundary:
+      "note: prefix metadata is not complete proof of usage (external prefixes, missing or unreadable metadata, the global default, or unlaunched games are not covered).",
     rescanBlocked: "The list is already loading.",
     removeBlocked: "Finish the running action first.",
     notManageable: "not manageable via protium",
@@ -363,6 +371,13 @@ export const en = {
     compatProvenanceMissing: "config.vdf is missing; assignment unknown",
     compatProvenanceUnreadable: "config.vdf is unreadable or invalid; assignment unknown",
     compatToolUnrecognized: "this explicit tool was not recognized in this scan.",
+    prefixFormatLabel: "prefix format state",
+    prefixFormatLoading: "loading…",
+    prefixFormatUnmappable: "{value} (unknown)",
+    prefixFormatExternal: "unknown (external compatdata hint)",
+    prefixFormatLaunchUnavailable: "unknown (launch options not unambiguously available)",
+    prefixFormatDiffers:
+      "The prefix format state differs from the configured tool. This metadata only reflects the existing prefix state, not the tool used on the next launch.",
     launchFailed: "launch failed: {error}",
   },
   card: {
@@ -464,6 +479,12 @@ export const en = {
         source: "comparison of the current local scan against the locally cached baseline",
         meaning:
           "Shows differences outside Protium's own writes. Launch options are compared by hash only; the cause remains unknown.",
+      },
+      prefixFormatState: {
+        title: "prefix format state",
+        source: "compatdata/<AppID>/version and config_info (metadata only, no raw paths)",
+        meaning:
+          "Internal value from an established prefix metadata file. Not proof of the tool used on the next launch and not complete proof of usage.",
       },
     },
   },

@@ -118,6 +118,8 @@ export const de = {
     proton: "proton",
     protonCheck: "proton-check",
     protonCheckAria: "nur spiele mit proton-check-hinweisen anzeigen",
+    prefixDiffers: "prefix weicht ab",
+    prefixDiffersAria: "nur spiele mit abweichendem prefix-formatstand anzeigen",
     disk: "disk",
     compatSource: "zuordnung",
     compatSourceAll: "alle",
@@ -252,6 +254,12 @@ export const de = {
     distroReadonly: "distro · read-only",
     usedBy: "explizite spielzuordnungen: {n} →",
     unused: "keine bekannte explizite spielzuordnung",
+    prefixFormatCount: "Prefixes mit diesem Stand: {n}",
+    prefixFormatNotMeasured: "Prefixes mit diesem Stand: nicht gemessen",
+    removeExplicitMappings: "Explizite Zuordnungen: {n}",
+    removeExplicitMappingsUnknown: "Explizite Zuordnungen: unbekannt",
+    removePrefixEvidenceBoundary:
+      "Hinweis: Prefix-Metadaten sind kein vollständiger Nutzungsbeweis (externe Prefixe, fehlende oder unlesbare Metadaten, globaler Standard oder nicht gestartete Spiele sind nicht erfasst).",
     rescanBlocked: "Die Liste lädt bereits.",
     removeBlocked: "Erst die laufende Aktion abschließen.",
     notManageable: "nicht über protium verwaltbar",
@@ -365,6 +373,13 @@ export const de = {
     compatProvenanceMissing: "config.vdf fehlt; zuordnung unbekannt",
     compatProvenanceUnreadable: "config.vdf nicht lesbar oder ungültig; zuordnung unbekannt",
     compatToolUnrecognized: "dieses explizite tool wurde bei diesem scan nicht erkannt.",
+    prefixFormatLabel: "Prefix-Formatstand",
+    prefixFormatLoading: "lädt…",
+    prefixFormatUnmappable: "{value} (unbekannt)",
+    prefixFormatExternal: "unbekannt (externer Compatdata-Hinweis)",
+    prefixFormatLaunchUnavailable: "unbekannt (Startoptionen nicht eindeutig verfügbar)",
+    prefixFormatDiffers:
+      "Der Prefix-Formatstand weicht vom konfigurierten Tool ab. Das Metadatum zeigt nur den bisherigen Stand des Prefix-Ordners, nicht das Tool des nächsten Starts.",
     launchFailed: "Start fehlgeschlagen: {error}",
   },
   card: {
@@ -466,9 +481,15 @@ export const de = {
       scanChanges: {
         title: "Änderung seit letztem Scan",
         source:
-          "Vergleich des aktuellen lokalen Scans mit dem lokal zwischengespeicherten Vorstand",
+          "Vergleich des aktuellen lokalen Scans mit dem lokal zwischengespeicherten vorherigen Stand",
         meaning:
           "Zeigt Abweichungen außerhalb eigener Protium-Schreibvorgänge. Startoptionen werden nur als Hash verglichen; die Ursache bleibt unbekannt.",
+      },
+      prefixFormatState: {
+        title: "Prefix-Formatstand",
+        source: "compatdata/<AppID>/version und config_info (nur Metadaten, keine Rohpfade)",
+        meaning:
+          "Interner Wert aus einer belegten Prefix-Metadatei. Kein Beweis für das Tool beim nächsten Start und kein vollständiger Nutzungsbeweis.",
       },
     },
   },

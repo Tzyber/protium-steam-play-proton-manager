@@ -4,9 +4,11 @@ import { mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { reactive } from "vue";
 import type { GeRelease } from "../../src/core/geprotonReleases";
-import type { BuiltinProton, CompatTool, InstalledRuntime } from "../../src/core/types";
+import type { PrefixVersion } from "../../src/core/ports";
+import type { BuiltinProton, CompatTool, Game, InstalledRuntime } from "../../src/core/types";
 import { setLocale } from "../../src/ui/i18n";
 import { useProtonStore } from "../../src/ui/stores/protonStore";
+import type { PrefixMetaLoadStatus } from "../../src/ui/stores/scanStore";
 import { customTool } from "../support/factories";
 
 const { protonState, scanState, uiState, confirmState } = vi.hoisted(() => ({
@@ -32,9 +34,11 @@ const { protonState, scanState, uiState, confirmState } = vi.hoisted(() => ({
     removeLeftover: vi.fn(),
   },
   scanState: {
-    games: [],
+    games: [] as Pick<Game, "appId" | "library" | "compatTool" | "compatToolSource">[],
     builtinProtons: [] as BuiltinProton[],
     runtimes: [] as InstalledRuntime[],
+    prefixMetaStatus: "idle" as PrefixMetaLoadStatus,
+    prefixMetaByAppId: {} as Record<number, PrefixVersion>,
   },
   uiState: {
     inertMain: false,
@@ -432,6 +436,51 @@ describe("ProtonManagerView Valve-Protons und Runtimes (F11)", () => {
     } finally {
       scanState.builtinProtons = [];
       scanState.runtimes = [];
+    }
+  });
+});
+
+describe("ProtonManagerView Prefix-Formatstand-Beleg (F4)", () => {
+  it("zeigt 0 explizite Zuordnungen und 2 Prefixe mit diesem Stand getrennt an", () => {
+    setLocale("de");
+    const tool = makeInstalledTool("GE-Proton9-27");
+    protonState.installedTools = [tool];
+    scanState.games = [
+      { appId: 100, library: "/lib", compatTool: "default", compatToolSource: "default" },
+      { appId: 200, library: "/lib", compatTool: "default", compatToolSource: "default" },
+    ];
+    scanState.prefixMetaStatus = "ready";
+    scanState.prefixMetaByAppId = {
+      100: { appId: 100, library: "/lib", state: "ok", toolDir: "GE-Proton9-27" },
+      200: { appId: 200, library: "/lib", state: "ok", toolDir: "GE-Proton9-27" },
+    };
+    try {
+      const wrapper = mount(ProtonManagerView);
+      expect(wrapper.get(".used.muted").text()).toContain("keine bekannte explizite");
+      expect(wrapper.get('[data-testid="tool-prefix-count"]').text()).toContain(
+        "Prefixes mit diesem Stand: 2",
+      );
+      wrapper.unmount();
+    } finally {
+      scanState.games = [];
+      scanState.prefixMetaStatus = "idle";
+      scanState.prefixMetaByAppId = {};
+    }
+  });
+
+  it("behauptet ohne geladene Prefix-Metadaten kein stilles 0 (Q3)", () => {
+    setLocale("de");
+    protonState.installedTools = [makeInstalledTool("GE-Proton9-27")];
+    scanState.prefixMetaStatus = "unavailable";
+    scanState.prefixMetaByAppId = {};
+    try {
+      const wrapper = mount(ProtonManagerView);
+      const text = wrapper.get('[data-testid="tool-prefix-count"]').text();
+      expect(text).toContain("nicht gemessen");
+      expect(text).not.toContain(": 0");
+      wrapper.unmount();
+    } finally {
+      scanState.prefixMetaStatus = "idle";
     }
   });
 });

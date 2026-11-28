@@ -66,6 +66,13 @@ const ipcCases: IpcCase[] = [
     args: { library: "/library", appId: 620 },
   },
   {
+    method: "readPrefixVersions",
+    call: () => ports.system.readPrefixVersions([{ appId: 620, library: "/library" }]),
+    command: "read_prefix_versions",
+    args: { entries: [{ appId: 620, library: "/library" }] },
+    expected: [],
+  },
+  {
     method: "listConfigBackups",
     call: () => ports.system.listConfigBackups(),
     command: "list_config_backups",

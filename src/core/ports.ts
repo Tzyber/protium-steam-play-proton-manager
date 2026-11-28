@@ -73,6 +73,21 @@ export type DirectorySize =
   | { status: "missing" }
   | { status: "failed"; detail?: string };
 
+export interface PrefixVersionRequest {
+  appId: number;
+  library: string;
+}
+
+export type PrefixMetaState = "ok" | "missing" | "unreadable" | "unclear";
+
+export interface PrefixVersion {
+  appId: number;
+  library: string;
+  state: PrefixMetaState;
+  version?: string;
+  toolDir?: string;
+}
+
 export interface System {
   /** Liefert ausschließlich die vom Rust-Backend kompilierte GE-Zielarchitektur. */
   geTargetArch(): Promise<TargetArch>;
@@ -115,6 +130,8 @@ export interface System {
   /** spiel über den steam://-handler starten. */
   launchGame(appId: number): Promise<void>;
   openPrefixFolder(library: string, appId: number): Promise<void>;
+  /** Liest sanitisierte Prefix-Metadaten (version/toolDir) ohne Rohpfade. */
+  readPrefixVersions(entries: PrefixVersionRequest[]): Promise<PrefixVersion[]>;
   listConfigBackups(): Promise<ConfigBackupEntry[]>;
   openBackupsFolder(): Promise<void>;
   logDiagnostic(level: "info" | "warn" | "error", message: string): Promise<void>;

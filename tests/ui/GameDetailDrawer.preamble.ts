@@ -7,9 +7,11 @@ import { vi } from "vitest";
 import { reactive } from "vue";
 import type { FootprintPart, GameFootprint } from "../../src/core/footprint";
 import type { WriteResult } from "../../src/core/ports";
+import type { PrefixDriftResult } from "../../src/core/prefixDrift";
 import type { ProtonCheck } from "../../src/core/protoncheck";
 import type { ScanResult } from "../../src/core/types";
 import { setLocale } from "../../src/ui/i18n";
+import type { PrefixMetaLoadStatus } from "../../src/ui/stores/scanStore";
 
 const {
   scanState: rawScanState,
@@ -21,6 +23,8 @@ const {
   scanState: {
     result: null as ScanResult | null,
     protonChecks: [] as ProtonCheck[],
+    prefixDrifts: {} as Record<number, PrefixDriftResult>,
+    prefixMetaStatus: "idle" as PrefixMetaLoadStatus,
     status: "done" as "idle" | "scanning" | "done" | "not-found" | "error",
     scanGeneration: 1,
     protonDbRemaining: 0,
@@ -62,6 +66,8 @@ export function resetDrawerMocks(): void {
   uiState.inertMain = false;
   scanState.result = null;
   scanState.protonChecks = [];
+  scanState.prefixDrifts = {};
+  scanState.prefixMetaStatus = "idle";
   scanState.status = "done";
   scanState.scanGeneration = 1;
   scanState.protonDbRemaining = 0;

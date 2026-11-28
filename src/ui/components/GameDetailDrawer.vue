@@ -15,6 +15,7 @@ import {
   configTopics as buildConfigTopics,
   compatProvenance as deriveCompatProvenance,
   launchHints as deriveLaunchHints,
+  prefixFormatDisplay as derivePrefixFormatDisplay,
   compatToolUnrecognized as isCompatToolUnrecognized,
   launchConfigUnavailable as isLaunchConfigUnavailable,
 } from "../gameConfig";
@@ -129,6 +130,13 @@ const configTopics = computed<ExplainTopic[]>(() =>
 
 const compatOptions = computed(() => buildCompatOptions(scan.result, game.value));
 
+const prefixFormat = computed(() =>
+  derivePrefixFormatDisplay(
+    game.value ? scan.prefixDrifts?.[game.value.appId] : undefined,
+    scan.prefixMetaStatus ?? "idle",
+  ),
+);
+
 const {
   state: supportCopyState,
   canCopy: canCopySupport,
@@ -225,6 +233,7 @@ function dismissError() {
           :compat-dirty="compatDirty"
           :compat-provenance="compatProvenance"
           :compat-tool-unrecognized="compatToolUnrecognized"
+          :prefix-format="prefixFormat"
           :launch-state="launchState"
           :launch-dirty="launchDirty"
           :launch-config-unavailable="launchConfigUnavailable"

@@ -11,6 +11,7 @@ interface State {
   libraries: string[];
   compatSource: CompatToolSource | null;
   protonCheck: boolean;
+  prefixDiffers: boolean;
 }
 
 // sinnvolle default-richtung je sortierschlüssel
@@ -31,6 +32,7 @@ export const useLibraryStore = defineStore("library", {
     libraries: [],
     compatSource: null,
     protonCheck: false,
+    prefixDiffers: false,
   }),
   getters: {
     // sets für die pure filter-funktion
@@ -42,7 +44,8 @@ export const useLibraryStore = defineStore("library", {
       s.compatTools.length +
       s.libraries.length +
       (s.compatSource ? 1 : 0) +
-      (s.protonCheck ? 1 : 0),
+      (s.protonCheck ? 1 : 0) +
+      (s.prefixDiffers ? 1 : 0),
   },
   actions: {
     setSort(key: SortKey) {
@@ -81,6 +84,7 @@ export const useLibraryStore = defineStore("library", {
       this.libraries = [];
       this.compatSource = null;
       this.protonCheck = false;
+      this.prefixDiffers = false;
     },
     /** nach einem erfolgreichen scan gegen das inventar beschneiden: die chips
      *  der filterleiste entstehen aus dem scan, ein toter wert wäre sonst

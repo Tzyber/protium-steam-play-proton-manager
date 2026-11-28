@@ -7,8 +7,9 @@ import { isManagedGeName } from "../../core/geprotonNames";
 import type { GeRelease } from "../../core/geprotonReleases";
 import { paths } from "../../core/paths";
 import type { PendingDeleteInfo, InstallPhase as Phase } from "../../core/ports";
+import { countPrefixesForTool } from "../../core/prefixDrift";
 import type { CompatTool } from "../../core/types";
-import { localizeConsequences } from "../consequences";
+import { formatGeRemoveMessage, localizeConsequences } from "../consequences";
 import { logError, logEvent } from "../diagnostics";
 import { formatError } from "../formatError";
 import { getLocale, t } from "../i18n";
@@ -328,8 +329,17 @@ export const useProtonStore = defineStore("proton", {
         // bestätigungsdialog im hauptfenster; erst der klick führt das
         // löschen aus (v0.3.1-look: "{name} löschen?").
         title: t("proton.removeConfirmTitle", { name: tool.name }),
-        message: (pending) =>
-          [...localizeConsequences(pending), t("proton.removeKeepsPrefixes")].join("\n"),
+        message: (pending) => {
+          const evidence = countPrefixesForTool(
+            scan.result?.games ?? [],
+            scan.prefixMetaByAppId,
+            scan.result?.compatToolsInstalled ?? [],
+            scan.result?.builtinProtonsInstalled ?? [],
+            tool,
+            scan.prefixMetaStatus === "ready",
+          );
+          return formatGeRemoveMessage(pending, evidence);
+        },
         afterExecute: async () => {
           await scan.runScan();
         },

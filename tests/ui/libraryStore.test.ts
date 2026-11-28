@@ -79,6 +79,22 @@ describe("libraryStore", () => {
     expect(lib.activeFilterCount).toBe(0);
   });
 
+  it("prefixDiffers ist ein resetbarer filter und zaehlt als aktiv", () => {
+    const lib = useLibraryStore();
+    expect(lib.prefixDiffers).toBe(false);
+    expect(lib.activeFilterCount).toBe(0);
+
+    lib.prefixDiffers = true;
+
+    expect(lib.prefixDiffers).toBe(true);
+    expect(lib.activeFilterCount).toBe(1);
+
+    lib.reset();
+
+    expect(lib.prefixDiffers).toBe(false);
+    expect(lib.activeFilterCount).toBe(0);
+  });
+
   it("cycleCompatSource zyklt null → unavailable → default → null und zählt als filter", () => {
     const lib = useLibraryStore();
     expect(lib.compatSource).toBeNull();

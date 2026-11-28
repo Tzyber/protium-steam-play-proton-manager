@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { SaveState } from "../composables/useGameConfigSave";
 import type { ExplainTopic } from "../explain";
-import { saveLabel } from "../gameConfig";
+import { type PrefixFormatDisplay, saveLabel } from "../gameConfig";
 import { type Key, t } from "../i18n";
 import ExplainInfo from "./ExplainInfo.vue";
 import SelectBox from "./SelectBox.vue";
@@ -14,6 +14,7 @@ defineProps<{
   compatDirty: boolean;
   compatProvenance: string;
   compatToolUnrecognized: boolean;
+  prefixFormat: PrefixFormatDisplay;
   launchState: SaveState;
   launchDirty: boolean;
   launchConfigUnavailable: boolean;
@@ -62,6 +63,16 @@ const emit = defineEmits<{
     </p>
     <p v-if="compatToolUnrecognized" class="hint" data-testid="compat-unrecognized">
       {{ t("drawer.compatToolUnrecognized") }}
+    </p>
+  </div>
+
+  <div class="field prefix-format">
+    <div class="prefix-format-row">
+      <span class="k prefix-format-label">{{ t("drawer.prefixFormatLabel") }}</span>
+      <span class="prefix-format-value mono" data-testid="prefix-format-value">{{ prefixFormat.value }}</span>
+    </div>
+    <p v-if="prefixFormat.differs" class="prefix-differs-notice" role="status" data-testid="prefix-format-differs">
+      {{ t("drawer.prefixFormatDiffers") }}
     </p>
   </div>
 
@@ -134,4 +145,22 @@ const emit = defineEmits<{
 }
 
 .prefix-actions { margin-top: var(--space-3); }
+.prefix-format-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.prefix-format-label { margin-bottom: 0; }
+.prefix-format-value { color: var(--fg-0); font-size: var(--text-sm); text-align: right; }
+.prefix-differs-notice {
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--r-sm);
+  border: 1px solid var(--warning-border);
+  background: var(--warning-surface);
+  color: var(--warning-text);
+  font-size: var(--text-sm);
+  line-height: var(--leading-prose);
+}
 </style>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { isManagedGeName } from "../../core/geprotonNames";
+import { countPrefixesForTool } from "../../core/prefixDrift";
 import type { CompatTool } from "../../core/types";
 import BuiltinToolsPanel from "../components/BuiltinToolsPanel.vue";
 import ExplainInfo from "../components/ExplainInfo.vue";
@@ -28,6 +29,20 @@ const removeBlocked = computed(
 
 function removable(tt: CompatTool): boolean {
   return tt.source === "user" && isManagedGeName(tt.name);
+}
+
+function prefixCountText(tt: CompatTool): string {
+  const evidence = countPrefixesForTool(
+    scan.games ?? [],
+    scan.prefixMetaByAppId ?? {},
+    proton.installedTools,
+    scan.builtinProtons ?? [],
+    tt,
+    scan.prefixMetaStatus === "ready",
+  );
+  return evidence.measured
+    ? t("proton.prefixFormatCount", { n: evidence.matched })
+    : t("proton.prefixFormatNotMeasured");
 }
 
 // abgleich über den VERZEICHNISNAMEN: r.installName ist der autorisierte
@@ -129,7 +144,7 @@ const statusLine = computed(() => {
     <!-- installiert -->
     <div class="installed-heading">
       <h3 class="section">{{ t("proton.installed") }} <span class="count">{{ proton.installedTools.length }}</span></h3>
-      <ExplainInfo :label="t('proton.installed')" :topics="['explicit-mapping-count', 'ge-delete-scope']" />
+      <ExplainInfo :label="t('proton.installed')" :topics="['explicit-mapping-count', 'prefix-format-state', 'ge-delete-scope']" />
     </div>
     <p class="rsub" data-testid="mapping-summary">{{ t("proton.mappingSummary", { n: mappedTools.length, size: mappedSize }) }}</p>
     <!-- A-05: der löschfehler gehört zum installiert-abschnitt; vorher lag er in
@@ -146,6 +161,7 @@ const statusLine = computed(() => {
               {{ tt.internalName }} · {{ sizeText(tt.sizeBytes) }}
               <span v-if="tt.source === 'system'" class="tag distro">{{ t("proton.distroReadonly") }}</span>
             </div>
+            <div class="rsub" data-testid="tool-prefix-count">{{ prefixCountText(tt) }}</div>
           </div>
           <button
             v-if="tt.usedBy.length"

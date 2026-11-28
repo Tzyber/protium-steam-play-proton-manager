@@ -2,6 +2,9 @@ import { defineStore } from "pinia";
 import { blocklistMappingNames } from "../../core/blocklist";
 import { explicitUsedByForNames, recomputeToolUsedBy } from "../../core/compatTools";
 import { parseError } from "../../core/errtext";
+import { hasExternalCompatdata } from "../../core/footprint";
+import type { PrefixVersion } from "../../core/ports";
+import { evaluatePrefixDrift, type PrefixDriftResult } from "../../core/prefixDrift";
 import { deriveProtonCheck } from "../../core/protoncheck";
 import { deriveScanCoverage } from "../../core/scan/coverage";
 import { scanLocal } from "../../core/scan/local";
@@ -16,6 +19,9 @@ import { useLibraryStore } from "./libraryStore";
 import { useUiStore } from "./uiStore";
 
 export type ScanStatus = "idle" | "scanning" | "done" | "not-found" | "error";
+export type PrefixMetaLoadStatus = "idle" | "loading" | "ready" | "unavailable";
+
+const MAX_PREFIX_META_BATCH = 4096;
 
 /** zwischenphase eines laufenden scans. der store hält sie getrennt vom status,
  *  damit die übersetzung erst in der ansicht entsteht (FR-1): ein im store
@@ -36,6 +42,8 @@ interface State {
   error: string | null;
   result: ScanResult | null;
   scanDiff: ScanDiffResult | null;
+  prefixMetaByAppId: Record<number, PrefixVersion>;
+  prefixMetaStatus: PrefixMetaLoadStatus;
   elapsedMs: number;
   protonDbRemaining: number;
   scanGeneration: number;
@@ -62,6 +70,8 @@ export const useScanStore = defineStore("scan", {
     error: null,
     result: null,
     scanDiff: null,
+    prefixMetaByAppId: {},
+    prefixMetaStatus: "idle",
     elapsedMs: 0,
     protonDbRemaining: 0,
     scanGeneration: 0,
@@ -77,6 +87,30 @@ export const useScanStore = defineStore("scan", {
     protonCheckAppIds(): Set<number> {
       return new Set(this.protonChecks.map((check) => check.appId));
     },
+    prefixDrifts(s): Record<number, PrefixDriftResult> {
+      const result = s.result;
+      if (!result) return {};
+      const out: Record<number, PrefixDriftResult> = {};
+      for (const game of result.games) {
+        out[game.appId] = evaluatePrefixDrift({
+          game,
+          prefixMeta: s.prefixMetaStatus === "ready" ? s.prefixMetaByAppId[game.appId] : undefined,
+          compatConfigStatus: result.compatConfigStatus,
+          launchConfigStatus: result.launchConfigStatus,
+          defaultCompatTool: result.defaultCompatTool,
+          compatToolsInstalled: result.compatToolsInstalled,
+          builtinProtonsInstalled: result.builtinProtonsInstalled,
+        });
+      }
+      return out;
+    },
+    prefixDiffersAppIds(): Set<number> {
+      const ids = new Set<number>();
+      for (const [appId, drift] of Object.entries(this.prefixDrifts)) {
+        if (drift.status === "differs") ids.add(Number(appId));
+      }
+      return ids;
+    },
   },
   actions: {
     async runScan() {
@@ -85,6 +119,8 @@ export const useScanStore = defineStore("scan", {
       this.status = "scanning";
       this.scanPhase = "finding-steam";
       this.error = null;
+      this.prefixMetaByAppId = {};
+      this.prefixMetaStatus = "idle";
       this.elapsedMs = 0;
       this.protonDbRemaining = 0;
       const t0 = performance.now();
@@ -118,7 +154,12 @@ export const useScanStore = defineStore("scan", {
           }
         }
         this.protonDbRemaining = result.games.length;
-        if (result.games.length === 0) return;
+        if (result.games.length === 0) {
+          this.prefixMetaStatus = "ready";
+          return;
+        }
+
+        void this.loadPrefixMetadata(result, () => isCurrent(result));
 
         void enrichProtondb(ports, result.games, PROTONDB_DELAY_MS, {
           shouldApply: () => isCurrent(result),
@@ -142,6 +183,8 @@ export const useScanStore = defineStore("scan", {
         // die es so nicht mehr gibt; löschaktionen liefen gegen den alten root.
         this.result = null;
         this.scanDiff = null;
+        this.prefixMetaByAppId = {};
+        this.prefixMetaStatus = "idle";
         if (parseError(e).code === "steam-not-found") {
           logEvent("info", "Scan: keine Steam-Installation gefunden");
           this.status = "not-found";
@@ -156,6 +199,40 @@ export const useScanStore = defineStore("scan", {
         }
       } finally {
         if (isCurrent()) this.elapsedMs = Math.round(performance.now() - t0);
+      }
+    },
+
+    async loadPrefixMetadata(result: ScanResult, isCurrent: () => boolean) {
+      if (result.launchConfigStatus !== "available") {
+        this.prefixMetaStatus = "unavailable";
+        return;
+      }
+      const entries = result.games
+        .filter((g) => !hasExternalCompatdata(g.launchOptions))
+        .map((g) => ({ appId: g.appId, library: g.library }));
+      if (entries.length === 0) {
+        this.prefixMetaStatus = "ready";
+        return;
+      }
+      this.prefixMetaStatus = "loading";
+      try {
+        const collected: Record<number, PrefixVersion> = {};
+        for (let offset = 0; offset < entries.length; offset += MAX_PREFIX_META_BATCH) {
+          const chunk = entries.slice(offset, offset + MAX_PREFIX_META_BATCH);
+          const batch = await ports.system.readPrefixVersions(chunk);
+          if (!isCurrent()) return;
+          for (const item of batch) {
+            collected[item.appId] = item;
+          }
+        }
+        if (!isCurrent()) return;
+        this.prefixMetaByAppId = collected;
+        this.prefixMetaStatus = "ready";
+      } catch (e) {
+        if (!isCurrent()) return;
+        this.prefixMetaByAppId = {};
+        this.prefixMetaStatus = "unavailable";
+        logError("Prefix-Metadaten laden fehlgeschlagen", e);
       }
     },
 

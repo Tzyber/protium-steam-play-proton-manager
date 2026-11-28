@@ -16,6 +16,10 @@ const ipcPins: IpcPin[] = [
     registration: "commands::prefix::open_prefix_folder,",
   },
   {
+    command: "read_prefix_versions",
+    registration: "commands::prefix_meta::read_prefix_versions,",
+  },
+  {
     command: "load_app_settings",
     registration: "commands::settings::load_app_settings,",
   },

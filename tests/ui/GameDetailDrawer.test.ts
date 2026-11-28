@@ -368,6 +368,7 @@ describe("GameDetailDrawer Erklärungen", () => {
       for (const title of [
         "explain.topics.compatTool.title",
         "explain.topics.compatSource.title",
+        "explain.topics.prefixFormatState.title",
         "explain.topics.configUnavailable.title",
         "explain.topics.globalDefault.title",
         "explain.topics.toolUnrecognized.title",
@@ -404,4 +405,46 @@ describe("GameDetailDrawer Erklärungen", () => {
       expect(document.body.querySelector(".explain-dialog")).toBeNull();
     },
   );
+
+  it("zeigt Prefix-Formatstand mit Abweichungshinweis ohne verbotenes Wording (F1)", () => {
+    setLocale("de");
+    const scan = result("available", "explicit", "GE-Proton10-1", null, { appId: 42 });
+    scanState.prefixMetaStatus = "ready";
+    scanState.prefixDrifts = {
+      42: {
+        status: "differs",
+        observedLabel: "GE-Proton9-27",
+        observedToolId: "GE-Proton9-27",
+        reason: "differs",
+      },
+    };
+    const wrapper = mountDrawer(scan);
+
+    expect(wrapper.get("[data-testid='prefix-format-value']").text()).toBe("GE-Proton9-27");
+    const notice = wrapper.get("[data-testid='prefix-format-differs']");
+    expect(notice.text()).toContain("Prefix-Formatstand");
+    expect(notice.text()).not.toMatch(/tatsächlich gestartet|zuletzt sicher ausgeführt/i);
+  });
+
+  it("zeigt bei fehlender oder unklarer Messung ehrlich nicht gefunden / unbekannt (Q3)", () => {
+    setLocale("de");
+    const scan = result("available", "explicit", "GE-Proton10-1", null, { appId: 42 });
+    scanState.prefixMetaStatus = "ready";
+    scanState.prefixDrifts = {
+      42: { status: "unknown", reason: "prefix-missing" },
+    };
+    const wrapper = mountDrawer(scan);
+    expect(wrapper.get("[data-testid='prefix-format-value']").text()).toBe("nicht gefunden");
+    expect(wrapper.find("[data-testid='prefix-format-differs']").exists()).toBe(false);
+    wrapper.unmount();
+    document.body.innerHTML = "";
+
+    scanState.prefixDrifts = {
+      42: { status: "unknown", observedLabel: "11.0-100", reason: "unmappable-version" },
+    };
+    const unmappable = mountDrawer(scan);
+    expect(unmappable.get("[data-testid='prefix-format-value']").text()).toContain("11.0-100");
+    expect(unmappable.get("[data-testid='prefix-format-value']").text()).toContain("unbekannt");
+    expect(unmappable.find("[data-testid='prefix-format-differs']").exists()).toBe(false);
+  });
 });

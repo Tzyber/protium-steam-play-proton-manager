@@ -165,4 +165,20 @@ describe("Zuordnungsanalyse-Wording", () => {
       }
     }
   });
+
+  it("verbietet Behauptungen ueber tatsaechlichen Start im Prefix-Formatstand-Wording (Roadmap P)", () => {
+    for (const locale of [de, en]) {
+      const values = [
+        ...Object.values(locale.drawer),
+        ...Object.values(locale.proton),
+        ...Object.values(locale.filter),
+        ...Object.values(locale.explain.topics.prefixFormatState),
+      ];
+      for (const text of values) {
+        expect(text).not.toMatch(
+          /tatsächlich gestartet|zuletzt sicher ausgeführt|actually launched|confirmed last launch/i,
+        );
+      }
+    }
+  });
 });

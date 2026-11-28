@@ -135,6 +135,50 @@ describe("FilterBar proton-check", () => {
     expect(wrapper.find("button[title='proton_9']").exists()).toBe(false);
     expect(wrapper.find("button[title='/only/lib']").exists()).toBe(false);
   });
+
+  it("zeigt den Filter Prefix weicht ab nur bei abweichenden Spielen und toggelt ihn sauber", async () => {
+    const scan = useScanStore();
+    const lib = useLibraryStore();
+    scan.result = scanResult({
+      games: [
+        game({ appId: 42, compatTool: "GE-Proton10-1", compatToolSource: "explicit" }),
+        game({ appId: 43, compatTool: "GE-Proton9-27", compatToolSource: "explicit" }),
+      ],
+      compatToolsInstalled: [
+        {
+          name: "GE-Proton9-27",
+          internalName: "GE-Proton9-27",
+          displayName: "GE-Proton9-27",
+          usedBy: [43],
+          source: "user",
+        },
+        {
+          name: "GE-Proton10-1",
+          internalName: "GE-Proton10-1",
+          displayName: "GE-Proton10-1",
+          usedBy: [42],
+          source: "user",
+        },
+      ],
+    });
+    scan.prefixMetaStatus = "ready";
+    scan.prefixMetaByAppId = {
+      42: { appId: 42, library: "/home/u/.steam", state: "ok", toolDir: "GE-Proton9-27" },
+      43: { appId: 43, library: "/home/u/.steam", state: "ok", version: "11.0-100" },
+    };
+
+    const wrapper = mount(FilterBar);
+    const button = wrapper.get("button.prefix-differs");
+    expect(button.attributes("aria-pressed")).toBe("false");
+    expect(button.text()).toContain(t("filter.prefixDiffers"));
+
+    await button.trigger("click");
+    expect(lib.prefixDiffers).toBe(true);
+    expect(button.attributes("aria-pressed")).toBe("true");
+
+    await wrapper.get("button.reset").trigger("click");
+    expect(lib.prefixDiffers).toBe(false);
+  });
 });
 
 describe("FilterBar sortierung", () => {

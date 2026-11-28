@@ -396,6 +396,13 @@ export function fakeSystem(opts?: { environment?: EnvironmentSnapshot }): System
     async openExternal() {},
     async launchGame() {},
     async openPrefixFolder() {},
+    async readPrefixVersions(entries) {
+      return entries.map((entry) => ({
+        appId: entry.appId,
+        library: entry.library,
+        state: "missing" as const,
+      }));
+    },
     async listConfigBackups() {
       return [];
     },

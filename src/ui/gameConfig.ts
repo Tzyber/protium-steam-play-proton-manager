@@ -5,11 +5,12 @@
 
 import { availableRuntimes } from "../core/blocklist";
 import { analyzeLaunchOptions, type LaunchHint } from "../core/launchHints";
+import type { PrefixDriftResult } from "../core/prefixDrift";
 import type { Game, ScanResult } from "../core/types";
 import type { SaveState } from "./composables/useGameConfigSave";
 import type { ExplainTopic } from "./explain";
 import { t } from "./i18n";
-import type { ScanStatus } from "./stores/scanStore";
+import type { PrefixMetaLoadStatus, ScanStatus } from "./stores/scanStore";
 
 function launchHintText(hint: LaunchHint): string {
   switch (hint) {
@@ -68,7 +69,7 @@ export function configTopics(
   game: Game | null,
   compatToolUnrecognized: boolean,
 ): ExplainTopic[] {
-  const topics: ExplainTopic[] = ["compat-tool", "compat-source"];
+  const topics: ExplainTopic[] = ["compat-tool", "compat-source", "prefix-format-state"];
   const status = result?.compatConfigStatus;
   if (status === "missing" || status === "unreadable") topics.push("config-unavailable");
   if (game?.compatToolSource === "default" && result?.defaultCompatTool) {
@@ -76,6 +77,49 @@ export function configTopics(
   }
   if (compatToolUnrecognized) topics.push("tool-unrecognized");
   return topics;
+}
+
+export interface PrefixFormatDisplay {
+  value: string;
+  differs: boolean;
+}
+
+export function prefixFormatDisplay(
+  drift: PrefixDriftResult | undefined,
+  loadStatus: PrefixMetaLoadStatus,
+): PrefixFormatDisplay {
+  if (loadStatus === "loading") {
+    return { value: t("drawer.prefixFormatLoading"), differs: false };
+  }
+  if (loadStatus !== "ready" || !drift) {
+    return { value: t("common.notMeasured"), differs: false };
+  }
+  switch (drift.reason) {
+    case "matched":
+      return { value: drift.observedLabel ?? t("errors.kinds.unknown"), differs: false };
+    case "differs":
+      return { value: drift.observedLabel ?? t("errors.kinds.unknown"), differs: true };
+    case "unmappable-version":
+      return {
+        value: drift.observedLabel
+          ? t("drawer.prefixFormatUnmappable", { value: drift.observedLabel })
+          : t("errors.kinds.unknown"),
+        differs: false,
+      };
+    case "effective-tool-unknown":
+      return { value: drift.observedLabel ?? t("errors.kinds.unknown"), differs: false };
+    case "prefix-missing":
+      return { value: t("errors.kinds.notFound"), differs: false };
+    case "prefix-unreadable":
+      return { value: t("errors.kinds.unreadable"), differs: false };
+    case "external-compatdata":
+      return { value: t("drawer.prefixFormatExternal"), differs: false };
+    case "launch-config-unavailable":
+      return { value: t("drawer.prefixFormatLaunchUnavailable"), differs: false };
+    case "config-unavailable":
+    case "prefix-unclear":
+      return { value: t("errors.kinds.unknown"), differs: false };
+  }
 }
 
 export function footprintTopics(externalCompatdata: boolean | undefined): ExplainTopic[] {

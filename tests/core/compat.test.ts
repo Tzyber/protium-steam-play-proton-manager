@@ -163,6 +163,7 @@ describe("listCompatTools", () => {
       openExternal: vi.fn(async () => {}),
       launchGame: vi.fn(async () => {}),
       openPrefixFolder: vi.fn(async () => {}),
+      readPrefixVersions: vi.fn(async () => []),
       listConfigBackups: vi.fn(async () => []),
       openBackupsFolder: vi.fn(async () => {}),
       logDiagnostic: vi.fn(async () => {}),

@@ -149,4 +149,11 @@ describe("filterAndSortGames", () => {
     });
     expect(ids(r)).toEqual([3, 1]);
   });
+  it("filtert nach abweichendem prefix-formatstand ueber prefixDiffersAppIds", () => {
+    const r = filterAndSortGames(games, {
+      ...base,
+      prefixDiffersAppIds: new Set([2, 4]),
+    });
+    expect(ids(r)).toEqual([4, 2]);
+  });
 });

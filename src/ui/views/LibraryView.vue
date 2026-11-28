@@ -24,6 +24,7 @@ const visible = computed(() =>
     libraries: lib.librarySet,
     compatSource: lib.compatSource ?? undefined,
     protonCheckAppIds: lib.protonCheck ? scan.protonCheckAppIds : undefined,
+    prefixDiffersAppIds: lib.prefixDiffers ? scan.prefixDiffersAppIds : undefined,
   }),
 );
 

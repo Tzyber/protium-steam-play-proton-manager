@@ -1,13 +1,20 @@
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EnvironmentSnapshot } from "../../src/core/ports";
+import type { EnvironmentSnapshot, PrefixVersion } from "../../src/core/ports";
 import type { scanLocal } from "../../src/core/scan/local";
 import type { enrichProtondb } from "../../src/core/scan/protondb";
 import { setLocale } from "../../src/ui/i18n";
 import { deferred, environment, game, scanResult, scanResultWithGame } from "../support/factories";
 
-const { mockDiscoverEnvironment, mockScanLocal, mockEnrichProtondb, cacheMap } = vi.hoisted(() => ({
+const {
+  mockDiscoverEnvironment,
+  mockReadPrefixVersions,
+  mockScanLocal,
+  mockEnrichProtondb,
+  cacheMap,
+} = vi.hoisted(() => ({
   mockDiscoverEnvironment: vi.fn<() => Promise<EnvironmentSnapshot>>(async () => environment()),
+  mockReadPrefixVersions: vi.fn<() => Promise<PrefixVersion[]>>(async () => []),
   mockScanLocal: vi.fn<typeof scanLocal>(),
   mockEnrichProtondb: vi.fn<typeof enrichProtondb>(async () => {}),
   cacheMap: new Map<string, string>(),
@@ -20,6 +27,7 @@ vi.mock("../../src/core/adapters/tauri", () => ({
     system: {
       geTargetArch: vi.fn(async () => "x86_64" as const),
       discoverSteamEnvironment: mockDiscoverEnvironment,
+      readPrefixVersions: mockReadPrefixVersions,
     },
     cache: {
       get: vi.fn(async (key: string) => cacheMap.get(key) ?? null),
@@ -66,6 +74,8 @@ describe("scanStore.runScan", () => {
     cacheMap.clear();
     mockDiscoverEnvironment.mockReset();
     mockDiscoverEnvironment.mockResolvedValue(environment());
+    mockReadPrefixVersions.mockReset();
+    mockReadPrefixVersions.mockResolvedValue([]);
     mockScanLocal.mockReset();
     mockScanLocal.mockResolvedValue(fakeLocalResult());
     mockEnrichProtondb.mockReset();
@@ -579,5 +589,94 @@ describe("scanStore.runScan", () => {
         after: "proton_10",
       },
     ]);
+  });
+
+  it("laedt Prefix-Metadaten mit Generations-Guard und schliesst externe Prefixe aus", async () => {
+    const firstMeta = deferred<PrefixVersion[]>();
+    const secondMeta = deferred<PrefixVersion[]>();
+    mockReadPrefixVersions
+      .mockReturnValueOnce(firstMeta.promise)
+      .mockReturnValueOnce(secondMeta.promise);
+    mockScanLocal.mockResolvedValue(
+      fakeLocalResult(
+        scanResult({
+          games: [
+            game({
+              appId: 620,
+              compatTool: "GE-Proton10-1",
+              compatToolSource: "explicit",
+            }),
+            game({
+              appId: 730,
+              compatTool: "GE-Proton10-1",
+              compatToolSource: "explicit",
+              launchOptions: "STEAM_COMPAT_DATA_PATH=/ext/pfx %command%",
+            }),
+          ],
+          compatToolsInstalled: [
+            {
+              name: "GE-Proton9-27",
+              internalName: "GE-Proton9-27",
+              displayName: "GE-Proton9-27",
+              usedBy: [],
+              source: "user",
+            },
+            {
+              name: "GE-Proton10-1",
+              internalName: "GE-Proton10-1",
+              displayName: "GE-Proton10-1",
+              usedBy: [620, 730],
+              source: "user",
+            },
+          ],
+        }),
+      ),
+    );
+    const store = useScanStore();
+
+    await store.runScan();
+    expect(mockReadPrefixVersions).toHaveBeenCalledWith([
+      { appId: 620, library: "/home/u/.steam" },
+    ]);
+    expect(store.prefixMetaStatus).toBe("loading");
+
+    // Zweiter Scan loest den ersten ab: stale Antwort darf nicht ueberschreiben.
+    await store.runScan();
+    firstMeta.resolve([
+      { appId: 620, library: "/home/u/.steam", state: "ok", toolDir: "GE-Proton10-1" },
+    ]);
+    await Promise.resolve();
+    expect(store.prefixMetaStatus).toBe("loading");
+
+    secondMeta.resolve([
+      { appId: 620, library: "/home/u/.steam", state: "ok", toolDir: "GE-Proton9-27" },
+    ]);
+    await vi.waitFor(() => expect(store.prefixMetaStatus).toBe("ready"));
+    expect(store.prefixDrifts[620]?.status).toBe("differs");
+    expect(store.prefixDrifts[730]?.status).toBe("unknown");
+    expect(store.prefixDiffersAppIds).toEqual(new Set([620]));
+  });
+
+  it("degradiert Prefix-Metadaten bei IPC-Fehler oder unklarer Launch-Config auf unavailable", async () => {
+    mockReadPrefixVersions.mockRejectedValueOnce(new Error("unreadable"));
+    const store = useScanStore();
+
+    await store.runScan();
+    await vi.waitFor(() => expect(store.prefixMetaStatus).toBe("unavailable"));
+    expect(store.status).toBe("done");
+    expect(store.prefixDiffersAppIds.size).toBe(0);
+
+    mockReadPrefixVersions.mockClear();
+    mockScanLocal.mockResolvedValueOnce(
+      fakeLocalResult(
+        scanResult({
+          games: [game({ appId: 42 })],
+          launchConfigStatus: "ambiguous",
+        }),
+      ),
+    );
+    await store.runScan();
+    expect(mockReadPrefixVersions).not.toHaveBeenCalled();
+    expect(store.prefixMetaStatus).toBe("unavailable");
   });
 });

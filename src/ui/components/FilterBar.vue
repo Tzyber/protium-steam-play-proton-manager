@@ -106,6 +106,18 @@ const arrow = computed(() => (lib.sortDir === "asc" ? "↑" : "↓"));
       {{ t("filter.protonCheck") }}
     </button>
 
+    <button
+      v-if="scan.prefixDiffersAppIds.size || lib.prefixDiffers"
+      class="seg prefix-differs"
+      :class="{ on: lib.prefixDiffers }"
+      type="button"
+      :aria-label="t('filter.prefixDiffersAria')"
+      :aria-pressed="lib.prefixDiffers"
+      @click="lib.prefixDiffers = !lib.prefixDiffers"
+    >
+      {{ t("filter.prefixDiffers") }}
+    </button>
+
     <div class="group">
       <button
         v-for="tier in tiersPresent"

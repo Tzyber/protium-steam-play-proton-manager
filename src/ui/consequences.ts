@@ -3,8 +3,35 @@
 // path, affectedAppIds); die Struktur wird hier vollständig auf i18n-Keys
 // gemappt, ohne rohe Backend-Texte in die Oberfläche durchzureichen (A-09).
 import type { PendingDeleteInfo } from "../core/ports";
+import type { ToolPrefixEvidence } from "../core/prefixDrift";
 import { pathBasename } from "./format";
 import { t } from "./i18n";
+
+export function formatGeRemoveMessage(
+  pending: PendingDeleteInfo,
+  prefixEvidence: ToolPrefixEvidence,
+): string {
+  const impactUnknown = pending.consequences.some((c) => c.impactUnknown === true);
+  const explicitAppIds = new Set<number>();
+  for (const consequence of pending.consequences) {
+    for (const appId of consequence.affectedAppIds ?? []) {
+      explicitAppIds.add(appId);
+    }
+  }
+  const explicitLine = impactUnknown
+    ? t("proton.removeExplicitMappingsUnknown")
+    : t("proton.removeExplicitMappings", { n: explicitAppIds.size });
+  const prefixLine = prefixEvidence.measured
+    ? t("proton.prefixFormatCount", { n: prefixEvidence.matched })
+    : t("proton.prefixFormatNotMeasured");
+  return [
+    ...localizeConsequences(pending),
+    explicitLine,
+    prefixLine,
+    t("proton.removePrefixEvidenceBoundary"),
+    t("proton.removeKeepsPrefixes"),
+  ].join("\n");
+}
 
 export function localizeConsequences(
   pending: PendingDeleteInfo,

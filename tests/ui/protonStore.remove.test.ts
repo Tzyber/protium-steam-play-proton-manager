@@ -225,6 +225,90 @@ describe("protonStore.remove", () => {
     useConfirmStore().cancel();
   });
 
+  it.each(["de", "en"] as const)(
+    "zeigt im GE-Entfernungsdialog explizite Zuordnungen, Prefixe mit diesem Stand und Abgrenzungshinweis (%s)",
+    async (locale) => {
+      setLocale(locale);
+      const scan = useScanStore();
+      const tool = customTool("GE-Proton9-27", { sizeBytes: 1000 });
+      scan.result = {
+        ...fakeScanResult(),
+        games: [
+          {
+            appId: 101,
+            name: "Game 101",
+            library: "/root",
+            compatTool: "default",
+            compatToolSource: "default",
+            protonDb: null,
+            localHeader: null,
+            headerImage: null,
+          },
+          {
+            appId: 102,
+            name: "Game 102",
+            library: "/root",
+            compatTool: "default",
+            compatToolSource: "default",
+            protonDb: null,
+            localHeader: null,
+            headerImage: null,
+          },
+        ],
+        compatToolsInstalled: [tool],
+      };
+      scan.prefixMetaStatus = "ready";
+      scan.prefixMetaByAppId = {
+        101: { appId: 101, library: "/root", state: "ok", toolDir: "GE-Proton9-27" },
+        102: { appId: 102, library: "/root", state: "ok", toolDir: "GE-Proton9-27" },
+      };
+      vi.mocked(tauriPorts.system.prepareDelete).mockResolvedValueOnce({
+        token: "tok-ge",
+        expiresAt: Date.now() + MOCK_TOKEN_TTL_MS,
+        targetType: "compatTool",
+        targetPath: "/root/compatibilitytools.d/GE-Proton9-27",
+        consequences: [
+          {
+            path: "/root/compatibilitytools.d/GE-Proton9-27",
+            action: "permanentDelete",
+            description: "delete",
+            affectedAppIds: [],
+          },
+        ],
+      });
+      const store = useProtonStore();
+
+      await store.remove(tool);
+      const msg = useConfirmStore().pending?.message ?? "";
+      if (locale === "de") {
+        expect(msg).toContain("Explizite Zuordnungen: 0");
+        expect(msg).toContain("Prefixes mit diesem Stand: 2");
+        expect(msg).toContain("kein vollständiger Nutzungsbeweis");
+      } else {
+        expect(msg).toContain("explicit mappings: 0");
+        expect(msg).toContain("prefixes with this format state: 2");
+        expect(msg).toContain("not complete proof of usage");
+      }
+      expect(msg).not.toMatch(/ungenutzt|verschwendet|kann gelöscht werden|safe to delete|wasted/i);
+      useConfirmStore().cancel();
+    },
+  );
+
+  it("zeigt im GE-Entfernungsdialog nicht gemessen statt 0 wenn Prefix-Metadaten fehlen (Q3)", async () => {
+    setLocale("de");
+    const scan = useScanStore();
+    const tool = customTool("GE-Proton9-27", { sizeBytes: 1000 });
+    scan.result = fakeScanResult();
+    scan.prefixMetaStatus = "unavailable";
+    const store = useProtonStore();
+
+    await store.remove(tool);
+    const msg = useConfirmStore().pending?.message ?? "";
+    expect(msg).toContain("Prefixes mit diesem Stand: nicht gemessen");
+    expect(msg).not.toContain("Prefixes mit diesem Stand: 0");
+    useConfirmStore().cancel();
+  });
+
   it("löscht nur benutzerdefinierte GE-Proton Tools", async () => {
     const scan = useScanStore();
     scan.result = fakeScanResult();
