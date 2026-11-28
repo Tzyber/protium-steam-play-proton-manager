@@ -14,7 +14,8 @@ export type ExplainTopic =
   | "steam-owned"
   | "incomplete-deletion"
   | "explicit-mapping-count"
-  | "ge-delete-scope";
+  | "ge-delete-scope"
+  | "scan-changes";
 
 interface ExplainTopicDefinition {
   readonly titleKey: Key;
@@ -92,5 +93,10 @@ export const EXPLAIN_TOPICS = {
     titleKey: "explain.topics.incompleteDeletion.title",
     sourceKey: "explain.topics.incompleteDeletion.source",
     meaningKey: "explain.topics.incompleteDeletion.meaning",
+  },
+  "scan-changes": {
+    titleKey: "explain.topics.scanChanges.title",
+    sourceKey: "explain.topics.scanChanges.source",
+    meaningKey: "explain.topics.scanChanges.meaning",
   },
 } as const satisfies Readonly<Record<ExplainTopic, ExplainTopicDefinition>>;

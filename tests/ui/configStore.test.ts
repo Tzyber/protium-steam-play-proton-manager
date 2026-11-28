@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScanResult } from "../../src/core/types";
 import { setLocale, t } from "../../src/ui/i18n";
 
+const cacheMap = new Map<string, string>();
+
 // mocks: tauri-adapter system ports
 vi.mock("../../src/core/adapters/tauri", async () => {
   const tauriPorts = {
@@ -13,13 +15,24 @@ vi.mock("../../src/core/adapters/tauri", async () => {
       saveCompatTool: vi.fn(async () => "written" as const),
       logDiagnostic: vi.fn(async (_level: string, _message: string) => {}),
     },
-    cache: {},
+    cache: {
+      get: vi.fn(async (key: string) => cacheMap.get(key) ?? null),
+      set: vi.fn(async (key: string, value: string) => {
+        cacheMap.set(key, value);
+      }),
+    },
   };
   return { tauriPorts };
 });
 
 import { tauriPorts } from "../../src/core/adapters/tauri";
 import { parseError } from "../../src/core/errtext";
+import {
+  buildScanSnapshot,
+  hashLaunchOptions,
+  parseScanSnapshot,
+  SCAN_SNAPSHOT_CACHE_KEY,
+} from "../../src/core/scanDiff";
 import { formatError } from "../../src/ui/formatError";
 import { useConfigStore } from "../../src/ui/stores/configStore";
 import { useScanStore } from "../../src/ui/stores/scanStore";
@@ -251,5 +264,41 @@ describe("configStore.saveLaunchOptions", () => {
     await config.saveCompatTool(730, "GE-Proton9-27");
 
     expect(scanStore.result?.games[0]?.compatTool).toBe("GE-Proton9-27");
+  });
+
+  it("aktualisiert den scan-snapshot nur bei WriteResult 'written', nicht bei 'unchanged'", async () => {
+    cacheMap.clear();
+    const scanStore = useScanStore();
+    const base = fakeScanResult();
+    scanStore.result = base;
+    cacheMap.set(SCAN_SNAPSHOT_CACHE_KEY, JSON.stringify(buildScanSnapshot(base, 1_000)));
+    const config = useConfigStore();
+
+    vi.mocked(tauriPorts.system.saveCompatTool).mockResolvedValueOnce("unchanged");
+    await config.saveCompatTool(730, "GE-Proton9-27");
+    expect(
+      parseScanSnapshot(cacheMap.get(SCAN_SNAPSHOT_CACHE_KEY) ?? null)?.games["730"]?.compatTool,
+    ).toBe("OldTool");
+
+    vi.mocked(tauriPorts.system.saveCompatTool).mockResolvedValueOnce("written");
+    await config.saveCompatTool(730, "GE-Proton9-27");
+    expect(
+      parseScanSnapshot(cacheMap.get(SCAN_SNAPSHOT_CACHE_KEY) ?? null)?.games["730"]?.compatTool,
+    ).toBe("GE-Proton9-27");
+
+    vi.mocked(tauriPorts.system.saveLaunchOptions).mockResolvedValueOnce("unchanged");
+    await config.saveLaunchOptions(730, "SECRET=1 %command%");
+    expect(
+      parseScanSnapshot(cacheMap.get(SCAN_SNAPSHOT_CACHE_KEY) ?? null)?.games["730"]
+        ?.launchOptionsHash,
+    ).toBe(hashLaunchOptions(undefined));
+
+    vi.mocked(tauriPorts.system.saveLaunchOptions).mockResolvedValueOnce("written");
+    await config.saveLaunchOptions(730, "SECRET=1 %command%");
+    expect(
+      parseScanSnapshot(cacheMap.get(SCAN_SNAPSHOT_CACHE_KEY) ?? null)?.games["730"]
+        ?.launchOptionsHash,
+    ).toBe(hashLaunchOptions("SECRET=1 %command%"));
+    expect(cacheMap.get(SCAN_SNAPSHOT_CACHE_KEY)).not.toContain("SECRET=1");
   });
 });

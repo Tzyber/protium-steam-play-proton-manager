@@ -23,10 +23,11 @@ const TOPICS: readonly ExplainTopic[] = [
   "incomplete-deletion",
   "explicit-mapping-count",
   "ge-delete-scope",
+  "scan-changes",
 ];
 
 describe("Explain-Registry", () => {
-  it("registriert genau die vierzehn typisierten Topics", () => {
+  it("registriert genau die fünfzehn typisierten Topics", () => {
     expect(Object.keys(EXPLAIN_TOPICS).sort()).toEqual([...TOPICS].sort());
   });
 

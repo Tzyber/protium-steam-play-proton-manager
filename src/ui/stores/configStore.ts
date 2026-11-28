@@ -2,6 +2,7 @@ import { defineStore } from "pinia";
 import { ProtiumError, SteamRunningError } from "../../core/errors";
 import { parseError } from "../../core/errtext";
 import type { WriteResult } from "../../core/ports";
+import { recordOwnWriteInCache } from "../../core/scanDiff";
 import type { ScanResult } from "../../core/types";
 import { logError, logEvent } from "../diagnostics";
 import { t } from "../i18n";
@@ -78,6 +79,12 @@ export const useConfigStore = defineStore("config", {
           appId,
           value,
         );
+        if (r === "written") {
+          await recordOwnWriteInCache(ports.cache, snapshot.steamRoot, snapshot.steamUserId, {
+            appId,
+            launchOptions: value,
+          });
+        }
         await applyOrRescan(
           snapshot,
           generation,
@@ -105,6 +112,19 @@ export const useConfigStore = defineStore("config", {
           throw new ProtiumError("not-found", "no-scan-result", t("errors.noScanResult"));
         }
         const r = await ports.system.saveCompatTool(snapshot.steamRoot, appId, internalName);
+        if (r === "written") {
+          const compatToolValue = internalName ?? "default";
+          const compatToolSource =
+            internalName === null
+              ? snapshot.defaultCompatTool === null
+                ? "unavailable"
+                : "default"
+              : "explicit";
+          await recordOwnWriteInCache(ports.cache, snapshot.steamRoot, snapshot.steamUserId, {
+            appId,
+            compatTool: { value: compatToolValue, source: compatToolSource },
+          });
+        }
         await applyOrRescan(
           snapshot,
           generation,

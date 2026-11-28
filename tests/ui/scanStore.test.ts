@@ -6,10 +6,11 @@ import type { enrichProtondb } from "../../src/core/scan/protondb";
 import { setLocale } from "../../src/ui/i18n";
 import { deferred, environment, game, scanResult, scanResultWithGame } from "../support/factories";
 
-const { mockDiscoverEnvironment, mockScanLocal, mockEnrichProtondb } = vi.hoisted(() => ({
+const { mockDiscoverEnvironment, mockScanLocal, mockEnrichProtondb, cacheMap } = vi.hoisted(() => ({
   mockDiscoverEnvironment: vi.fn<() => Promise<EnvironmentSnapshot>>(async () => environment()),
   mockScanLocal: vi.fn<typeof scanLocal>(),
   mockEnrichProtondb: vi.fn<typeof enrichProtondb>(async () => {}),
+  cacheMap: new Map<string, string>(),
 }));
 
 vi.mock("../../src/core/adapters/tauri", () => ({
@@ -20,7 +21,12 @@ vi.mock("../../src/core/adapters/tauri", () => ({
       geTargetArch: vi.fn(async () => "x86_64" as const),
       discoverSteamEnvironment: mockDiscoverEnvironment,
     },
-    cache: {},
+    cache: {
+      get: vi.fn(async (key: string) => cacheMap.get(key) ?? null),
+      set: vi.fn(async (key: string, value: string) => {
+        cacheMap.set(key, value);
+      }),
+    },
   },
 }));
 vi.mock("../../src/core/scan/local", () => ({
@@ -57,6 +63,7 @@ describe("scanStore.runScan", () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     setLocale("de");
+    cacheMap.clear();
     mockDiscoverEnvironment.mockReset();
     mockDiscoverEnvironment.mockResolvedValue(environment());
     mockScanLocal.mockReset();
@@ -531,5 +538,46 @@ describe("scanStore.runScan", () => {
     expect(store.status).toBe("done");
     expect(store.error).toBeNull();
     expect(store.result?.games).toHaveLength(1);
+  });
+
+  it("berechnet scanDiff über aufeinanderfolgende Scans aus ports.cache", async () => {
+    const store = useScanStore();
+    const first = scanResult({
+      games: [
+        game({
+          appId: 620,
+          name: "Portal 2",
+          compatTool: "proton_9",
+          compatToolSource: "explicit",
+        }),
+      ],
+    });
+    mockScanLocal.mockResolvedValueOnce(fakeLocalResult(first));
+    await store.runScan();
+    expect(store.scanDiff?.state).toBe("baseline");
+    expect(store.scanDiff?.changes).toEqual([]);
+
+    const second = scanResult({
+      games: [
+        game({
+          appId: 620,
+          name: "Portal 2",
+          compatTool: "proton_10",
+          compatToolSource: "explicit",
+        }),
+      ],
+    });
+    mockScanLocal.mockResolvedValueOnce(fakeLocalResult(second));
+    await store.runScan();
+    expect(store.scanDiff?.state).toBe("compared");
+    expect(store.scanDiff?.changes).toEqual([
+      {
+        kind: "compat-tool",
+        appId: 620,
+        gameName: "Portal 2",
+        before: "proton_9",
+        after: "proton_10",
+      },
+    ]);
   });
 });

@@ -53,6 +53,7 @@ verbindlich. Erklärtexte verwenden diese Begriffe wörtlich.
 | Prefix-Ordner | prefix folder | der von Steam angelegte Wine-Prefix eines Spiels unter `compatdata/<AppID>/pfx` |
 | Löschumfang einer Compat-Tool-Entfernung | compat tool removal scope | entfernt wird das Tool-Verzeichnis |
 | Dateimanager gestartet | file manager launched | Protium hat den Systemhandler mit dem geprüften Ordner gestartet |
+| Änderung seit letztem Scan | change since last scan | Abweichung zwischen zwei lokalen Scans außerhalb eigener Protium-Schreibvorgänge, deren Ursache unbekannt bleibt |
 
 ## Änderungsvertrag
 

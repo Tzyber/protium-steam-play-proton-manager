@@ -1,8 +1,11 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setLocale, t } from "../../src/ui/i18n";
+import { useScanStore } from "../../src/ui/stores/scanStore";
 import { useUiStore } from "../../src/ui/stores/uiStore";
 import HistoryView from "../../src/ui/views/HistoryView.vue";
 
@@ -95,5 +98,41 @@ describe("HistoryView", () => {
     await wrapper.get(".log-block button").trigger("click");
 
     await vi.waitFor(() => expect(useUiStore().notification).not.toBeNull());
+  });
+
+  it("zeigt ScanChangesPanel mit erkannten Änderungen und bewahrt die Scroll-Regeln für .entries und .log", async () => {
+    listConfigBackups.mockResolvedValue([]);
+    readLogTail.mockResolvedValue("");
+    const scan = useScanStore();
+    scan.scanDiff = {
+      state: "compared",
+      comparedAt: 1_700_000_000_000,
+      changes: [
+        {
+          kind: "compat-tool",
+          appId: 620,
+          gameName: "Portal 2",
+          before: "proton_9",
+          after: "proton_10",
+        },
+      ],
+    };
+
+    const wrapper = mount(HistoryView);
+    await vi.waitFor(() => expect(listConfigBackups).toHaveBeenCalled());
+
+    const panel = wrapper.get('[data-testid="scan-changes-panel"]');
+    expect(panel.text()).toContain("Geändert seit letztem Scan, Ursache unbekannt");
+    expect(panel.text()).toContain("Portal 2");
+    expect(panel.text()).toContain("proton_10");
+
+    const source = readFileSync(
+      resolve(import.meta.dirname, "../../src/ui/views/HistoryView.vue"),
+      "utf8",
+    );
+    expect(source).toContain("max-height: 168px;");
+    expect(source).toContain("overflow-y: auto;");
+    expect(source).toContain("overscroll-behavior: contain;");
+    expect(source).toMatch(/\.log\s*\{[\s\S]*overflow:\s*auto;/);
   });
 });

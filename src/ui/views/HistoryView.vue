@@ -1,13 +1,17 @@
 <script setup lang="ts">
 import { computed, onMounted } from "vue";
 import { parseLogRecord } from "../../core/logline";
+import ScanChangesPanel from "../components/ScanChangesPanel.vue";
 import { useLatestLoad } from "../composables/useLatestLoad";
 import { dateTimeText, timeText } from "../dateTime";
 import { formatBytes } from "../format";
 import { formatError } from "../formatError";
 import { t } from "../i18n";
 import { type ConfigBackupEntry, ports } from "../ports";
+import { useScanStore } from "../stores/scanStore";
 import { useUiStore } from "../stores/uiStore";
+
+const scan = useScanStore();
 
 const {
   data: snapshots,
@@ -90,6 +94,8 @@ onMounted(() => {
     </header>
 
     <div class="hv-body">
+      <ScanChangesPanel :diff="scan.scanDiff" />
+
       <section class="block snapshots">
         <div class="section-bar">
           <h2>{{ t("history.snapshotsTitle") }}</h2>

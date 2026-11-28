@@ -6,6 +6,7 @@ import { deriveProtonCheck } from "../../core/protoncheck";
 import { deriveScanCoverage } from "../../core/scan/coverage";
 import { scanLocal } from "../../core/scan/local";
 import { enrichProtondb } from "../../core/scan/protondb";
+import { compareAndPersistScanSnapshot, type ScanDiffResult } from "../../core/scanDiff";
 import type { ScanResult } from "../../core/types";
 import { logError, logEvent } from "../diagnostics";
 import { formatError } from "../formatError";
@@ -34,6 +35,7 @@ interface State {
   scanPhase: ScanPhase;
   error: string | null;
   result: ScanResult | null;
+  scanDiff: ScanDiffResult | null;
   elapsedMs: number;
   protonDbRemaining: number;
   scanGeneration: number;
@@ -59,6 +61,7 @@ export const useScanStore = defineStore("scan", {
     scanPhase: "idle",
     error: null,
     result: null,
+    scanDiff: null,
     elapsedMs: 0,
     protonDbRemaining: 0,
     scanGeneration: 0,
@@ -95,6 +98,9 @@ export const useScanStore = defineStore("scan", {
         if (!isCurrent()) return;
         this.result = { steamRoot: environment.steamRoot, ...local };
         const result = this.result;
+        const diff = await compareAndPersistScanSnapshot(ports.cache, result);
+        if (!isCurrent(result)) return;
+        this.scanDiff = diff;
         pruneFiltersForResult(result);
         this.status = "done";
         this.scanPhase = "idle";
@@ -135,6 +141,7 @@ export const useScanStore = defineStore("scan", {
         // ein altes ergebnis nach gescheitertem rescan zeigte root und tools,
         // die es so nicht mehr gibt; löschaktionen liefen gegen den alten root.
         this.result = null;
+        this.scanDiff = null;
         if (parseError(e).code === "steam-not-found") {
           logEvent("info", "Scan: keine Steam-Installation gefunden");
           this.status = "not-found";

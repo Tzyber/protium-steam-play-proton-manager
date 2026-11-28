@@ -144,6 +144,19 @@ export const de = {
     logEmpty: "Noch keine Einträge.",
     openLogsFolder: "Ordner öffnen",
     refresh: "Aktualisieren",
+    scanChangesTitle: "Geändert seit letztem Scan, Ursache unbekannt",
+    scanChangesGlobalDefault: "Globaler Standard: {before} -> {after}",
+    scanChangesCompatTool: "{game} · Compat-Tool: {before} -> {after}",
+    scanChangesLaunchOptions: "{game} · Startoptionen: geändert",
+    scanChangesNone: "kein Standard",
+    scanChangesBaseline:
+      "Erster Scan-Stand gespeichert; Änderungen erscheinen ab dem nächsten Scan.",
+    scanChangesEnvChanged: "Steam-Umgebung oder Account gewechselt; Basisstand neu gespeichert.",
+    scanChangesConfigUnavailable:
+      "Vergleich nicht verfügbar, weil die Steam-Konfiguration in einem der Scans nicht lesbar war.",
+    scanChangesUnavailable: "Noch kein Vergleichsstand verfügbar.",
+    scanChangesEmpty:
+      "Keine Änderungen außerhalb eigener Protium-Schreibvorgänge seit dem letzten Scan.",
   },
   cleanup: {
     label: "cleanup",
@@ -449,6 +462,13 @@ export const de = {
         title: "Abgebrochene Löschung",
         source: "vorhandene Cleanup-Claim-Anzeige",
         meaning: "Protium hat umbenannt, aber nicht abgeschlossen.",
+      },
+      scanChanges: {
+        title: "Änderung seit letztem Scan",
+        source:
+          "Vergleich des aktuellen lokalen Scans mit dem lokal zwischengespeicherten Vorstand",
+        meaning:
+          "Zeigt Abweichungen außerhalb eigener Protium-Schreibvorgänge. Startoptionen werden nur als Hash verglichen; die Ursache bleibt unbekannt.",
       },
     },
   },

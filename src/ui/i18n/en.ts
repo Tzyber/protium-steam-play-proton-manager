@@ -149,6 +149,18 @@ export const en = {
     logEmpty: "No entries yet.",
     openLogsFolder: "Open folder",
     refresh: "Refresh",
+    scanChangesTitle: "Changed since last scan, cause unknown",
+    scanChangesGlobalDefault: "global default: {before} -> {after}",
+    scanChangesCompatTool: "{game} · compat tool: {before} -> {after}",
+    scanChangesLaunchOptions: "{game} · launch options: changed",
+    scanChangesNone: "no default",
+    scanChangesBaseline:
+      "Initial scan baseline stored; changes appear starting with the next scan.",
+    scanChangesEnvChanged: "Steam environment or account changed; baseline reset.",
+    scanChangesConfigUnavailable:
+      "Comparison unavailable because Steam configuration was not readable in one of the scans.",
+    scanChangesUnavailable: "No comparison baseline available yet.",
+    scanChangesEmpty: "No changes outside Protium's own writes since the last scan.",
   },
   cleanup: {
     label: "cleanup",
@@ -446,6 +458,12 @@ export const en = {
         title: "incomplete deletion",
         source: "existing cleanup claim display",
         meaning: "Protium renamed but did not finish.",
+      },
+      scanChanges: {
+        title: "change since last scan",
+        source: "comparison of the current local scan against the locally cached baseline",
+        meaning:
+          "Shows differences outside Protium's own writes. Launch options are compared by hash only; the cause remains unknown.",
       },
     },
   },
