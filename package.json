@@ -50,7 +50,7 @@
     "@tauri-apps/api": "^2.12.5",
     "@tauri-apps/plugin-fs": "^2.7.1",
     "pinia": "^4.1.0",
-    "vue": "^3.5.45"
+    "vue": "^3.5.46"
   },
   "overrides": {
     "minimatch": "11.0.1",
