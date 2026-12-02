@@ -99,7 +99,7 @@ fn open_prefix_folder_with(
     if app_id == 0 {
         return Err(errcode::AppError::new(errcode::BLOCKED));
     }
-    // Der Snapshot bleibt bis zum Spawn gesperrt; Scope-Fehler verlassen diese Grenze nie.
+    // S-10: with_authorized_library autorisiert gegen einen Snapshot-Klon, gibt den Lock vor IO/Spawn frei und prueft danach die Generation; Scope-Fehler verlassen diese Grenze nie.
     state
         .with_authorized_library(library, |canonical| {
             Ok(open_authorized_prefix(&canonical, app_id, hook, spawn)

@@ -199,6 +199,71 @@ describe("fetchReleases", () => {
     ]);
   });
 
+  it("überspringt Nicht-Objekt-Elemente im Release-Array ohne TypeError (S-13)", () => {
+    const validTarballUrl =
+      "https://github.com/GloriousEggroll/proton-ge-custom/releases/download/GE-Proton9-27/GE-Proton9-27.tar.gz";
+    const validShaUrl =
+      "https://github.com/GloriousEggroll/proton-ge-custom/releases/download/GE-Proton9-27/GE-Proton9-27.sha512sum";
+    const body = JSON.stringify([
+      null,
+      42,
+      "x",
+      [],
+      {
+        tag_name: "GE-Proton9-27",
+        name: "GE-Proton9-27",
+        published_at: "2025-01-01T00:00:00Z",
+        body: "notes",
+        assets: [
+          { name: "GE-Proton9-27.tar.gz", browser_download_url: validTarballUrl, size: 400 },
+          { name: "GE-Proton9-27.sha512sum", browser_download_url: validShaUrl },
+        ],
+      },
+    ]);
+
+    const releases = parseReleases(body, X86_64);
+
+    expect(releases).toEqual([
+      {
+        tag: "GE-Proton9-27",
+        name: "GE-Proton9-27",
+        publishedAt: "2025-01-01T00:00:00Z",
+        notes: "notes",
+        installName: "GE-Proton9-27",
+        tarball: { name: "GE-Proton9-27.tar.gz", url: validTarballUrl, size: 400 },
+        sha512Url: validShaUrl,
+      },
+    ]);
+  });
+
+  it("überspringt Nicht-Objekt-Elemente im Assets-Array ohne TypeError (S-13)", () => {
+    const validTarballUrl =
+      "https://github.com/GloriousEggroll/proton-ge-custom/releases/download/GE-Proton9-27/GE-Proton9-27.tar.gz";
+    const validShaUrl =
+      "https://github.com/GloriousEggroll/proton-ge-custom/releases/download/GE-Proton9-27/GE-Proton9-27.sha512sum";
+    const body = JSON.stringify([
+      {
+        tag_name: "GE-Proton9-27",
+        assets: [
+          null,
+          "bad",
+          { name: "GE-Proton9-27.tar.gz", browser_download_url: validTarballUrl, size: 400 },
+          null,
+          { name: "GE-Proton9-27.sha512sum", browser_download_url: validShaUrl },
+        ],
+      },
+    ]);
+
+    const [parsed] = parseReleases(body, X86_64);
+
+    expect(parsed?.tarball).toEqual({
+      name: "GE-Proton9-27.tar.gz",
+      url: validTarballUrl,
+      size: 400,
+    });
+    expect(parsed?.sha512Url).toBe(validShaUrl);
+  });
+
   it("cache-hit innerhalb TTL vermeidet http", async () => {
     let calls = 0;
     const cache = memCache();

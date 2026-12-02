@@ -1,5 +1,7 @@
 use super::*;
+use crate::commands::scope::{EnvironmentSnapshot, LibraryUnavailable, LibraryUnavailableReason};
 use crate::commands::test_util::wsg_fixture;
+use std::path::PathBuf;
 
 #[test]
 fn test_append_log_entry() {
@@ -288,13 +290,14 @@ fn log_redigiert_home_pfade_und_laesst_den_rest_stehen() {
         Some("/home/nutzer"),
         None,
         None,
+        &[],
     );
     assert!(with_home.starts_with("unreadable: ~/.local/share/Steam"));
     assert!(with_home.ends_with("Permission denied"));
     assert!(!with_home.contains("/home/nutzer"));
 
     // ohne bekanntes home bleibt die zeile unverändert
-    let without_home = redact_log_text("unreadable: /srv/steam/x", None, None, None);
+    let without_home = redact_log_text("unreadable: /srv/steam/x", None, None, None, &[]);
     assert_eq!(without_home, "unreadable: /srv/steam/x");
 }
 
@@ -311,6 +314,7 @@ fn log_redigiert_account_id_kanonisches_home_und_medienpfad() {
         Some("/home/nutzer"),
         Some("/var/home/nutzer"),
         Some("nutzer"),
+        &[],
     );
     assert_eq!(
         redacted,
@@ -328,7 +332,7 @@ fn home_maske_trifft_nur_ganze_pfadsegmente() {
     let expected = "~ ~/x /home/user2/x /home/useraccount /home/user.alt /home/userä";
     for home in ["/home/user", "/home/user/"] {
         assert_eq!(
-            redact_log_text(text, Some(home), None, None),
+            redact_log_text(text, Some(home), None, None, &[]),
             expected,
             "{home}"
         );
@@ -339,14 +343,17 @@ fn home_maske_trifft_nur_ganze_pfadsegmente() {
 fn root_oder_leeres_home_maskiert_nichts() {
     let text = "/home/user/x /";
     for home in ["/", "//", "", "home/user"] {
-        assert_eq!(redact_log_text(text, Some(home), Some(home), None), text);
+        assert_eq!(
+            redact_log_text(text, Some(home), Some(home), None, &[]),
+            text
+        );
     }
 }
 
 #[test]
 fn kanonisches_home_folgt_denselben_segmentregeln() {
     let text = "/var/home/user/x /home/user /var/home/user2/x /var/home/useraccount";
-    let redacted = redact_log_text(text, Some("/home/user"), Some("/var/home/user/"), None);
+    let redacted = redact_log_text(text, Some("/home/user"), Some("/var/home/user/"), None, &[]);
     assert_eq!(redacted, "~/x ~ /var/home/user2/x /var/home/useraccount");
 }
 
@@ -355,18 +362,18 @@ fn home_an_der_kuerzungsgrenze_wird_vor_dem_kuerzen_maskiert() {
     // vorher gekürzt endete die zeile auf `/home/us`; der name wäre halb sichtbar.
     let prefix = format!("{} ", "ä".repeat(MAX_LOG_MESSAGE_CHARS - 9));
     let message = format!("{prefix}/home/user/x");
-    let cleaned = clean_log_message(&message, Some("/home/user"), None, None);
+    let cleaned = clean_log_message(&message, Some("/home/user"), None, None, &[]);
     assert_eq!(cleaned, format!("{prefix}~/x"));
 
     let long = format!("{}/home/user", "ä".repeat(MAX_LOG_MESSAGE_CHARS));
-    let cleaned = clean_log_message(&long, Some("/home/user"), None, None);
+    let cleaned = clean_log_message(&long, Some("/home/user"), None, None, &[]);
     assert_eq!(cleaned, "ä".repeat(MAX_LOG_MESSAGE_CHARS));
 }
 
 #[test]
 fn root_home_trifft_keinen_medienpfad_desselben_nutzers() {
     let text = "/root/.steam /run/media/root/lib /media/root/lib /srv/root/x";
-    let redacted = redact_log_text(text, Some("/root"), Some("/root"), Some("root"));
+    let redacted = redact_log_text(text, Some("/root"), Some("/root"), Some("root"), &[]);
     assert_eq!(
         redacted,
         "~/.steam /run/media/~/lib /media/~/lib /srv/root/x"
@@ -376,13 +383,13 @@ fn root_home_trifft_keinen_medienpfad_desselben_nutzers() {
 #[test]
 fn punkt_am_satzende_beendet_home_und_account_id() {
     let text = "liegt unter /home/user. Account userdata/123. Ende /home/user.alt";
-    let redacted = redact_log_text(text, Some("/home/user"), None, None);
+    let redacted = redact_log_text(text, Some("/home/user"), None, None, &[]);
     assert_eq!(
         redacted,
         "liegt unter ~. Account userdata/<redacted>. Ende /home/user.alt"
     );
     assert_eq!(
-        redact_log_text("/home/user...", Some("/home/user"), None, None),
+        redact_log_text("/home/user...", Some("/home/user"), None, None, &[]),
         "~..."
     );
 }
@@ -390,7 +397,7 @@ fn punkt_am_satzende_beendet_home_und_account_id() {
 #[test]
 fn sehr_lange_nachricht_wird_vorgekuerzt_und_vorne_maskiert() {
     let message = format!("/home/user/x {}", "a".repeat(100 * MAX_LOG_MESSAGE_CHARS));
-    let cleaned = clean_log_message(&message, Some("/home/user"), None, None);
+    let cleaned = clean_log_message(&message, Some("/home/user"), None, None, &[]);
     assert_eq!(cleaned.chars().count(), MAX_LOG_MESSAGE_CHARS);
     assert!(cleaned.starts_with("~/x a"), "{}", &cleaned[..20]);
 }
@@ -398,7 +405,7 @@ fn sehr_lange_nachricht_wird_vorgekuerzt_und_vorne_maskiert() {
 #[test]
 fn log_laesst_nicht_numerische_userdata_und_laengere_namen_stehen() {
     let text = "userdata/not-an-id /run/media/nutzer2/x /media/nutzer2/y";
-    let redacted = redact_log_text(text, None, None, Some("nutzer"));
+    let redacted = redact_log_text(text, None, None, Some("nutzer"), &[]);
     assert_eq!(redacted, text);
 }
 
@@ -460,4 +467,141 @@ fn unbekanntes_level_wird_info_und_nachricht_gekuerzt() {
     assert!(content.chars().count() <= MAX_LOG_MESSAGE_CHARS + 40);
 
     let _ = fs::remove_dir_all(&root);
+}
+
+/// S-13: Alle C0-/DEL-/C1-Steuerzeichen werden einheitlich durch `' '` ersetzt,
+/// damit Log-Injection (CR/ANSI/NEL) unterbleibt und `MAX_LOG_MESSAGE_CHARS` gilt.
+#[test]
+fn clean_log_message_ersetzt_alle_steuerzeichen_und_haelt_limit() {
+    let message = "a\rb\nc\td\0e\x1b[31mf\x7fg\u{0085}h";
+    let cleaned = clean_log_message(message, None, None, None, &[]);
+    assert_eq!(cleaned, "a b c d e [31mf g h");
+    assert!(!cleaned.chars().any(char::is_control), "{cleaned:?}");
+
+    let long = format!("{}\r\n\x1b[31mrest", "x".repeat(MAX_LOG_MESSAGE_CHARS - 2));
+    let bounded = clean_log_message(&long, None, None, None, &[]);
+    assert_eq!(bounded.chars().count(), MAX_LOG_MESSAGE_CHARS);
+    assert!(!bounded.chars().any(char::is_control), "{bounded:?}");
+    assert_eq!(
+        bounded,
+        format!("{}  ", "x".repeat(MAX_LOG_MESSAGE_CHARS - 2))
+    );
+}
+
+/// S-13: Externe Library-Wurzeln werden an Segmentgrenzen zu `<library>`
+/// maskiert (längster Präfix zuerst); `$HOME`-Libraries bleiben `~/...`.
+#[test]
+fn redact_log_text_maskiert_externe_library_wurzeln_an_segmentgrenzen() {
+    let roots = [
+        "/mnt/games/SteamLibrary",
+        "/data/alice/lib/",
+        "/",
+        "//",
+        "",
+        "relative/lib",
+    ];
+    let text = "a /mnt/games/SteamLibrary/steamapps b /mnt/games/SteamLibrary2/steamapps \
+                c /data/alice/lib/compatdata d /etc/hosts e relative/lib/x \
+                f /mnt/games/SteamLibrary/userdata/98765/config";
+    let redacted = redact_log_text(text, None, None, None, &roots);
+    assert_eq!(
+        redacted,
+        "a <library>/steamapps b /mnt/games/SteamLibrary2/steamapps \
+         c <library>/compatdata d /etc/hosts e relative/lib/x \
+         f <library>/userdata/<redacted>/config"
+    );
+
+    // Längster Präfix zuerst (mit Duplikat)
+    let nested = redact_log_text(
+        "/mnt/games/SteamLibrary/steamapps /mnt/games/other",
+        None,
+        None,
+        None,
+        &[
+            "/mnt/games",
+            "/mnt/games/SteamLibrary",
+            "/mnt/games/SteamLibrary",
+        ],
+    );
+    assert_eq!(nested, "<library>/steamapps <library>/other");
+
+    // Library im `$HOME` bleibt `~/...`, weil Home-Maskierung zuerst läuft.
+    let in_home = redact_log_text(
+        "/home/alice/.local/share/Steam/steamapps",
+        Some("/home/alice"),
+        None,
+        None,
+        &["/home/alice/.local/share/Steam"],
+    );
+    assert_eq!(in_home, "~/.local/share/Steam/steamapps");
+
+    // Ohne gesetztes `USER` maskiert `library_roots` den `/run/media`-Pfad trotzdem.
+    let media_without_user = redact_log_text(
+        "unreadable: /run/media/alice/SteamLibrary/steamapps/compatdata",
+        None,
+        None,
+        None,
+        &["/run/media/alice/SteamLibrary"],
+    );
+    assert_eq!(
+        media_without_user,
+        "unreadable: <library>/steamapps/compatdata"
+    );
+    assert!(!media_without_user.contains("alice"));
+}
+
+/// S-13: Integrationstest für `append_log_entry_with_roots` belegt einzeiligen
+/// Log-Eintrag ohne CR/ESC und ohne externen Library-Pfad.
+#[test]
+fn append_log_entry_with_roots_schreibt_einzeilig_und_ohne_externe_library() {
+    let root = wsg_fixture("test_log_roots_and_control");
+    let log_dir = root.join("logs");
+
+    append_log_entry_with_roots(
+        &log_dir,
+        "warn",
+        "fail /mnt/games/SteamLibrary/steamapps\r\n\x1b[31mfake [INFO] line",
+        &["/mnt/games/SteamLibrary"],
+    )
+    .unwrap();
+
+    let content = fs::read_to_string(log_dir.join("protium.log")).unwrap();
+    let lines: Vec<&str> = content.lines().collect();
+    assert_eq!(lines.len(), 1, "{content}");
+    let line = lines[0];
+    assert!(!line.contains('\r'), "{line:?}");
+    assert!(!line.contains('\x1b'), "{line:?}");
+    assert!(!line.chars().any(char::is_control), "{line:?}");
+    assert!(!line.contains("/mnt/games/SteamLibrary"), "{line}");
+    assert!(line.contains("[WARN]"), "{line}");
+    assert!(line.contains("<library>/steamapps"), "{line}");
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn snapshot_library_roots_sammelt_verfuegbare_und_unverfuegbare_libraries() {
+    let empty = EnvironmentState::default();
+    assert!(snapshot_library_roots(&empty).is_empty());
+
+    let mut snapshot = EnvironmentSnapshot::for_test(
+        PathBuf::from("/home/alice/.local/share/Steam"),
+        vec![PathBuf::from("/mnt/games/SteamLibrary")],
+        vec![],
+        PathBuf::from("/tmp/cache"),
+        PathBuf::from("/tmp/config"),
+    );
+    snapshot.unavailable_libraries.push(LibraryUnavailable {
+        path: "/data/alice/lib".to_string(),
+        reason: LibraryUnavailableReason::PathMissing,
+    });
+    let state = EnvironmentState::for_test(snapshot);
+
+    assert_eq!(
+        snapshot_library_roots(&state),
+        vec![
+            "/mnt/games/SteamLibrary".to_string(),
+            "/data/alice/lib".to_string(),
+        ]
+    );
 }

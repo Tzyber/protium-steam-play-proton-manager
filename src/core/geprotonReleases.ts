@@ -2,6 +2,7 @@
 // aus der API-antwort entstehen nur releases mit verifizierbarer asset-route.
 
 import { isLegacyInstallName, releaseVersion } from "./geprotonNames.js";
+import { isRecord } from "./guards.js";
 import type { TargetArch } from "./ports.js";
 
 const MAX_NOTES = 280;
@@ -24,19 +25,6 @@ export interface GeRelease {
   installName: string;
   tarball: GeAsset;
   sha512Url: string | null;
-}
-
-interface RawAsset {
-  name?: unknown;
-  browser_download_url?: unknown;
-  size?: unknown;
-}
-interface RawRelease {
-  tag_name?: unknown;
-  name?: unknown;
-  published_at?: unknown;
-  body?: unknown;
-  assets?: unknown;
 }
 
 function str(v: unknown): string {
@@ -71,13 +59,14 @@ function isAllowedTarballName(tag: string, assetName: string, targetArch: Target
 
 // export nur für den test (tests/core/geproton.test.ts; K-13).
 export function parseReleases(json: string, targetArch: TargetArch): GeRelease[] {
-  const raw = JSON.parse(json);
+  const raw: unknown = JSON.parse(json);
   if (!Array.isArray(raw)) return [];
   const out: GeRelease[] = [];
-  for (const r of raw as RawRelease[]) {
+  for (const r of raw) {
+    if (!isRecord(r)) continue;
     const tag = str(r.tag_name);
     if (!releaseVersion(tag)) continue;
-    const assets = Array.isArray(r.assets) ? (r.assets as RawAsset[]) : [];
+    const assets = Array.isArray(r.assets) ? r.assets.filter(isRecord) : [];
     const tarballCandidates: GeAsset[] = [];
     for (const a of assets) {
       const name = str(a.name);

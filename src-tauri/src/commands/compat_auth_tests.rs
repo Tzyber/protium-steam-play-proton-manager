@@ -2,7 +2,7 @@ use super::*;
 #[cfg(target_os = "linux")]
 use crate::commands::fd::{open_absolute_dir, open_bound_root_fd};
 use crate::commands::test_util::{
-    funktion_body, production_source, write_appmanifest, wsg_fixture,
+    funktion_body, production_source, write_appmanifest, wsg_env, wsg_fixture,
 };
 use std::os::unix::fs::PermissionsExt;
 
@@ -12,25 +12,6 @@ fn valve_authority_fixture(tag: &str) -> (PathBuf, PathBuf) {
     let steam = root.join("steam");
     std::fs::create_dir_all(steam.join("config")).unwrap();
     (root, steam)
-}
-
-#[cfg(target_os = "linux")]
-fn wsg_env(tag: &str) -> (PathBuf, PathBuf, PathBuf) {
-    let root = wsg_fixture(tag);
-    let home = root.join("fakehome");
-    let steam = home.join(".local/share/Steam");
-    let cache = root.join("cache");
-    std::fs::create_dir_all(steam.join("config")).unwrap();
-    std::fs::create_dir_all(steam.join("userdata/123/config")).unwrap();
-    std::fs::create_dir_all(&cache).unwrap();
-    for tool_name in ["GE-Proton9-27", "GE-Proton9-28"] {
-        let tool_dir = steam.join("compatibilitytools.d").join(tool_name);
-        std::fs::create_dir_all(&tool_dir).unwrap();
-        let tool_vdf =
-            format!("\"compatibilitytools\" {{ \"compat_tools\" {{ \"{tool_name}\" {{ }} }} }}");
-        std::fs::write(tool_dir.join("compatibilitytool.vdf"), tool_vdf).unwrap();
-    }
-    (home, cache, steam)
 }
 
 #[cfg(target_os = "linux")]

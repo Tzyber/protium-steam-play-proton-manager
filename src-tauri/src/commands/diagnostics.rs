@@ -6,8 +6,9 @@ use tauri::Manager;
 use crate::commands::errcode;
 use crate::commands::external::{open_directory_with_handler, spawn_detached_os};
 use crate::commands::path::unix_seconds;
-use crate::commands::scope::owner_only_mode;
-use crate::commands::scope::{ensure_private_dir, prepare_app_dir};
+use crate::commands::scope::{
+    ensure_private_dir, owner_only_mode, prepare_app_dir, EnvironmentState,
+};
 use crate::commands::spawn_blocking_io;
 
 pub const MAX_LOG_BYTES: u64 = 2 * 1024 * 1024; // 2 MB
@@ -94,16 +95,26 @@ pub fn append_log_entry(
     level: &str,
     message: &str,
 ) -> Result<(), errcode::AppError> {
+    append_log_entry_with_roots(log_dir, level, message, &[])
+}
+
+fn append_log_entry_with_roots(
+    log_dir: &Path,
+    level: &str,
+    message: &str,
+    library_roots: &[&str],
+) -> Result<(), errcode::AppError> {
     let _guard = lock_log();
-    write_log_line(log_dir, level, message, true)
+    write_log_line(log_dir, level, message, true, library_roots)
 }
 
 /// Pfad des Panic-Hooks: blockiert nie, denn der abstürzende Thread kann die
 /// Sperre selbst halten (`std::sync::Mutex` ist nicht reentrant) und würde
 /// sonst im Hook hängen bleiben. Ohne Rotation, reines Best effort.
+/// S-13: nimmt auch keinen `EnvironmentState`-Lock (Deadlock-Gefahr im Hook).
 fn append_panic_entry(log_dir: &Path, message: &str) {
     let _guard = LOG_LOCK.try_lock().ok();
-    let _ = write_log_line(log_dir, "error", message, false);
+    let _ = write_log_line(log_dir, "error", message, false, &[]);
 }
 
 fn maskable_user(user: &str) -> bool {
@@ -203,36 +214,48 @@ fn redact_userdata_ids(text: &str) -> String {
     out
 }
 
-/// `/` als Home würde jeden absoluten Pfad zu `~` machen.
-fn maskable_home(home: Option<&str>) -> Option<&str> {
-    home.filter(|value| value.starts_with('/'))
-        .map(|value| value.trim_end_matches('/'))
-        .filter(|value| !value.is_empty())
+/// `/` als Wurzel würde jeden absoluten Pfad umschreiben.
+fn maskable_root(root: &str) -> Option<&str> {
+    let trimmed = root.starts_with('/').then(|| root.trim_end_matches('/'))?;
+    (!trimmed.is_empty()).then_some(trimmed)
 }
 
-/// Ersetzt Home, Medien-Mount und Steam-Account in einer Diagnosezeile.
-/// Das lokale Protokoll wird weitergereicht; die Aussage bleibt, Benutzername
-/// und Account-ID nicht. `$HOME` kann ein Symlink-Pfad sein, deshalb wird auch
-/// das kanonisierte Home maskiert.
+/// Maskiert gültige Wurzelpräfixe absteigend nach Länge, damit kürzere Pfade
+/// (z. B. `/home/name` in `/var/home/name` oder `/mnt/games` in
+/// `/mnt/games/SteamLibrary`) keinen Teil eines längeren Präfixes zerreißen.
+fn mask_root_prefixes<'a>(
+    text: &str,
+    candidates: impl IntoIterator<Item = &'a str>,
+    replacement: &str,
+) -> String {
+    let mut prefixes: Vec<&str> = candidates.into_iter().filter_map(maskable_root).collect();
+    prefixes.sort_by(|left, right| right.len().cmp(&left.len()).then_with(|| left.cmp(right)));
+    prefixes.dedup();
+    let mut masked = text.to_string();
+    for prefix in prefixes {
+        masked = replace_bounded(&masked, prefix, replacement);
+    }
+    masked
+}
+
+/// Ersetzt Home, Medien-Mount, externe Library-Wurzeln und Steam-Account in
+/// einer Diagnosezeile. Das lokale Protokoll wird weitergereicht; die Aussage
+/// bleibt, Benutzername, Mount-Struktur und Account-ID nicht. `$HOME` kann ein
+/// Symlink-Pfad sein, deshalb wird auch das kanonisierte Home maskiert.
 fn redact_log_text(
     text: &str,
     home: Option<&str>,
     canonical_home: Option<&str>,
     user: Option<&str>,
+    library_roots: &[&str],
 ) -> String {
-    let mut homes: Vec<&str> = [home, canonical_home]
-        .into_iter()
-        .filter_map(maskable_home)
-        .collect();
-    // Kürzeres `$HOME` kann im kanonisierten Pfad stecken (`/home/name` in
-    // `/var/home/name`). Zuerst der längere Präfix, sonst bleibt `/var~`.
-    homes.sort_by_key(|prefix| std::cmp::Reverse(prefix.len()));
-    homes.dedup();
-    let mut masked = text.to_string();
-    for prefix in homes {
-        masked = replace_bounded(&masked, prefix, "~");
-    }
-    redact_userdata_ids(&mask_media_user(&masked, user))
+    let with_homes = mask_root_prefixes(text, [home, canonical_home].into_iter().flatten(), "~");
+    let with_media = mask_media_user(&with_homes, user);
+    // S-13: Externe Library-Wurzeln nach Home und Medien-Mount (damit
+    // `$HOME`-Libraries bei `~/...` bleiben) und vor `userdata/<id>` maskieren.
+    let with_libraries =
+        mask_root_prefixes(&with_media, library_roots.iter().copied(), "<library>");
+    redact_userdata_ids(&with_libraries)
 }
 
 /// Erst redigieren, dann kürzen: ein an der Grenze abgeschnittenes
@@ -244,16 +267,36 @@ fn clean_log_message(
     home: Option<&str>,
     canonical_home: Option<&str>,
     user: Option<&str>,
+    library_roots: &[&str],
 ) -> String {
     let bounded = message
         .char_indices()
         .nth(16 * MAX_LOG_MESSAGE_CHARS)
         .map_or(message, |(end, _)| &message[..end]);
-    redact_log_text(bounded, home, canonical_home, user)
+    redact_log_text(bounded, home, canonical_home, user, library_roots)
         .chars()
         .take(MAX_LOG_MESSAGE_CHARS)
-        .collect::<String>()
-        .replace('\n', " ")
+        .map(|ch| if ch.is_control() { ' ' } else { ch })
+        .collect()
+}
+
+/// S-13: Best-effort-Kopie bekannter Library-Wurzeln vor dem Blocking-Pool;
+/// ein fehlender Snapshot oder poisoned Lock darf Diagnose-Logging nie blockieren.
+fn snapshot_library_roots(state: &EnvironmentState) -> Vec<String> {
+    let Ok(snapshot) = state.current() else {
+        return Vec::new();
+    };
+    snapshot
+        .libraries
+        .iter()
+        .filter_map(|path| path.to_str().map(str::to_owned))
+        .chain(
+            snapshot
+                .unavailable_libraries
+                .into_iter()
+                .map(|entry| entry.path),
+        )
+        .collect()
 }
 
 fn write_log_line(
@@ -261,6 +304,7 @@ fn write_log_line(
     level: &str,
     message: &str,
     rotate: bool,
+    library_roots: &[&str],
 ) -> Result<(), errcode::AppError> {
     // r-14: die codes kommen als konstante aus errcode, nicht handgeformt
     // als praefix im format-string.
@@ -296,6 +340,7 @@ fn write_log_line(
         home.as_deref(),
         canonical_home.as_deref(),
         user.as_deref(),
+        library_roots,
     );
     writeln!(file, "[{now}] [{clean_level}] {clean_msg}").map_err(|error| {
         errcode::AppError::with_detail(
@@ -378,6 +423,7 @@ pub fn install_panic_hook(log_dir: std::path::PathBuf) {
 #[tauri::command]
 pub async fn log_diagnostic(
     app: tauri::AppHandle,
+    state: tauri::State<'_, EnvironmentState>,
     level: String,
     message: String,
 ) -> Result<(), errcode::AppError> {
@@ -385,9 +431,11 @@ pub async fn log_diagnostic(
         .path()
         .app_local_data_dir()
         .map_err(|error| errcode::AppError::with_detail(errcode::UNAVAILABLE, error))?;
+    let library_roots = snapshot_library_roots(&state);
     spawn_blocking_io(move || {
         let log_dir = prepare_app_dir(&data_dir.join("logs"), &data_dir, "app logs")?;
-        append_log_entry(&log_dir, &level, &message)
+        let root_refs: Vec<&str> = library_roots.iter().map(String::as_str).collect();
+        append_log_entry_with_roots(&log_dir, &level, &message, &root_refs)
     })
     .await
 }

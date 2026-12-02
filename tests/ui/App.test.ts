@@ -3,33 +3,10 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { nextTick, reactive } from "vue";
+import { nextTick } from "vue";
 import { version as packageVersion } from "../../package.json";
+import { game, scanResult } from "../support/factories";
 
-const rawUiState = vi.hoisted(() => ({
-  activeView: "library",
-  inertMain: true,
-  selectedAppId: null as number | null,
-  explanationCount: 0,
-  notification: null as { message: string } | null,
-  dismissNotification: vi.fn(),
-  showNotification: vi.fn(),
-  // Der Store setzt die Auswahl beim Verlassen der Library zurück; der Mock
-  // bildet das nach, sonst wäre der Lockout im Test unsichtbar (V2).
-  go(this: { activeView: string; selectedAppId: number | null }, view: string) {
-    this.activeView = view;
-    if (view !== "library") this.selectedAppId = null;
-  },
-}));
-const mockUiState = reactive(rawUiState);
-const rawScanState = vi.hoisted(() => ({
-  result: null as { games: { appId: number }[]; libraries: string[] } | null,
-  compatTools: [],
-  elapsedMs: null,
-  runScan: vi.fn(async () => {}),
-}));
-// reaktiv, weil die inert-Ableitung den Scan-Stand liest (V2)
-const mockScanState = reactive(rawScanState);
 const mockCheckForUpdate = vi.hoisted(() => vi.fn());
 const mockOpenExternal = vi.hoisted(() => vi.fn());
 const mockLogDiagnostic = vi.hoisted(() =>
@@ -64,12 +41,6 @@ vi.mock("../../src/ui/i18n", async () => {
         : key,
   };
 });
-vi.mock("../../src/ui/stores/scanStore", () => ({
-  useScanStore: () => mockScanState,
-}));
-vi.mock("../../src/ui/stores/uiStore", () => ({
-  useUiStore: () => mockUiState,
-}));
 vi.mock("../../src/core/update", () => ({
   checkForUpdate: mockCheckForUpdate,
   UPDATE_RELEASE_URL: "https://github.com/Tzyber/protium-steam-play-proton-manager/releases",
@@ -86,6 +57,7 @@ import App from "../../src/ui/App.vue";
 import { setLocale } from "../../src/ui/i18n";
 import { useConfirmStore } from "../../src/ui/stores/confirmStore";
 import { useLibraryStore } from "../../src/ui/stores/libraryStore";
+import { useScanStore } from "../../src/ui/stores/scanStore";
 import { useUiStore } from "../../src/ui/stores/uiStore";
 
 const mounted: { unmount: () => void }[] = [];
@@ -98,7 +70,7 @@ function mountApp(options?: Parameters<typeof mount>[1]) {
 beforeEach(() => {
   setActivePinia(createPinia());
   setLocale("en");
-  mockUiState.activeView = "library";
+  vi.spyOn(useScanStore(), "runScan").mockResolvedValue(undefined);
   mockCheckForUpdate.mockResolvedValue(null);
   mockOpenExternal.mockResolvedValue(undefined);
   mockLogDiagnostic.mockResolvedValue(undefined);
@@ -107,14 +79,12 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  // Erst unmounten, dann reaktive Mocks zurücksetzen, damit kein alter Watch mehr feuert.
   for (const wrapper of mounted.splice(0)) wrapper.unmount();
+  useUiStore().dismissNotification();
+  useConfirmStore().cancel();
   document.body.innerHTML = "";
-  mockScanState.runScan.mockClear();
-  mockUiState.inertMain = true;
-  mockUiState.activeView = "library";
-  mockUiState.showNotification.mockClear();
   setLocale("en");
+  vi.restoreAllMocks();
   mockCheckForUpdate.mockReset();
   mockOpenExternal.mockReset();
   mockLogDiagnostic.mockReset();
@@ -138,128 +108,119 @@ describe("App modal background", () => {
   it("setzt inert auf die gesamte shell, wenn ein modal aktiv ist", () => {
     // V2: die sperre wird aus dem zustand abgeleitet, nicht vorab gesetzt.
     // Der Drawer zählt nur, wenn seine Auswahl im Scan auflösbar ist.
-    mockUiState.selectedAppId = 620;
-    mockScanState.result = { games: [{ appId: 620 }], libraries: [] };
+    const ui = useUiStore();
+    const scan = useScanStore();
+    ui.selectedAppId = 620;
+    scan.result = scanResult({ games: [game({ appId: 620 })] });
     const wrapper = mountApp();
 
-    expect(mockUiState.inertMain).toBe(true);
-    mockUiState.selectedAppId = null;
-    mockScanState.result = null;
+    expect(ui.inertMain).toBe(true);
+    expect(wrapper.get(".app-background").attributes("inert")).toBeDefined();
     expect(wrapper.find(".shell").attributes("inert")).toBeUndefined();
     expect(wrapper.find(".sidebar").attributes("inert")).toBeUndefined();
   });
 
   it("confirm-dialog setzt inert beim öffnen und räumt beim schließen auf", async () => {
-    mockUiState.inertMain = false;
+    const ui = useUiStore();
+    const confirm = useConfirmStore();
     const wrapper = mountApp();
     await nextTick();
     expect(wrapper.find(".app-background").attributes("inert")).toBeUndefined();
 
-    useConfirmStore().pending = { title: "löschen?" } as never;
+    const token = confirm.reserve();
+    if (token === null) throw new Error("reserve lieferte kein token");
+    expect(confirm.ask({ title: "löschen?", message: "folge" }, {}, token)).toBe(true);
     await nextTick();
-    expect(mockUiState.inertMain).toBe(true);
+    expect(ui.inertMain).toBe(true);
 
-    useConfirmStore().pending = null;
+    confirm.cancel();
     await nextTick();
-    expect(mockUiState.inertMain).toBe(false);
+    expect(ui.inertMain).toBe(false);
   });
 
   it("rendert den bestätigungsdialog nach ansichtswechsel zwischen reserve und ask", async () => {
-    mockUiState.inertMain = false;
     const wrapper = mountApp({ attachTo: document.body });
     const confirm = useConfirmStore();
-    try {
-      await nextTick();
-      expect(wrapper.find(".app-background").attributes("inert")).toBeUndefined();
+    await nextTick();
+    expect(wrapper.find(".app-background").attributes("inert")).toBeUndefined();
 
-      const token = confirm.reserve();
-      if (token === null) throw new Error("reserve lieferte kein token");
+    const token = confirm.reserve();
+    if (token === null) throw new Error("reserve lieferte kein token");
 
-      const ui = useUiStore();
-      ui.go("proton");
-      await nextTick();
-      ui.go("library");
-      await nextTick();
+    const ui = useUiStore();
+    ui.go("proton");
+    await nextTick();
+    ui.go("library");
+    await nextTick();
 
-      expect(confirm.ask({ title: "entfernen?", message: "folge" }, {}, token)).toBe(true);
-      await nextTick();
-      const dialog = document.querySelector('[role="dialog"]');
-      const main = document.getElementById("main-content");
-      expect(dialog).not.toBeNull();
-      expect(dialog?.closest("[inert]")).toBeNull();
-      expect(main?.closest("[inert]")).not.toBeNull();
+    expect(confirm.ask({ title: "entfernen?", message: "folge" }, {}, token)).toBe(true);
+    await nextTick();
+    const dialog = document.querySelector('[role="dialog"]');
+    const main = document.getElementById("main-content");
+    expect(dialog).not.toBeNull();
+    expect(dialog?.closest("[inert]")).toBeNull();
+    expect(main?.closest("[inert]")).not.toBeNull();
 
-      dialog?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-      await nextTick();
-      await nextTick();
-      expect(document.querySelector('[role="dialog"]')).toBeNull();
-      expect(main?.closest("[inert]")).toBeNull();
-    } finally {
-      wrapper.unmount();
-      document.body.innerHTML = "";
-      confirm.cancel();
-    }
+    dialog?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await nextTick();
+    await nextTick();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(main?.closest("[inert]")).toBeNull();
   });
 
   it("verschachtelte dialoge halten die sperre, bis der letzte schliesst (V2)", async () => {
     // V2: drawer offen + erklär-panel offen. Schliesst das panel, bleibt der
     // hintergrund inert, solange der drawer offen ist.
-    mockUiState.inertMain = false;
     mountApp();
     await nextTick();
 
     const ui = useUiStore();
+    const scan = useScanStore();
     ui.selectedAppId = 620;
-    mockScanState.result = { games: [{ appId: 620 }], libraries: [] };
-    ui.explanationCount = 1;
+    scan.result = scanResult({ games: [game({ appId: 620 })] });
+    ui.openExplanation();
     await nextTick();
-    expect(mockUiState.inertMain).toBe(true);
+    expect(ui.inertMain).toBe(true);
 
-    ui.explanationCount = 0;
+    ui.closeExplanation();
     await nextTick();
-    expect(mockUiState.inertMain).toBe(true);
+    expect(ui.inertMain).toBe(true);
 
     ui.selectedAppId = null;
-    mockScanState.result = null;
+    scan.result = null;
     await nextTick();
-    expect(mockUiState.inertMain).toBe(false);
+    expect(ui.inertMain).toBe(false);
   });
 
   it("gibt die sperre frei, wenn die auswahl im scan nicht mehr existiert (Review V2)", async () => {
     // Rescan ohne das offene Spiel: der Drawer rendert nichts, die Sperre darf
     // nicht stehen bleiben (sonst ist die Navigation gesperrt).
-    mockUiState.inertMain = false;
     mountApp();
     const ui = useUiStore();
+    const scan = useScanStore();
     ui.selectedAppId = 620;
-    mockScanState.result = { games: [{ appId: 620 }], libraries: [] };
+    scan.result = scanResult({ games: [game({ appId: 620 })] });
     await nextTick();
-    expect(mockUiState.inertMain).toBe(true);
+    expect(ui.inertMain).toBe(true);
 
-    mockScanState.result = { games: [{ appId: 999 }], libraries: [] };
+    scan.result = scanResult({ games: [game({ appId: 999 })] });
     await nextTick();
-    expect(mockUiState.inertMain).toBe(false);
-
-    ui.selectedAppId = null;
-    mockScanState.result = null;
+    expect(ui.inertMain).toBe(false);
   });
 
   it("gibt die sperre beim ansichtswechsel frei (Review V2)", async () => {
-    mockUiState.inertMain = false;
     mountApp();
     const ui = useUiStore();
+    const scan = useScanStore();
     ui.selectedAppId = 620;
-    mockScanState.result = { games: [{ appId: 620 }], libraries: [] };
+    scan.result = scanResult({ games: [game({ appId: 620 })] });
     await nextTick();
-    expect(mockUiState.inertMain).toBe(true);
+    expect(ui.inertMain).toBe(true);
 
     ui.go("cleanup");
     await nextTick();
     expect(ui.selectedAppId).toBeNull();
-    expect(mockUiState.inertMain).toBe(false);
-
-    mockScanState.result = null;
-    ui.activeView = "library";
+    expect(ui.inertMain).toBe(false);
   });
 });
 
@@ -299,13 +260,14 @@ describe("App update-hinweis", () => {
     mockCheckForUpdate.mockResolvedValue("0.6.11");
     mockOpenExternal.mockRejectedValueOnce(new Error("handler-unavailable"));
     const ui = useUiStore();
+    const showNotification = vi.spyOn(ui, "showNotification");
     const wrapper = mountApp();
     await flushPromises();
 
     await wrapper.get(".update-open").trigger("click");
     await flushPromises();
 
-    expect(ui.showNotification).toHaveBeenCalledWith("app.openReleaseFailed");
+    expect(showNotification).toHaveBeenCalledWith("app.openReleaseFailed");
   });
 });
 
@@ -317,7 +279,7 @@ describe("App Fehler kopieren", () => {
       value: { writeText: vi.fn().mockRejectedValue(new Error("denied")) },
     });
     try {
-      mockUiState.notification = { message: "kein platz" };
+      useUiStore().showNotification("kein platz");
       const wrapper = mountApp();
 
       await wrapper.get(".note-copy").trigger("click");
@@ -330,7 +292,6 @@ describe("App Fehler kopieren", () => {
       expect(wrapper.get(".sr-only[role='alert']").text()).toBe("app.copyFailed");
     } finally {
       if (previousClipboard) Object.defineProperty(navigator, "clipboard", previousClipboard);
-      mockUiState.notification = null;
     }
   });
 
@@ -341,7 +302,7 @@ describe("App Fehler kopieren", () => {
       value: { writeText: vi.fn().mockResolvedValue(undefined) },
     });
     try {
-      mockUiState.notification = { message: "kein platz" };
+      useUiStore().showNotification("kein platz");
       const wrapper = mountApp();
 
       await wrapper.get(".note-copy").trigger("click");
@@ -352,7 +313,6 @@ describe("App Fehler kopieren", () => {
       expect(button.text()).toBe("✓");
     } finally {
       if (previousClipboard) Object.defineProperty(navigator, "clipboard", previousClipboard);
-      mockUiState.notification = null;
     }
   });
 });
@@ -411,6 +371,7 @@ describe("App Settings-Persistenz", () => {
     mockSettingsSave.mockRejectedValueOnce(new Error("disk full"));
     mountApp();
     const ui = useUiStore();
+    const showNotification = vi.spyOn(ui, "showNotification");
     try {
       await flushPromises();
 
@@ -419,7 +380,7 @@ describe("App Settings-Persistenz", () => {
 
       expect(mockSettingsSave).toHaveBeenCalledTimes(1);
       expect(mockLogDiagnostic).toHaveBeenCalledWith("error", expect.stringContaining("disk full"));
-      expect(mockUiState.showNotification).not.toHaveBeenCalled();
+      expect(showNotification).not.toHaveBeenCalled();
       expect(unhandled).toEqual([]);
     } finally {
       process.off("unhandledRejection", onUnhandled);

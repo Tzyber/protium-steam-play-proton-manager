@@ -1,76 +1,29 @@
 // @vitest-environment happy-dom
 
 import { mount } from "@vue/test-utils";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { reactive } from "vue";
+import { createPinia, setActivePinia } from "pinia";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GeRelease } from "../../src/core/geprotonReleases";
-import type { PrefixVersion } from "../../src/core/ports";
-import type { BuiltinProton, CompatTool, Game, InstalledRuntime } from "../../src/core/types";
+import type { CompatTool } from "../../src/core/types";
+import { customTool, game, scanResult } from "../support/factories";
+
+vi.mock("../../src/core/adapters/tauri", () => ({
+  tauriPorts: {
+    fs: {},
+    http: {},
+    cache: {},
+    settings: {},
+    system: {
+      logDiagnostic: vi.fn(async () => {}),
+    },
+  },
+}));
+
 import { setLocale } from "../../src/ui/i18n";
+import { useConfirmStore } from "../../src/ui/stores/confirmStore";
 import { useProtonStore } from "../../src/ui/stores/protonStore";
-import type { PrefixMetaLoadStatus } from "../../src/ui/stores/scanStore";
-import { customTool } from "../support/factories";
-
-const { protonState, scanState, uiState, confirmState } = vi.hoisted(() => ({
-  protonState: {
-    installedTools: [] as CompatTool[],
-    releases: [] as GeRelease[],
-    loading: false,
-    loadError: null as string | null,
-    removeError: null as string | null,
-    lastFetchedAt: null as number | null,
-    lastSource: null as string | null,
-    jobs: {},
-    activeTag: null as string | null,
-    busyRemove: null as string | null,
-    extractLeftovers: [] as string[],
-    warning: null,
-    init: vi.fn(async () => {}),
-    loadReleases: vi.fn(async () => {}),
-    clearWarning: vi.fn(),
-    queueInstall: vi.fn(),
-    cancel: vi.fn(async () => {}),
-    remove: vi.fn(),
-    removeLeftover: vi.fn(),
-  },
-  scanState: {
-    games: [] as Pick<Game, "appId" | "library" | "compatTool" | "compatToolSource">[],
-    builtinProtons: [] as BuiltinProton[],
-    runtimes: [] as InstalledRuntime[],
-    prefixMetaStatus: "idle" as PrefixMetaLoadStatus,
-    prefixMetaByAppId: {} as Record<number, PrefixVersion>,
-  },
-  uiState: {
-    inertMain: false,
-    explanationCount: 0,
-    openExplanation: vi.fn(),
-    closeExplanation: vi.fn(),
-    showLibraryForTool: vi.fn(),
-  },
-  confirmState: {
-    pending: null,
-    reserved: false,
-    busy: false,
-    error: null,
-    ask: vi.fn(),
-    cancel: vi.fn(),
-    confirm: vi.fn(),
-  },
-}));
-
-vi.mock("../../src/ui/stores/protonStore", () => ({
-  useProtonStore: () => reactive(protonState),
-}));
-vi.mock("../../src/ui/stores/scanStore", () => ({
-  useScanStore: () => scanState,
-}));
-vi.mock("../../src/ui/stores/uiStore", () => ({
-  useUiStore: () => uiState,
-}));
-vi.mock("../../src/ui/stores/confirmStore", () => ({
-  useConfirmStore: () => confirmState,
-}));
-
+import { useScanStore } from "../../src/ui/stores/scanStore";
+import { useUiStore } from "../../src/ui/stores/uiStore";
 import ProtonManagerView from "../../src/ui/views/ProtonManagerView.vue";
 
 function makeRelease(tag: string, installName: string): GeRelease {
@@ -93,8 +46,25 @@ function makeInstalledTool(name: string): CompatTool {
   return customTool(name, { sizeBytes: 1 });
 }
 
+const mounted: { unmount: () => void }[] = [];
+function mountView(options?: Parameters<typeof mount>[1]) {
+  const wrapper = mount(ProtonManagerView, options);
+  mounted.push(wrapper);
+  return wrapper;
+}
+
+beforeEach(() => {
+  setActivePinia(createPinia());
+  vi.spyOn(useProtonStore(), "init").mockResolvedValue(undefined);
+});
+
 afterEach(() => {
+  for (const wrapper of mounted.splice(0)) wrapper.unmount();
+  useUiStore().dismissNotification();
+  useConfirmStore().cancel();
   document.body.innerHTML = "";
+  setLocale("en");
+  vi.restoreAllMocks();
 });
 
 describe("ProtonManagerView release install status", () => {
@@ -110,10 +80,12 @@ describe("ProtonManagerView release install status", () => {
       installName: "GE-Proton9-27",
     },
   ])("markiert $label als installiert", ({ tag, installName }) => {
-    protonState.installedTools = [makeInstalledTool(installName)];
-    protonState.releases = [makeRelease(tag, installName)];
+    const scan = useScanStore();
+    const proton = useProtonStore();
+    scan.result = scanResult({ compatToolsInstalled: [makeInstalledTool(installName)] });
+    proton.releases = [makeRelease(tag, installName)];
 
-    const wrapper = mount(ProtonManagerView);
+    const wrapper = mountView();
     const lists = wrapper.findAll("ul.list");
     expect(lists).toHaveLength(2);
     const releaseList = lists[1];
@@ -127,14 +99,18 @@ describe("ProtonManagerView release install status", () => {
 
   it("gibt jedem Sperrgrund eine eigene id und zeigt ihn nur am entfernbaren Knopf", () => {
     // mehrere gesperrte Zeilen dürfen keine doppelte id erzeugen
-    protonState.installedTools = [
-      makeInstalledTool("GE-Proton9-27"),
-      makeInstalledTool("GE-Proton10-1"),
-      { ...makeInstalledTool("proton_9"), source: "system" as const },
-    ];
-    confirmState.reserved = true;
+    const scan = useScanStore();
+    const confirm = useConfirmStore();
+    scan.result = scanResult({
+      compatToolsInstalled: [
+        makeInstalledTool("GE-Proton9-27"),
+        makeInstalledTool("GE-Proton10-1"),
+        { ...makeInstalledTool("proton_9"), source: "system" },
+      ],
+    });
+    expect(confirm.reserve()).not.toBeNull();
 
-    const wrapper = mount(ProtonManagerView);
+    const wrapper = mountView();
     const reasons = wrapper
       .findAll("span.sr-only")
       .filter((span) => span.attributes("id") !== undefined);
@@ -157,13 +133,17 @@ describe("ProtonManagerView release install status", () => {
   });
 
   it("sperrt alle GE-entfernungen bei einer offenen dialog-reservierung", () => {
-    protonState.installedTools = [
-      makeInstalledTool("GE-Proton9-27"),
-      makeInstalledTool("GE-Proton10-1"),
-    ];
-    confirmState.reserved = true;
+    const scan = useScanStore();
+    const confirm = useConfirmStore();
+    scan.result = scanResult({
+      compatToolsInstalled: [
+        makeInstalledTool("GE-Proton9-27"),
+        makeInstalledTool("GE-Proton10-1"),
+      ],
+    });
+    expect(confirm.reserve()).not.toBeNull();
 
-    const wrapper = mount(ProtonManagerView);
+    const wrapper = mountView();
     const removeButtons = wrapper.findAll("button.rm");
 
     expect(removeButtons).toHaveLength(2);
@@ -181,39 +161,46 @@ describe("bekannte explizite Zuordnungen", () => {
     { sizes: [0], expected: "1 · 0 B" },
   ])("summiert nur zugeordnete Tools: $expected", ({ sizes, expected }) => {
     setLocale("de");
-    protonState.installedTools = sizes.map((sizeBytes, i) => ({
-      ...makeInstalledTool(`GE-Proton9-${i + 1}`),
-      sizeBytes,
-      usedBy: [620],
-    }));
-    protonState.installedTools.push({ ...makeInstalledTool("GE-Proton9-99"), sizeBytes: 99999 });
-    const wrapper = mount(ProtonManagerView);
+    const scan = useScanStore();
+    scan.result = scanResult({
+      compatToolsInstalled: [
+        ...sizes.map((sizeBytes, i) => ({
+          ...makeInstalledTool(`GE-Proton9-${i + 1}`),
+          sizeBytes,
+          usedBy: [620],
+        })),
+        { ...makeInstalledTool("GE-Proton9-99"), sizeBytes: 99999 },
+      ],
+    });
+    const wrapper = mountView();
     const text = wrapper.get('[data-testid="mapping-summary"]').text();
     expect(text).toContain(expected);
     expect(text.includes("teilweise")).toBe(
       sizes.some((size) => size === undefined) && sizes.some((size) => size !== undefined),
     );
-    wrapper.unmount();
   });
 
   it("aktualisiert die Zusammenfassung aus bestehenden usedBy-Werten", async () => {
-    protonState.installedTools = [makeInstalledTool("GE-Proton9-27")];
-    const wrapper = mount(ProtonManagerView);
+    const scan = useScanStore();
+    scan.result = scanResult({ compatToolsInstalled: [makeInstalledTool("GE-Proton9-27")] });
+    const wrapper = mountView();
     expect(wrapper.get('[data-testid="mapping-summary"]').text()).toContain("0 · 0 B");
     const tool = useProtonStore().installedTools[0];
     if (!tool) throw new Error("tool fehlt");
     tool.usedBy = [620, 570];
     await wrapper.vm.$nextTick();
     expect(wrapper.get('[data-testid="mapping-summary"]').text()).toContain("1 · 1 B");
-    wrapper.unmount();
   });
 
   it("erklärt Quelle und Löschumfang neben der unveränderten Überschrift", async () => {
     setLocale("de");
-    protonState.installedTools = [
-      { ...makeInstalledTool("GE-Proton9-27"), usedBy: [620], source: "system" },
-    ];
-    const wrapper = mount(ProtonManagerView, { attachTo: document.body });
+    const scan = useScanStore();
+    scan.result = scanResult({
+      compatToolsInstalled: [
+        { ...makeInstalledTool("GE-Proton9-27"), usedBy: [620], source: "system" },
+      ],
+    });
+    const wrapper = mountView({ attachTo: document.body });
     expect(wrapper.get("h3").text()).toBe("installiert 1");
     expect(wrapper.get("h3").find("button").exists()).toBe(false);
     expect(wrapper.get(".used").attributes("title")).toBeUndefined();
@@ -226,7 +213,6 @@ describe("bekannte explizite Zuordnungen", () => {
     expect(dialog?.textContent).toContain("CompatToolMapping");
     expect(dialog?.textContent).toContain("globaler Standard");
     expect(dialog?.textContent).toContain("Prefix-Ordner der Spiele bleiben");
-    wrapper.unmount();
   });
 });
 
@@ -236,8 +222,9 @@ describe("ProtonManagerView downloadfortschritt", () => {
   // vorzutäuschen.
   it("zeigt bei unbekanntem total einen indeterminierten balken ohne prozentwert", () => {
     setLocale("de");
-    protonState.releases = [makeRelease("GE-Proton11-5", "GE-Proton11-5-x86_64")];
-    protonState.jobs = {
+    const proton = useProtonStore();
+    proton.releases = [makeRelease("GE-Proton11-5", "GE-Proton11-5-x86_64")];
+    proton.jobs = {
       "GE-Proton11-5": {
         tag: "GE-Proton11-5",
         downloadId: "d1",
@@ -247,19 +234,19 @@ describe("ProtonManagerView downloadfortschritt", () => {
       },
     };
 
-    const wrapper = mount(ProtonManagerView);
+    const wrapper = mountView();
     const bar = wrapper.get('[role="progressbar"]');
     expect(bar.find(".fill").classes()).toContain("fill--indeterminate");
     expect(bar.attributes("aria-valuenow")).toBeUndefined();
     expect(bar.text()).not.toContain("%");
     expect(bar.text()).not.toContain("30");
-    wrapper.unmount();
   });
 
   it("rendert bei bekanntem total einen echten wert als scaleX und aria-valuenow", () => {
     setLocale("de");
-    protonState.releases = [makeRelease("GE-Proton11-5", "GE-Proton11-5-x86_64")];
-    protonState.jobs = {
+    const proton = useProtonStore();
+    proton.releases = [makeRelease("GE-Proton11-5", "GE-Proton11-5-x86_64")];
+    proton.jobs = {
       "GE-Proton11-5": {
         tag: "GE-Proton11-5",
         downloadId: "d1",
@@ -269,7 +256,7 @@ describe("ProtonManagerView downloadfortschritt", () => {
       },
     };
 
-    const wrapper = mount(ProtonManagerView);
+    const wrapper = mountView();
     const bar = wrapper.get('[role="progressbar"]');
     expect(bar.attributes("aria-valuenow")).toBe("30");
     const fill = bar.get(".fill");
@@ -278,62 +265,55 @@ describe("ProtonManagerView downloadfortschritt", () => {
     expect(bar.text()).toContain("30%");
     // screenreader hören den phasenwechsel, nicht jeden fortschrittstick.
     expect(bar.get('[aria-live="polite"]').text()).not.toContain("30%");
-    wrapper.unmount();
   });
 });
 
 describe("ProtonManagerView löschknopf", () => {
   it("benennt das tool im accessible name", () => {
     setLocale("de");
-    protonState.installedTools = [makeInstalledTool("GE-Proton9-27")];
-    protonState.releases = [];
-    const wrapper = mount(ProtonManagerView);
+    const scan = useScanStore();
+    scan.result = scanResult({ compatToolsInstalled: [makeInstalledTool("GE-Proton9-27")] });
+    const wrapper = mountView();
     const button = wrapper.get("button.rm");
     expect(button.attributes("aria-label")).toBe("GE-Proton9-27 löschen");
     expect(button.attributes("aria-busy")).toBe("false");
-    wrapper.unmount();
   });
 });
 
 describe("ProtonManagerView statuszeile", () => {
   it("altert die relative zeitangabe bei offener ansicht", async () => {
     vi.useFakeTimers();
-    setLocale("de");
-    protonState.lastSource = "cache";
-    protonState.lastFetchedAt = Date.now();
+    let wrapper: ReturnType<typeof mountView> | undefined;
     try {
-      const wrapper = mount(ProtonManagerView);
+      setLocale("de");
+      const proton = useProtonStore();
+      proton.lastSource = "cache";
+      proton.lastFetchedAt = Date.now();
+      wrapper = mount(ProtonManagerView);
       expect(wrapper.text()).toContain("gerade eben");
 
       await vi.advanceTimersByTimeAsync(3 * 60_000);
 
       expect(wrapper.text()).not.toContain("gerade eben");
-      wrapper.unmount();
     } finally {
-      protonState.lastSource = null;
-      protonState.lastFetchedAt = null;
+      wrapper?.unmount();
       vi.useRealTimers();
     }
   });
 
   it("zeigt offline ohne cache als noch nie aktualisiert statt gerade eben", () => {
     setLocale("de");
-    protonState.lastSource = "offline";
-    protonState.lastFetchedAt = null;
-    try {
-      const wrapper = mount(ProtonManagerView);
-      expect(wrapper.text()).toContain("offline · noch nie aktualisiert");
-      expect(wrapper.text()).not.toContain("gerade eben");
-      wrapper.unmount();
+    const proton = useProtonStore();
+    proton.lastSource = "offline";
+    proton.lastFetchedAt = null;
 
-      setLocale("en");
-      const enWrapper = mount(ProtonManagerView);
-      expect(enWrapper.text()).toContain("offline · never updated");
-      enWrapper.unmount();
-    } finally {
-      protonState.lastSource = null;
-      protonState.lastFetchedAt = null;
-    }
+    const wrapper = mountView();
+    expect(wrapper.text()).toContain("offline · noch nie aktualisiert");
+    expect(wrapper.text()).not.toContain("gerade eben");
+
+    setLocale("en");
+    const enWrapper = mountView();
+    expect(enWrapper.text()).toContain("offline · never updated");
   });
 });
 
@@ -344,143 +324,125 @@ describe("ProtonManagerView fehlerzuordnung (A-05)", () => {
   // fehler in seinem eigenen abschnitt steht und nicht doppelt erscheint.
   it("zeigt den löschfehler im installiert-block, nicht bei den releases", () => {
     setLocale("de");
-    protonState.installedTools = [makeInstalledTool("GE-Proton9-27")];
-    protonState.releases = [makeRelease("GE-Proton11-5", "GE-Proton11-5-x86_64")];
-    protonState.jobs = {};
-    protonState.warning = null;
-    protonState.loadError = null;
-    protonState.removeError = "GE-Proton9-27: unlesbar";
+    const scan = useScanStore();
+    const proton = useProtonStore();
+    scan.result = scanResult({ compatToolsInstalled: [makeInstalledTool("GE-Proton9-27")] });
+    proton.releases = [makeRelease("GE-Proton11-5", "GE-Proton11-5-x86_64")];
+    proton.removeError = "GE-Proton9-27: unlesbar";
 
-    const wrapper = mount(ProtonManagerView);
+    const wrapper = mountView();
 
     expect(wrapper.get('[data-testid="remove-error"]').text()).toContain("GE-Proton9-27: unlesbar");
     expect(wrapper.find('[data-testid="releases-error"]').exists()).toBe(false);
     // genau ein alert; der löschfehler wird nicht zusätzlich oben gemeldet.
     expect(wrapper.findAll('[role="alert"]')).toHaveLength(1);
-    wrapper.unmount();
   });
 
   it("zeigt den release-fehler nicht als löschfehler", () => {
     setLocale("de");
-    protonState.installedTools = [makeInstalledTool("GE-Proton9-27")];
-    protonState.releases = [makeRelease("GE-Proton11-5", "GE-Proton11-5-x86_64")];
-    protonState.jobs = {};
-    protonState.warning = null;
-    protonState.removeError = null;
-    protonState.loadError = "keine releases erreichbar";
+    const scan = useScanStore();
+    const proton = useProtonStore();
+    scan.result = scanResult({ compatToolsInstalled: [makeInstalledTool("GE-Proton9-27")] });
+    proton.releases = [makeRelease("GE-Proton11-5", "GE-Proton11-5-x86_64")];
+    proton.loadError = "keine releases erreichbar";
 
-    const wrapper = mount(ProtonManagerView);
+    const wrapper = mountView();
 
     expect(wrapper.get('[data-testid="releases-error"]').text()).toContain(
       "keine releases erreichbar",
     );
     expect(wrapper.find('[data-testid="remove-error"]').exists()).toBe(false);
-    wrapper.unmount();
   });
 
   it("bietet bei extraktionsresten einen entfernen-knopf je rest an", async () => {
     setLocale("de");
-    const prevReserved = confirmState.reserved;
-    confirmState.reserved = false;
-    protonState.loadError = "install fehlgeschlagen";
-    protonState.extractLeftovers = [".protium-extract-123-abc"];
-    protonState.removeLeftover.mockClear();
+    const proton = useProtonStore();
+    const removeLeftover = vi.spyOn(proton, "removeLeftover").mockResolvedValue(undefined);
+    proton.loadError = "install fehlgeschlagen";
+    proton.extractLeftovers = [".protium-extract-123-abc"];
 
-    const wrapper = mount(ProtonManagerView);
+    const wrapper = mountView();
     const btn = wrapper.get('[data-testid="remove-leftover"]');
     expect(btn.text()).toContain(".protium-extract-123-abc");
     await btn.trigger("click");
-    expect(protonState.removeLeftover).toHaveBeenCalledExactlyOnceWith(".protium-extract-123-abc");
-
-    confirmState.reserved = prevReserved;
-    protonState.extractLeftovers = [];
-    protonState.loadError = null;
-    wrapper.unmount();
+    expect(removeLeftover).toHaveBeenCalledExactlyOnceWith(".protium-extract-123-abc");
   });
 });
 
 describe("ProtonManagerView Valve-Protons und Runtimes (F11)", () => {
   it("bindet BuiltinToolsPanel read-only ein und springt beim Klick gefiltert in die Bibliothek", async () => {
     setLocale("de");
-    scanState.builtinProtons = [
-      {
-        internalName: "proton_experimental",
-        displayName: "Proton Experimental",
-        appId: 1493710,
-        sizeBytes: 2048,
-        usedBy: [620],
-      },
-    ];
-    scanState.runtimes = [
-      {
-        appId: 1826330,
-        displayName: "Proton EasyAntiCheat Runtime",
-        sizeBytes: undefined,
-        usedBy: [],
-      },
-    ];
-    uiState.showLibraryForTool.mockClear();
+    const scan = useScanStore();
+    const ui = useUiStore();
+    const showLibraryForTool = vi.spyOn(ui, "showLibraryForTool");
+    scan.result = scanResult({
+      builtinProtonsInstalled: [
+        {
+          internalName: "proton_experimental",
+          displayName: "Proton Experimental",
+          appId: 1493710,
+          sizeBytes: 2048,
+          usedBy: [620],
+        },
+      ],
+      runtimesInstalled: [
+        {
+          appId: 1826330,
+          displayName: "Proton EasyAntiCheat Runtime",
+          sizeBytes: undefined,
+          usedBy: [],
+        },
+      ],
+    });
 
-    try {
-      const wrapper = mount(ProtonManagerView);
-      const panel = wrapper.get('[data-testid="builtin-tools-panel"]');
-      expect(panel.text()).toContain("Proton Experimental");
-      expect(panel.text()).toContain("2.0 KB");
-      expect(panel.text()).toContain("Proton EasyAntiCheat Runtime");
-      expect(panel.text()).toContain("nicht gemessen");
-      expect(panel.findAll("button.rm")).toHaveLength(0);
+    const wrapper = mountView();
+    const panel = wrapper.get('[data-testid="builtin-tools-panel"]');
+    expect(panel.text()).toContain("Proton Experimental");
+    expect(panel.text()).toContain("2.0 KB");
+    expect(panel.text()).toContain("Proton EasyAntiCheat Runtime");
+    expect(panel.text()).toContain("nicht gemessen");
+    expect(panel.findAll("button.rm")).toHaveLength(0);
 
-      await panel.get("button.used").trigger("click");
-      expect(uiState.showLibraryForTool).toHaveBeenCalledExactlyOnceWith("proton_experimental");
-      wrapper.unmount();
-    } finally {
-      scanState.builtinProtons = [];
-      scanState.runtimes = [];
-    }
+    await panel.get("button.used").trigger("click");
+    expect(showLibraryForTool).toHaveBeenCalledExactlyOnceWith("proton_experimental");
   });
 });
 
 describe("ProtonManagerView Prefix-Formatstand-Beleg (F4)", () => {
   it("zeigt 0 explizite Zuordnungen und 2 Prefixe mit diesem Stand getrennt an", () => {
     setLocale("de");
+    const scan = useScanStore();
     const tool = makeInstalledTool("GE-Proton9-27");
-    protonState.installedTools = [tool];
-    scanState.games = [
-      { appId: 100, library: "/lib", compatTool: "default", compatToolSource: "default" },
-      { appId: 200, library: "/lib", compatTool: "default", compatToolSource: "default" },
-    ];
-    scanState.prefixMetaStatus = "ready";
-    scanState.prefixMetaByAppId = {
+    scan.result = scanResult({
+      compatToolsInstalled: [tool],
+      games: [
+        game({ appId: 100, library: "/lib", compatTool: "default", compatToolSource: "default" }),
+        game({ appId: 200, library: "/lib", compatTool: "default", compatToolSource: "default" }),
+      ],
+    });
+    scan.prefixMetaStatus = "ready";
+    scan.prefixMetaByAppId = {
       100: { appId: 100, library: "/lib", state: "ok", toolDir: "GE-Proton9-27" },
       200: { appId: 200, library: "/lib", state: "ok", toolDir: "GE-Proton9-27" },
     };
-    try {
-      const wrapper = mount(ProtonManagerView);
-      expect(wrapper.get(".used.muted").text()).toContain("keine bekannte explizite");
-      expect(wrapper.get('[data-testid="tool-prefix-count"]').text()).toContain(
-        "Prefixes mit diesem Stand: 2",
-      );
-      wrapper.unmount();
-    } finally {
-      scanState.games = [];
-      scanState.prefixMetaStatus = "idle";
-      scanState.prefixMetaByAppId = {};
-    }
+
+    const wrapper = mountView();
+    expect(wrapper.get(".used.muted").text()).toContain("keine bekannte explizite");
+    expect(wrapper.get('[data-testid="tool-prefix-count"]').text()).toContain(
+      "Prefixes mit diesem Stand: 2",
+    );
   });
 
   it("behauptet ohne geladene Prefix-Metadaten kein stilles 0 (Q3)", () => {
     setLocale("de");
-    protonState.installedTools = [makeInstalledTool("GE-Proton9-27")];
-    scanState.prefixMetaStatus = "unavailable";
-    scanState.prefixMetaByAppId = {};
-    try {
-      const wrapper = mount(ProtonManagerView);
-      const text = wrapper.get('[data-testid="tool-prefix-count"]').text();
-      expect(text).toContain("nicht gemessen");
-      expect(text).not.toContain(": 0");
-      wrapper.unmount();
-    } finally {
-      scanState.prefixMetaStatus = "idle";
-    }
+    const scan = useScanStore();
+    scan.result = scanResult({ compatToolsInstalled: [makeInstalledTool("GE-Proton9-27")] });
+    scan.prefixMetaStatus = "unavailable";
+    scan.prefixMetaByAppId = {};
+
+    const wrapper = mountView();
+    const text = wrapper.get('[data-testid="tool-prefix-count"]').text();
+    expect(text).toContain("nicht gemessen");
+    expect(text).not.toContain(": 0");
   });
 });
