@@ -277,10 +277,6 @@ body {
   font-size: var(--text-md);
   cursor: pointer;
 }
-.sel-all:hover:not(:disabled) {
-  color: var(--fg-0);
-  border-color: var(--signal-dim);
-}
 .sel-all:disabled {
   opacity: 0.55;
   cursor: default;
@@ -288,6 +284,10 @@ body {
 .sel-all:focus-visible {
   outline: 2px solid var(--signal);
   outline-offset: 2px;
+}
+.sel-all:hover:not(:disabled) {
+  color: var(--fg-0);
+  border-color: var(--signal-dim);
 }
 
 /* GameDetailDrawer, GameFootprintSection */
@@ -307,10 +307,6 @@ body {
     background 0.15s,
     border-color 0.15s;
 }
-.save:hover:not(:disabled) {
-  background: var(--bg-3);
-  border-color: var(--signal);
-}
 .save:disabled {
   opacity: 0.4;
   cursor: default;
@@ -318,6 +314,10 @@ body {
 .save:focus-visible {
   outline: 2px solid var(--signal);
   outline-offset: 2px;
+}
+.save:hover:not(:disabled) {
+  background: var(--bg-3);
+  border-color: var(--signal);
 }
 
 /* GameDetailDrawer, SelectBox (FR-4): der SelectBox-Trigger trägt die klasse
