@@ -22,7 +22,11 @@ const BLOCKLIST_LOGIC_RANGE = "91-168";
 /** @type {import('@stryker-mutator/api/core').PartialStrykerOptions} */
 const config = {
   testRunner: "vitest",
+  vitest: { configFile: "scripts/vitest.mutation.config.ts" },
   coverageAnalysis: "perTest",
+  ignorePatterns: ["/src-tauri/target", "/dist"],
+  incremental: true,
+  incrementalFile: "reports/mutation/incremental.json",
   mutate: [
     "src/core/**/*.ts",
     "!src/core/blocklist.ts",

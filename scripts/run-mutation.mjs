@@ -3,7 +3,7 @@ import { rmSync } from "node:fs";
 
 let result;
 try {
-  result = spawnSync("stryker", ["run"], { stdio: "inherit" });
+  result = spawnSync("stryker", ["run", ...process.argv.slice(2)], { stdio: "inherit" });
 } finally {
   rmSync(".stryker-tmp", { recursive: true, force: true });
 }

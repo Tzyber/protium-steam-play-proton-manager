@@ -70,7 +70,7 @@ jobs:
           if ! changed=$(git diff --name-only --no-renames "${{ github.event.pull_request.base.sha }}...HEAD"); then
             echo "diff zur PR-basis fehlgeschlagen; mutation laeuft sicherheitshalber" >&2
             echo "mutation=true" >> "$GITHUB_OUTPUT"
-          elif printf '%s\n' "$changed" | grep -Eq '^(package\.json$|package-lock\.json$|src/core/|tests/|stryker\.config\.mjs$|scripts/run-mutation\.mjs$|vitest\.config\.ts$|vitest\.shared\.ts$|src/ui/consequences\.ts$|src/ui/formatError\.ts$|src/ui/sizeSummary\.ts$|src/ui/stores/confirmStore\.ts$|src/ui/stores/cleanupHelpers\.ts$|src/ui/format\.ts$|src/ui/i18n/)'; then
+          elif printf '%s\n' "$changed" | grep -Eq '^(package\.json$|package-lock\.json$|src/core/|tests/|stryker\.config\.mjs$|scripts/run-mutation\.mjs$|scripts/vitest\.mutation\.config\.ts$|vitest\.config\.ts$|vitest\.shared\.ts$|src/ui/consequences\.ts$|src/ui/formatError\.ts$|src/ui/sizeSummary\.ts$|src/ui/stores/confirmStore\.ts$|src/ui/stores/cleanupHelpers\.ts$|src/ui/format\.ts$|src/ui/i18n/)'; then
             echo "mutation=true" >> "$GITHUB_OUTPUT"
           else
             echo "mutation=false" >> "$GITHUB_OUTPUT"
@@ -95,7 +95,18 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - id: stryker-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: reports/mutation/incremental.json
+          key: stryker-${{ hashFiles('stryker.config.mjs', 'scripts/vitest.mutation.config.ts', 'vitest.shared.ts', 'package-lock.json') }}-${{ github.sha }}
+          restore-keys: stryker-${{ hashFiles('stryker.config.mjs', 'scripts/vitest.mutation.config.ts', 'vitest.shared.ts', 'package-lock.json') }}-
       - run: npm run mutation
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main' && steps.stryker-cache.outputs.cache-hit != 'true'
+        with:
+          path: reports/mutation/incremental.json
+          key: stryker-${{ hashFiles('stryker.config.mjs', 'scripts/vitest.mutation.config.ts', 'vitest.shared.ts', 'package-lock.json') }}-${{ github.sha }}
 
   rust:
     runs-on: ubuntu-latest
