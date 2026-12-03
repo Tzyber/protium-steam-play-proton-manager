@@ -276,11 +276,11 @@ rules for the implementation: writes to steam files go through the write gate wi
   and spacing, and neutral status colors; delete path checks for mount
   boundaries on open folders, stricter path and URL checks, and updated
   dependencies
-- [x] v0.12.0: persistent settings and language switcher, read-only expansions
-  (protondb report counts, valve protons, external scan changes, prefix metadata,
-  ge removal check, orphan save hints), bulk updates with diff preview, global
-  default proton setting, selective backup restore, atomic trash restore and
-  reversible prefix resets, plus typed app-error IPC and hardened write/delete paths
+- [x] v0.12.0: persistent settings with language switching, extra library and
+  history insights (protondb trend, valve protons, prefix checks, orphan save
+  hints), batch edits with preview, global default proton setting, selective
+  backup restore, trash restore and reversible prefix resets backed by stricter
+  path and symlink checks
 
 version history lives in the [releases](https://github.com/Tzyber/protium-steam-play-proton-manager/releases).
 

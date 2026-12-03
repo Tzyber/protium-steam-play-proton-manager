@@ -352,11 +352,11 @@ die app blockieren. was sich nicht zuverlässig bestimmen lässt, heißt in der 
   schriftgrößen und abständen sowie neutralen statusfarben; löschpfad mit
   mount-prüfung über geöffnete ordner, engere pfad- und url-prüfungen und
   aktualisierte abhängigkeiten
-- [x] v0.12.0: sprachumschalter und einstellungen, read-only-wellen (protondb-berichte,
-  valve-protons, externe scan-änderungen, prefix-metadaten, ge-entfernungsbeleg,
-  spielstands-hinweise im cleanup), bulk-änderungen mit vorschau, globaler
-  proton-standard, selektives backup-zurückspielen, papierkorb-wiederherstellung
-  und prefix-reset sowie durchgehende app-fehler-ipc und gehärtete schreib-/löschpfade
+- [x] v0.12.0: dauerhafte einstellungen mit sprachumschalter, mehr infos zu
+  protondb, valve-protons, prefix-stand, verlauf und möglichen spielständen;
+  dazu gemeinsames umstellen mehrerer spiele, globaler proton-standard,
+  selektives zurückspielen aus backups, wiederherstellen aus dem papierkorb
+  und reversibler prefix-reset samt gehärteten pfad- und symlink-prüfungen
 
 versionshistorie steht in den [releases](https://github.com/Tzyber/protium-steam-play-proton-manager/releases).
 
