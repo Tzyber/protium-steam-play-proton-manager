@@ -11,10 +11,16 @@ import {
   writeTextFile,
 } from "@tauri-apps/plugin-fs";
 import { ProtiumError } from "../errors.js";
-import { isRecord, validNonNegativeInteger } from "../guards.js";
+import {
+  isCanonicalAccountId,
+  isRecord,
+  parseSafeAppId,
+  validNonNegativeInteger,
+} from "../guards.js";
 import type {
   Cache,
   ConfigBackupEntry,
+  ConfigBackupValues,
   DeleteResult,
   DirEntry,
   DirectorySize,
@@ -28,6 +34,7 @@ import type {
   PendingDeleteInfo,
   Ports,
   PrefixVersion,
+  RestoreTrashResult,
   Settings,
   System,
   TargetArch,
@@ -137,6 +144,52 @@ export function parseEnvironmentSnapshot(raw: unknown): EnvironmentSnapshot {
   };
 }
 
+function parseCanonicalStringMap(value: unknown): Record<string, string> | null {
+  if (!isRecord(value)) return null;
+  const out: Record<string, string> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    const appId = parseSafeAppId(key);
+    if (appId === null || String(appId) !== key || typeof entry !== "string") {
+      return null;
+    }
+    out[key] = entry;
+  }
+  return out;
+}
+
+function invalidConfigBackupValues(): ProtiumError {
+  return new ProtiumError("unreadable", "unreadable", "invalid config backup values");
+}
+
+/** Wire-Validierung für `read_config_backup_values`: nur bekannte Varianten,
+ *  kanonische AppID-Keys, String-Werte und positive numerische Account-IDs. */
+export function parseConfigBackupValues(raw: unknown): ConfigBackupValues {
+  if (!isRecord(raw)) throw invalidConfigBackupValues();
+  if (raw.kind === "config") {
+    if (raw.globalDefault !== null && typeof raw.globalDefault !== "string") {
+      throw invalidConfigBackupValues();
+    }
+    const compatMappings = parseCanonicalStringMap(raw.compatMappings);
+    if (compatMappings === null) throw invalidConfigBackupValues();
+    return {
+      kind: "config",
+      globalDefault: raw.globalDefault,
+      compatMappings,
+    };
+  }
+  if (raw.kind === "localconfig") {
+    if (!isCanonicalAccountId(raw.accountId)) throw invalidConfigBackupValues();
+    const launchOptions = parseCanonicalStringMap(raw.launchOptions);
+    if (launchOptions === null) throw invalidConfigBackupValues();
+    return {
+      kind: "localconfig",
+      accountId: raw.accountId,
+      launchOptions,
+    };
+  }
+  throw invalidConfigBackupValues();
+}
+
 const system: System = {
   geTargetArch: () => invoke<TargetArch>("ge_target_arch"),
   discoverSteamEnvironment: async () =>
@@ -147,6 +200,8 @@ const system: System = {
   // rust liefert serde-camelCase direkt (isDirectory); einen zweiten wire-namen
   // für denselben eintrag gibt es nicht mehr (P10a/FR-4).
   listTrashEntries: (library) => invoke<TrashListing>("list_trash_entries", { library }),
+  restoreTrashEntry: (library, entryName) =>
+    invoke<RestoreTrashResult>("restore_trash_entry", { library, entryName }),
   pathIdentity: (path) =>
     invoke<{ realpath: string; dev: string; ino: string }>("path_identity", { path }),
   installGeProton: (params) =>
@@ -187,6 +242,22 @@ const system: System = {
       appId,
       toolName,
     }),
+  saveGlobalDefaultCompatTool: (steamRoot, toolName) =>
+    invoke<WriteResult>("save_global_default_compat_tool", {
+      steamRoot,
+      toolName,
+    }),
+  saveCompatToolsBulk: (steamRoot, entries) =>
+    invoke<WriteResult>("save_compat_tools_bulk", {
+      steamRoot,
+      entries,
+    }),
+  saveLaunchOptionsBulk: (steamRoot, accountId, entries) =>
+    invoke<WriteResult>("save_launch_options_bulk", {
+      steamRoot,
+      accountId,
+      entries,
+    }),
   // eigener command statt plugin-opener: dessen PATH-lookup nimmt im appimage
   // das gebündelte xdg-open, das auf kde-systemen lautlos scheitert.
   openExternal: (url) => invoke<void>("open_external", { url }),
@@ -195,6 +266,8 @@ const system: System = {
   readPrefixVersions: (entries) => invoke<PrefixVersion[]>("read_prefix_versions", { entries }),
   inspectOrphanSaves: (entries) => invoke<OrphanSaveHint[]>("inspect_orphan_saves", { entries }),
   listConfigBackups: () => invoke<ConfigBackupEntry[]>("list_config_backups"),
+  readConfigBackupValues: async (fileName) =>
+    parseConfigBackupValues(await invoke<unknown>("read_config_backup_values", { fileName })),
   openBackupsFolder: () => invoke<void>("open_backups_folder"),
   logDiagnostic: (level, message) => invoke<void>("log_diagnostic", { level, message }),
   appVersion: () => getVersion(),

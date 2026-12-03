@@ -329,6 +329,7 @@ describe("a11y Gate: Dialoge und Live-Regionen", () => {
     walk(uiRoot);
 
     const expectedAncestors: Record<string, string[]> = {
+      "components/BackupRestoreDialog.vue": [".dialog"],
       "components/CleanupRow.vue": [".row"],
       "components/FilterBar.vue": [".search", ".seg"],
       "components/GameDetailDrawer.vue": [".drawer"],

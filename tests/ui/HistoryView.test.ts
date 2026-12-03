@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { mount } from "@vue/test-utils";
+import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { defineComponent } from "vue";
 import { setLocale, t } from "../../src/ui/i18n";
 import { useScanStore } from "../../src/ui/stores/scanStore";
 import { useUiStore } from "../../src/ui/stores/uiStore";
@@ -134,5 +135,136 @@ describe("HistoryView", () => {
     expect(source).toContain("overflow-y: auto;");
     expect(source).toContain("overscroll-behavior: contain;");
     expect(source).toMatch(/\.log\s*\{[\s\S]*overflow:\s*auto;/);
+  });
+
+  it.each([
+    ["de", "Compat-Tools (Massenänderung)", "Startoptionen (Massenänderung), Account 113451388"],
+    ["en", "compat tools (bulk)", "launch options (bulk), account 113451388"],
+  ] as const)(
+    "zeigt Bulk-Backups in %s lokalisiert ohne Dateinamen an",
+    async (locale, expectedCompat, expectedLaunch) => {
+      setLocale(locale);
+      listConfigBackups.mockResolvedValue([
+        {
+          fileName: "config-bulk-1789062744050.vdf",
+          kind: "config",
+          targetId: "bulk",
+          timestampMs: 1789062744050,
+          sizeBytes: 8192,
+        },
+        {
+          fileName: "localconfig-113451388-bulk-1789062744099.vdf",
+          kind: "localconfig",
+          targetId: "113451388-bulk",
+          timestampMs: 1789062744099,
+          sizeBytes: 16384,
+        },
+      ]);
+      readLogTail.mockResolvedValue("");
+
+      const wrapper = mount(HistoryView);
+      await vi.waitFor(() => expect(wrapper.findAll(".entries li")).toHaveLength(2));
+
+      const labels = wrapper.findAll(".entries .entry-main").map((el) => el.text());
+      expect(labels).toEqual([expectedCompat, expectedLaunch]);
+      expect(wrapper.text()).not.toContain(".vdf");
+    },
+  );
+
+  it("zeigt den globalen Proton-Standard lokalisiert an", async () => {
+    listConfigBackups.mockResolvedValue([
+      {
+        fileName: "config-default-1789062744050.vdf",
+        kind: "config",
+        targetId: "default",
+        timestampMs: 1789062744050,
+        sizeBytes: 4096,
+      },
+    ]);
+    readLogTail.mockResolvedValue("");
+
+    const wrapper = mount(HistoryView);
+    await vi.waitFor(() => expect(wrapper.findAll(".entries li")).toHaveLength(1));
+
+    expect(wrapper.find(".entries .entry-main").text()).toBe(
+      t("history.snapshotCompatToolDefault"),
+    );
+    expect(wrapper.text()).not.toContain(".vdf");
+  });
+
+  const restoreDialogStub = defineComponent({
+    name: "RestoreDialogStub",
+    props: { backup: { type: Object, required: true } },
+    emits: ["close", "restored", "refresh"],
+    template: `<div data-testid="restore-stub">{{ backup.fileName }}</div>`,
+  });
+
+  function mountWithDialogStub() {
+    return mount(HistoryView, {
+      global: { stubs: { BackupRestoreDialog: restoreDialogStub } },
+    });
+  }
+
+  it("öffnet je Stand einen Wiederherstellungsdialog mit dem Backup", async () => {
+    listConfigBackups.mockResolvedValue([
+      {
+        fileName: "config-620-1789062744050.vdf",
+        kind: "config",
+        targetId: "620",
+        timestampMs: 1789062744050,
+        sizeBytes: 4096,
+      },
+    ]);
+    readLogTail.mockResolvedValue("");
+
+    const wrapper = mountWithDialogStub();
+    await vi.waitFor(() => expect(wrapper.findAll(".entries li")).toHaveLength(1));
+
+    const button = wrapper.get('[data-testid="restore-open-config-620-1789062744050.vdf"]');
+    expect(button.text()).toBe(t("history.restoreAction"));
+    expect(button.attributes("aria-label")).toBe(
+      t("history.restoreEntryLabel", {
+        label: t("history.snapshotCompatTool", { id: "620" }),
+      }),
+    );
+    expect(wrapper.find('[data-testid="restore-stub"]').exists()).toBe(false);
+
+    await button.trigger("click");
+
+    const dialog = wrapper.findComponent(restoreDialogStub);
+    expect(dialog.props("backup").fileName).toBe("config-620-1789062744050.vdf");
+
+    dialog.vm.$emit("refresh");
+    await flushPromises();
+    expect(listConfigBackups).toHaveBeenCalledTimes(2);
+
+    dialog.vm.$emit("close");
+    await flushPromises();
+    expect(wrapper.find('[data-testid="restore-stub"]').exists()).toBe(false);
+  });
+
+  it("lädt die Stände nach dem Zurückspielen neu und meldet die Anzahl", async () => {
+    listConfigBackups.mockResolvedValue([
+      {
+        fileName: "config-620-1789062744050.vdf",
+        kind: "config",
+        targetId: "620",
+        timestampMs: 1789062744050,
+        sizeBytes: 4096,
+      },
+    ]);
+    readLogTail.mockResolvedValue("");
+
+    const wrapper = mountWithDialogStub();
+    await vi.waitFor(() => expect(wrapper.findAll(".entries li")).toHaveLength(1));
+    await wrapper.get('[data-testid="restore-open-config-620-1789062744050.vdf"]').trigger("click");
+    const dialog = wrapper.findComponent(restoreDialogStub);
+
+    dialog.vm.$emit("restored", 2);
+    await flushPromises();
+
+    expect(useUiStore().notification?.message).toBe(t("restore.restored", { n: 2 }));
+    expect(listConfigBackups).toHaveBeenCalledTimes(2);
+    expect(wrapper.find('[data-testid="restore-stub"]').exists()).toBe(false);
   });
 });

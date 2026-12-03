@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   applyOwnWriteToSnapshot,
   buildScanSnapshot,
@@ -9,6 +9,7 @@ import {
   hashLaunchOptions,
   parseScanSnapshot,
   recordOwnWriteInCache,
+  recordOwnWritesInCache,
   SCAN_SNAPSHOT_CACHE_KEY,
   sha256Hex,
 } from "../../src/core/scanDiff.js";
@@ -374,5 +375,139 @@ describe("scanDiff", () => {
     await expect(
       recordOwnWriteInCache(brokenCache, "/steam", "123", { appId: 620, launchOptions: "x" }),
     ).resolves.toBeUndefined();
+  });
+
+  it("wendet einen globalen Standard-Patch nur auf nicht-explizite Spiele an", async () => {
+    const cache = memCache();
+    const scan = scanResult({
+      steamRoot: "/home/alice/.steam",
+      steamUserId: "123",
+      defaultCompatTool: null,
+      games: [
+        game({
+          appId: 620,
+          compatTool: "GE-Proton9-27",
+          compatToolSource: "explicit",
+        }),
+        game({ appId: 730, compatTool: "default", compatToolSource: "unavailable" }),
+        game({ appId: 570, compatTool: "default", compatToolSource: "unavailable" }),
+      ],
+    });
+    await compareAndPersistScanSnapshot(cache, scan, () => 1_000);
+    const setSpy = vi.spyOn(cache, "set");
+
+    await recordOwnWritesInCache(cache, scan.steamRoot, scan.steamUserId, [
+      { globalDefaultCompatTool: "proton_experimental" },
+    ]);
+    expect(setSpy).toHaveBeenCalledTimes(1);
+    const snap = parseScanSnapshot(await cache.get(SCAN_SNAPSHOT_CACHE_KEY));
+    expect(snap?.defaultCompatTool).toBe("proton_experimental");
+    expect(snap?.games["620"]?.compatTool).toBe("GE-Proton9-27");
+    expect(snap?.games["620"]?.compatToolSource).toBe("explicit");
+    expect(snap?.games["730"]?.compatToolSource).toBe("default");
+    expect(snap?.games["570"]?.compatToolSource).toBe("default");
+
+    await recordOwnWritesInCache(cache, scan.steamRoot, scan.steamUserId, [
+      { globalDefaultCompatTool: null },
+    ]);
+    const removed = parseScanSnapshot(await cache.get(SCAN_SNAPSHOT_CACHE_KEY));
+    expect(removed?.defaultCompatTool).toBeNull();
+    expect(removed?.games["730"]?.compatToolSource).toBe("unavailable");
+    expect(removed?.games["620"]?.compatToolSource).toBe("explicit");
+  });
+
+  it("schreibt mehrere eigene Writes in genau einem Cache-Schreibvorgang", async () => {
+    const cache = memCache();
+    const scan = scanResult({
+      steamRoot: "/home/alice/.steam",
+      steamUserId: "123",
+      games: [
+        game({
+          appId: 620,
+          compatTool: "proton_9",
+          compatToolSource: "explicit",
+          launchOptions: "alt %command%",
+        }),
+        game({ appId: 730, compatTool: "default", compatToolSource: "default" }),
+      ],
+    });
+    await compareAndPersistScanSnapshot(cache, scan, () => 1_000);
+    const setSpy = vi.spyOn(cache, "set");
+
+    await recordOwnWritesInCache(cache, scan.steamRoot, scan.steamUserId, [
+      { appId: 620, compatTool: { value: "GE-Proton9-27", source: "explicit" } },
+      { appId: 730, launchOptions: "-novid" },
+      { appId: 999, launchOptions: "unbekanntes Spiel" },
+    ]);
+
+    expect(setSpy).toHaveBeenCalledTimes(1);
+    const snap = parseScanSnapshot(await cache.get(SCAN_SNAPSHOT_CACHE_KEY));
+    expect(snap?.games["620"]?.compatTool).toBe("GE-Proton9-27");
+    expect(snap?.games["730"]?.launchOptionsHash).toBe(hashLaunchOptions("-novid"));
+
+    // kein Treffer im Snapshot → kein Schreibvorgang
+    await recordOwnWritesInCache(cache, scan.steamRoot, scan.steamUserId, [
+      { appId: 999, launchOptions: "unbekanntes Spiel" },
+    ]);
+    expect(setSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("serialisiert parallele recordOwnWritesInCache-Aufrufe ohne Patch-Verlust", async () => {
+    const store = new Map<string, string>();
+    const cache = {
+      async get(k: string) {
+        await Promise.resolve();
+        return store.get(k) ?? null;
+      },
+      async set(k: string, v: string) {
+        await Promise.resolve();
+        store.set(k, v);
+      },
+    };
+    const scan = scanResult({
+      steamRoot: "/home/alice/.steam",
+      steamUserId: "123",
+      games: [
+        game({ appId: 620, compatTool: "default", compatToolSource: "default" }),
+        game({ appId: 730, launchOptions: undefined }),
+      ],
+    });
+    await compareAndPersistScanSnapshot(cache, scan, () => 1_000);
+
+    await Promise.all([
+      recordOwnWriteInCache(cache, scan.steamRoot, scan.steamUserId, {
+        appId: 620,
+        compatTool: { value: "GE-Proton9-27", source: "explicit" },
+      }),
+      recordOwnWriteInCache(cache, scan.steamRoot, scan.steamUserId, {
+        appId: 730,
+        launchOptions: "-novid",
+      }),
+    ]);
+
+    const snap = parseScanSnapshot(await cache.get(SCAN_SNAPSHOT_CACHE_KEY));
+    expect(snap?.games["620"]?.compatTool).toBe("GE-Proton9-27");
+    expect(snap?.games["730"]?.launchOptionsHash).toBe(hashLaunchOptions("-novid"));
+  });
+
+  it("überschreibt bei globalem Standard-Patch keine unbekannten Spiele bei unklarem compatConfigStatus", async () => {
+    const cache = memCache();
+    const scan = scanResult({
+      steamRoot: "/home/alice/.steam",
+      steamUserId: "123",
+      compatConfigStatus: "unreadable",
+      defaultCompatTool: null,
+      games: [game({ appId: 730, compatTool: "unknown", compatToolSource: "unavailable" })],
+    });
+    await compareAndPersistScanSnapshot(cache, scan, () => 1_000);
+
+    await recordOwnWritesInCache(cache, scan.steamRoot, scan.steamUserId, [
+      { globalDefaultCompatTool: "proton_experimental" },
+    ]);
+
+    const snap = parseScanSnapshot(await cache.get(SCAN_SNAPSHOT_CACHE_KEY));
+    expect(snap?.defaultCompatTool).toBe("proton_experimental");
+    expect(snap?.games["730"]?.compatTool).toBe("unknown");
+    expect(snap?.games["730"]?.compatToolSource).toBe("unavailable");
   });
 });

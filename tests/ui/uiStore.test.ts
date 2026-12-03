@@ -79,6 +79,18 @@ describe("uiStore modal-zähler (V2)", () => {
     ui.closeExplanation();
     expect(ui.explanationCount).toBe(0);
   });
+
+  it("zählt generische modaldialoge getrennt von erklär-dialogen", () => {
+    const ui = useUiStore();
+
+    ui.openModal();
+    expect(ui.modalCount).toBe(1);
+    expect(ui.explanationCount).toBe(0);
+
+    ui.closeModal();
+    ui.closeModal();
+    expect(ui.modalCount).toBe(0);
+  });
 });
 
 describe("uiStore ansichtswechsel und auswahl (Review V2)", () => {

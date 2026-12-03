@@ -13,7 +13,7 @@ import { t } from "../i18n";
 import { ports } from "../ports";
 import { combineErrors } from "./cleanupHelpers";
 import { deleteOrphans, readOrphanNames, scanOrphans } from "./cleanupOrphans";
-import { deleteTrashEntries, scanTrash } from "./cleanupTrash";
+import { deleteTrashEntries, restoreTrashEntry, scanTrash } from "./cleanupTrash";
 
 /** cache-key für die dauerhaft ignorierten toten library-pfade */
 const IGNORED_MISSING_KEY = "cleanup:ignored-missing-libs";
@@ -45,6 +45,7 @@ export const useCleanupStore = defineStore("cleanup", {
     incompleteDeletionsUnreadable: [] as string[],
     scanning: false,
     deleting: new Set<string>(),
+    restoring: new Set<string>(),
     orphanError: null as string | null,
     trashError: null as string | null,
     blockedBySkipped: false,
@@ -192,6 +193,7 @@ export const useCleanupStore = defineStore("cleanup", {
     resetForLibraryScan() {
       this._orphanScanGeneration += 1;
       this._trashScanGeneration += 1;
+      this.restoring.clear();
       this.clearOrphanState();
       this.clearTrashState();
     },
@@ -264,6 +266,10 @@ export const useCleanupStore = defineStore("cleanup", {
       onConfirmed?: (paths: string[]) => void,
     ) {
       return deleteTrashEntries(this, entries, remainder, onConfirmed);
+    },
+
+    restoreTrashEntry(entry: TrashEntry, onRestored?: (path: string) => void) {
+      return restoreTrashEntry(this, entry, onRestored);
     },
 
     async emptyTrash(onConfirmed?: (paths: string[]) => void) {

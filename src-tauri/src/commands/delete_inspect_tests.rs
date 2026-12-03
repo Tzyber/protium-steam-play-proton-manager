@@ -336,6 +336,7 @@ fn delete_enums_tragen_die_bisherigen_wire_namen() {
         (DeleteTargetType::Trash, "trash"),
         (DeleteTargetType::CompatTool, "compatTool"),
         (DeleteTargetType::ExtractLeftover, "extractLeftover"),
+        (DeleteTargetType::GamePrefix, "gamePrefix"),
     ] {
         assert_eq!(
             wire_unit_variant(value.serialize(WireSerializer).unwrap()),
@@ -927,6 +928,246 @@ fn inspect_extract_leftover_prueft_muster_ort_symlink_und_aktiven_install() {
     )
     .unwrap_err();
     assert!(active_err.has_code(errcode::BLOCKED), "{active_err}");
+
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn inspect_game_prefix_akzeptiert_installiertes_spiel_und_schuetzt_blocklist_und_randfaelle() {
+    let root = wsg_fixture("inspect-game-prefix");
+    let steam = root.join("steam");
+    let config_dir = steam.join("config");
+    let steamapps = steam.join("steamapps");
+    std::fs::create_dir_all(&config_dir).unwrap();
+    std::fs::create_dir_all(&steamapps).unwrap();
+    let canonical_steam = std::fs::canonicalize(&steam).unwrap();
+    let lf_vdf = format!(
+        "\"libraryfolders\"\n{{\n\t\"0\"\n\t{{\n\t\t\"path\"\t\t\"{}\"\n\t}}\n}}",
+        canonical_steam.display()
+    );
+    std::fs::write(config_dir.join("libraryfolders.vdf"), lf_vdf).unwrap();
+
+    // 1. Happy Path: installiertes Spiel 620 mit compatdata/620
+    crate::commands::test_util::write_appmanifest(&steamapps, 620);
+    let prefix_620 = steamapps.join("compatdata/620");
+    std::fs::create_dir_all(prefix_620.join("pfx")).unwrap();
+    let canonical_owned = canonical_steam.clone();
+    let scope = move |path: &Path| path.starts_with(&canonical_owned);
+
+    let ok = inspect_deletion_target(
+        canonical_steam.to_str().unwrap(),
+        DeleteTargetType::GamePrefix,
+        prefix_620.to_str().unwrap(),
+        &scope,
+    )
+    .expect("installiertes spiel muss als gamePrefix inspiziert werden");
+    assert_eq!(ok.target_type, DeleteTargetType::GamePrefix);
+    assert_eq!(ok.consequences.len(), 1);
+    assert_eq!(ok.consequences[0].action, DeleteAction::Trash);
+    assert_eq!(ok.consequences[0].affected_app_ids, Some(vec![620]));
+    assert!(ok.consequences[0].description.contains("reset"));
+
+    // 2. Fehlendes Manifest -> BLOCKED (nicht NOT_AN_ORPHAN)
+    let no_manifest = steamapps.join("compatdata/999");
+    std::fs::create_dir_all(&no_manifest).unwrap();
+    let err_no_manifest = inspect_deletion_target(
+        canonical_steam.to_str().unwrap(),
+        DeleteTargetType::GamePrefix,
+        no_manifest.to_str().unwrap(),
+        &scope,
+    )
+    .unwrap_err();
+    assert!(
+        err_no_manifest.has_code(errcode::BLOCKED),
+        "fehlendes manifest erwartet blocked, bekam {err_no_manifest}"
+    );
+
+    // 3. Alle 21 geschuetzten Steam-App-IDs (inkl. 228980) -> BLOCKED (auch mit Manifest!)
+    assert_eq!(PROTECTED_STEAM_APP_IDS.len(), 21);
+    for &protected_id in PROTECTED_STEAM_APP_IDS {
+        crate::commands::test_util::write_appmanifest(&steamapps, protected_id);
+        let dir = steamapps.join(format!("compatdata/{protected_id}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let err = inspect_deletion_target(
+            canonical_steam.to_str().unwrap(),
+            DeleteTargetType::GamePrefix,
+            dir.to_str().unwrap(),
+            &scope,
+        )
+        .unwrap_err();
+        assert!(
+            err.has_code(errcode::BLOCKED),
+            "protected id {protected_id}: {err}"
+        );
+    }
+
+    // 4. appId 0 -> INVALID_VALUE
+    let zero_dir = steamapps.join("compatdata/0");
+    std::fs::create_dir_all(&zero_dir).unwrap();
+    let err_zero = inspect_deletion_target(
+        canonical_steam.to_str().unwrap(),
+        DeleteTargetType::GamePrefix,
+        zero_dir.to_str().unwrap(),
+        &scope,
+    )
+    .unwrap_err();
+    assert!(err_zero.has_code(errcode::INVALID_VALUE), "{err_zero}");
+
+    // 5. Unterpfad /pfx -> BLOCKED_LOCATION
+    let err_subpath = inspect_deletion_target(
+        canonical_steam.to_str().unwrap(),
+        DeleteTargetType::GamePrefix,
+        prefix_620.join("pfx").to_str().unwrap(),
+        &scope,
+    )
+    .unwrap_err();
+    assert!(
+        err_subpath.has_code(errcode::BLOCKED_LOCATION),
+        "{err_subpath}"
+    );
+
+    // 6. shadercache/620 -> UNSUPPORTED_TARGET
+    let shader_dir = steamapps.join("shadercache/620");
+    std::fs::create_dir_all(&shader_dir).unwrap();
+    let err_shader = inspect_deletion_target(
+        canonical_steam.to_str().unwrap(),
+        DeleteTargetType::GamePrefix,
+        shader_dir.to_str().unwrap(),
+        &scope,
+    )
+    .unwrap_err();
+    assert!(
+        err_shader.has_code(errcode::UNSUPPORTED_TARGET),
+        "{err_shader}"
+    );
+
+    // 7. Symlink -> SYMLINK_REJECTED
+    #[cfg(unix)]
+    {
+        crate::commands::test_util::write_appmanifest(&steamapps, 730);
+        let sym_target = root.join("outside-730");
+        std::fs::create_dir_all(&sym_target).unwrap();
+        let sym_dir = steamapps.join("compatdata/730");
+        std::os::unix::fs::symlink(&sym_target, &sym_dir).unwrap();
+        let err_sym = inspect_deletion_target(
+            canonical_steam.to_str().unwrap(),
+            DeleteTargetType::GamePrefix,
+            sym_dir.to_str().unwrap(),
+            &scope,
+        )
+        .unwrap_err();
+        assert!(err_sym.has_code(errcode::SYMLINK_REJECTED), "{err_sym}");
+    }
+
+    // 8. Nicht gelistete Library (im Snapshot-Scope, aber nicht in libraryfolders.vdf) -> LIBRARY_NOT_LISTED
+    let unlisted_lib = canonical_steam.join("unlisted-sub-lib");
+    let unlisted_steamapps = unlisted_lib.join("steamapps");
+    crate::commands::test_util::write_appmanifest(&unlisted_steamapps, 620);
+    let unlisted_prefix = unlisted_steamapps.join("compatdata/620");
+    std::fs::create_dir_all(&unlisted_prefix).unwrap();
+    let err_unlisted = inspect_deletion_target(
+        canonical_steam.to_str().unwrap(),
+        DeleteTargetType::GamePrefix,
+        unlisted_prefix.to_str().unwrap(),
+        &scope,
+    )
+    .unwrap_err();
+    assert!(
+        err_unlisted.has_code(errcode::LIBRARY_NOT_LISTED),
+        "{err_unlisted}"
+    );
+
+    // 9. Fuehrende Null (compatdata/0620) -> INVALID_VALUE
+    let leading_zero = steamapps.join("compatdata/0620");
+    std::fs::create_dir_all(&leading_zero).unwrap();
+    let err_leading_zero = inspect_deletion_target(
+        canonical_steam.to_str().unwrap(),
+        DeleteTargetType::GamePrefix,
+        leading_zero.to_str().unwrap(),
+        &scope,
+    )
+    .unwrap_err();
+    assert!(
+        err_leading_zero.has_code(errcode::INVALID_VALUE),
+        "{err_leading_zero}"
+    );
+
+    // 10. Regulaere Datei statt Verzeichnis (compatdata/621) -> NOT_A_DIRECTORY
+    crate::commands::test_util::write_appmanifest(&steamapps, 621);
+    let regular_file = steamapps.join("compatdata/621");
+    std::fs::write(&regular_file, b"not-a-dir").unwrap();
+    let err_file = inspect_deletion_target(
+        canonical_steam.to_str().unwrap(),
+        DeleteTargetType::GamePrefix,
+        regular_file.to_str().unwrap(),
+        &scope,
+    )
+    .unwrap_err();
+    assert!(err_file.has_code(errcode::NOT_A_DIRECTORY), "{err_file}");
+
+    // 11. Externe gelistete Library (Happy Path) + Cross-Library-Sperre (BLOCKED) + Symlink-steamapps
+    let ext_lib = canonical_steam.join("ext-lib");
+    let ext_steamapps = ext_lib.join("steamapps");
+    std::fs::create_dir_all(ext_steamapps.join("compatdata/700")).unwrap();
+    crate::commands::test_util::write_appmanifest(&ext_steamapps, 700);
+    // Prefix 620 in ext_lib, obwohl Manifest 620 nur in Haupt-Library liegt -> BLOCKED
+    let cross_prefix = ext_steamapps.join("compatdata/620");
+    std::fs::create_dir_all(&cross_prefix).unwrap();
+
+    let updated_vdf = format!(
+        "\"libraryfolders\"\n{{\n\t\"0\"\n\t{{\n\t\t\"path\"\t\t\"{}\"\n\t}}\n\t\"1\"\n\t{{\n\t\t\"path\"\t\t\"{}\"\n\t}}\n}}",
+        canonical_steam.display(),
+        ext_lib.display()
+    );
+    std::fs::write(config_dir.join("libraryfolders.vdf"), updated_vdf).unwrap();
+
+    let ext_ok = inspect_deletion_target(
+        canonical_steam.to_str().unwrap(),
+        DeleteTargetType::GamePrefix,
+        ext_steamapps.join("compatdata/700").to_str().unwrap(),
+        &scope,
+    )
+    .expect("externe gelistete library muss mit lokalem manifest gelingen");
+    assert_eq!(ext_ok.consequences[0].affected_app_ids, Some(vec![700]));
+
+    let err_cross = inspect_deletion_target(
+        canonical_steam.to_str().unwrap(),
+        DeleteTargetType::GamePrefix,
+        cross_prefix.to_str().unwrap(),
+        &scope,
+    )
+    .unwrap_err();
+    assert!(err_cross.has_code(errcode::BLOCKED), "{err_cross}");
+
+    #[cfg(unix)]
+    {
+        let lib_symlink = canonical_steam.join("sym-lib");
+        let lib_sym_target = canonical_steam.join("sym-lib-real/steamapps");
+        std::fs::create_dir_all(lib_sym_target.join("compatdata/800")).unwrap();
+        crate::commands::test_util::write_appmanifest(&lib_sym_target, 800);
+        std::fs::create_dir_all(&lib_symlink).unwrap();
+        std::os::unix::fs::symlink(&lib_sym_target, lib_symlink.join("steamapps")).unwrap();
+        let sym_vdf = format!(
+            "\"libraryfolders\"\n{{\n\t\"0\"\n\t{{\n\t\t\"path\"\t\t\"{}\"\n\t}}\n\t\"1\"\n\t{{\n\t\t\"path\"\t\t\"{}\"\n\t}}\n}}",
+            canonical_steam.display(),
+            lib_symlink.display()
+        );
+        std::fs::write(config_dir.join("libraryfolders.vdf"), sym_vdf).unwrap();
+
+        let sym_target_prefix = lib_symlink.join("steamapps/compatdata/800");
+        let err_sym_apps = inspect_deletion_target(
+            canonical_steam.to_str().unwrap(),
+            DeleteTargetType::GamePrefix,
+            sym_target_prefix.to_str().unwrap(),
+            &scope,
+        )
+        .unwrap_err();
+        assert!(
+            err_sym_apps.has_code(errcode::SYMLINK_REJECTED)
+                || err_sym_apps.has_code(errcode::UNAVAILABLE),
+            "{err_sym_apps}"
+        );
+    }
 
     let _ = std::fs::remove_dir_all(root);
 }

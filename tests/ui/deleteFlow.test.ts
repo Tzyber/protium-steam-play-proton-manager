@@ -183,4 +183,35 @@ describe("runDeleteFlow", () => {
     expect(onUnexpectedError).toHaveBeenCalledTimes(1);
     expect(useConfirmStore().reserved).toBe(false);
   });
+
+  it("bricht bestätigte ausführung ohne executeDelete ab und räumt auf, wenn isCurrent() im dialog false wird", async () => {
+    let current = true;
+    const onConfirmed = vi.fn();
+    const onExecuted = vi.fn();
+    const afterExecute = vi.fn();
+    const onCleanup = vi.fn();
+
+    await runDeleteFlow({
+      items: ["stale-after-confirm"],
+      isCurrent: () => current,
+      prepareItem: async (id) => ({ token: `tok-${id}` }),
+      buildDialog: () => ({ title: "t", message: "m" }),
+      onConfirmed,
+      onExecuted,
+      afterExecute,
+      onCleanup,
+    });
+
+    expect(useConfirmStore().pending).not.toBeNull();
+    current = false;
+    await useConfirmStore().confirm();
+
+    expect(onConfirmed).not.toHaveBeenCalled();
+    expect(mockExecuteDelete).not.toHaveBeenCalled();
+    expect(mockCancelDelete).toHaveBeenCalledExactlyOnceWith("tok-stale-after-confirm");
+    expect(onExecuted).not.toHaveBeenCalled();
+    expect(afterExecute).not.toHaveBeenCalled();
+    expect(onCleanup).toHaveBeenCalledTimes(1);
+    expect(useConfirmStore().reserved).toBe(false);
+  });
 });

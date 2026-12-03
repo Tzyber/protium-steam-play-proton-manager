@@ -4,6 +4,12 @@
 /** Prüft vor `parseSafeAppId`, ob eine App-ID nur Ziffern enthält. */
 export const NUMERIC_RE = /^\d+$/;
 
+/** Positive kanonische Steam3-Account-ID (Spiegel zu `write_gate::is_valid_account_id`):
+ *  nur ASCII-Ziffern, keine führende Null (schließt "", "0", "0123", "+1" aus). */
+export function isCanonicalAccountId(value: unknown): value is string {
+  return typeof value === "string" && NUMERIC_RE.test(value) && !value.startsWith("0");
+}
+
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }

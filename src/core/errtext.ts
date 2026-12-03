@@ -53,6 +53,7 @@ const CODE_KINDS: Record<string, ProtiumErrorKind> = {
   // das abgelaufene; invalid-id bleibt unknown (syntaktisch falsche ID).
   "token-unknown": "blocked",
   "target-changed": "blocked",
+  "target-already-exists": "blocked",
   "unsupported-target": "blocked",
   "not-an-orphan": "blocked",
   "library-not-listed": "blocked",
@@ -62,15 +63,16 @@ const CODE_KINDS: Record<string, ProtiumErrorKind> = {
   cancelled: "unavailable",
   "checksum-failed": "incomplete",
   "download-active": "unavailable",
-  // nur TS-seitig (manifest.ts, cleanupHelpers.ts), nicht in errcode.rs. vorher
-  // fehlten sie hier, dadurch fiel parseError auf "unknown" zurück und die
-  // klasse ging als gespeicherter roh-string verloren. die aufnahme macht
-  // scan-warnungsdetails sichtbar; gewollt, sonst verlöre das detail seine
-  // klassifikation (Q-03).
+  // nur TS-seitig (manifest.ts, cleanupHelpers.ts, configStore.ts), nicht in
+  // errcode.rs. vorher fehlten sie hier, dadurch fiel parseError auf "unknown"
+  // zurück und die klasse ging als gespeicherter roh-string verloren. die
+  // aufnahme macht scan-warnungsdetails sichtbar; gewollt, sonst verlöre das
+  // detail seine klassifikation (Q-03).
   "size-invalid": "incomplete",
   "size-missing": "incomplete",
   "manifest-missing-appstate": "unreadable",
   "manifest-invalid-appid": "incomplete",
+  "bulk-busy": "blocked",
   incomplete: "incomplete",
   unreadable: "unreadable",
   unavailable: "unavailable",

@@ -9,6 +9,8 @@ const props = defineProps<{
   options: { value: string; label: string }[];
   modelValue: string;
   id?: string;
+  disabled?: boolean;
+  ariaLabel?: string;
 }>();
 
 const emit = defineEmits<{
@@ -27,6 +29,11 @@ const selectedLabel = computed(
   () => props.options.find((o) => o.value === props.modelValue)?.label ?? props.modelValue,
 );
 
+function toggle() {
+  if (props.disabled) return;
+  open.value = !open.value;
+}
+
 function select(value: string) {
   emit("update:modelValue", value);
   open.value = false;
@@ -35,6 +42,7 @@ function select(value: string) {
 }
 
 function onBtnKeydown(e: KeyboardEvent) {
+  if (props.disabled) return;
   if (e.key === "Tab") {
     open.value = false;
   } else if (e.key === "Escape" && open.value) {
@@ -98,6 +106,13 @@ function onClickOutside(e: MouseEvent) {
   open.value = false;
 }
 
+watch(
+  () => props.disabled,
+  (isDisabled) => {
+    if (isDisabled) open.value = false;
+  },
+);
+
 watch(open, (v) => {
   if (v) document.addEventListener("click", onClickOutside, true);
   else document.removeEventListener("click", onClickOutside, true);
@@ -116,10 +131,12 @@ onBeforeUnmount(() => {
 			:id="triggerId"
 			type="button"
 			class="sb-btn control mono"
+			:disabled="props.disabled"
+			:aria-label="props.ariaLabel"
 			:aria-expanded="open"
 			aria-haspopup="listbox"
 			:aria-controls="open ? listboxId : undefined"
-			@click="open = !open"
+			@click="toggle"
 			@keydown="onBtnKeydown"
 		>
 			<span class="sb-label">{{ selectedLabel }}</span>
@@ -169,6 +186,7 @@ onBeforeUnmount(() => {
 	transition: transform 0.15s;
 }
 .sb-btn[aria-expanded="true"] .sb-chevron { transform: rotate(180deg); }
+.sb-btn:disabled { opacity: 0.45; cursor: default; }
 
 .sb-list {
 	position: absolute;

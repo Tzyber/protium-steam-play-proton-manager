@@ -339,4 +339,32 @@ describe("localizeConsequences", () => {
       ),
     ).toEqual(["Permanently delete incomplete extraction leftover .protium-extract-123-abc"]);
   });
+
+  it("gamePrefix nutzt lokalisierten reset-text mit spielnamen oder app-id", () => {
+    const info = pending({
+      targetType: "gamePrefix",
+      targetPath: "/lib/steamapps/compatdata/620",
+      consequences: [
+        {
+          path: "/lib/steamapps/compatdata/620",
+          action: "trash",
+          description: "backend text",
+          affectedAppIds: [620],
+        },
+      ],
+    });
+
+    setLocale("de");
+    expect(localizeConsequences(info, "Portal 2")).toEqual([
+      "Prefix von Portal 2 zurücksetzen (in den Papierkorb verschieben)",
+    ]);
+    expect(localizeConsequences(info)).toEqual([
+      "Prefix von 620 zurücksetzen (in den Papierkorb verschieben)",
+    ]);
+
+    setLocale("en");
+    expect(localizeConsequences(info, "Portal 2")).toEqual([
+      "Reset prefix of Portal 2 (move to trash)",
+    ]);
+  });
 });

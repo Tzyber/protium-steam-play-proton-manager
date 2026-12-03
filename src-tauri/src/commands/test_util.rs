@@ -1,4 +1,4 @@
-use serde::ser::{self, Impossible, Serialize, SerializeStruct, Serializer};
+use serde::ser::{self, Impossible, Serialize, SerializeMap, SerializeStruct, Serializer};
 
 // gemeinsame fixture-helper der command-tests: tempdir-fixtures für
 // state-, trash- und write-gate-tests.
@@ -165,6 +165,8 @@ mod funktion_body_tests {
 // Präsenz und Wert der Felder, nicht der JSON-Typ; ein eigenes Crate für
 // den Test wäre unverhältnismäßig. Er stand vorher in `measure_tests.rs`
 // und wird seit FR-8 von den delete-inspect-Tests mitgenutzt.
+// Seit F2 unterstützt er auch Maps (BTreeMap-Mappings und intern getaggte
+// Enum-Varianten); Integer-Schlüssel werden wie in JSON zu Dezimal-Strings.
 #[derive(Debug, PartialEq)]
 pub(super) enum WireValue {
     Object(Vec<(String, WireValue)>),
@@ -196,6 +198,49 @@ pub(super) struct WireStruct {
     fields: Vec<(String, WireValue)>,
 }
 
+/// Map-Sammler des Wire-Vertrags: sammelt (Schlüssel, Wert)-Paare in der
+/// Einfügereihenfolge. Vergleiche, die auf Reihenfolge bestehen, sortieren
+/// die Felder im Test.
+pub(super) struct WireMap {
+    entries: Vec<(String, WireValue)>,
+    pending_key: Option<String>,
+}
+
+impl SerializeMap for WireMap {
+    type Ok = WireValue;
+    type Error = WireError;
+
+    fn serialize_key<T: ?Sized + Serialize>(&mut self, key: &T) -> Result<(), Self::Error> {
+        let key = match key.serialize(WireSerializer)? {
+            WireValue::String(text) => text,
+            WireValue::Number(value) => value.to_string(),
+            other => {
+                return Err(WireError(format!(
+                    "map key weder string noch zahl: {other:?}"
+                )))
+            }
+        };
+        self.pending_key = Some(key);
+        Ok(())
+    }
+
+    fn serialize_value<T: ?Sized + Serialize>(&mut self, value: &T) -> Result<(), Self::Error> {
+        let key = self
+            .pending_key
+            .take()
+            .ok_or_else(|| WireError("map value ohne key".to_string()))?;
+        self.entries.push((key, value.serialize(WireSerializer)?));
+        Ok(())
+    }
+
+    fn end(self) -> Result<Self::Ok, Self::Error> {
+        if self.pending_key.is_some() {
+            return Err(WireError("map key ohne value".to_string()));
+        }
+        Ok(WireValue::Object(self.entries))
+    }
+}
+
 impl SerializeStruct for WireStruct {
     type Ok = WireValue;
     type Error = WireError;
@@ -222,7 +267,7 @@ impl Serializer for WireSerializer {
     type SerializeTuple = Impossible<Self::Ok, Self::Error>;
     type SerializeTupleStruct = Impossible<Self::Ok, Self::Error>;
     type SerializeTupleVariant = Impossible<Self::Ok, Self::Error>;
-    type SerializeMap = Impossible<Self::Ok, Self::Error>;
+    type SerializeMap = WireMap;
     type SerializeStruct = WireStruct;
     type SerializeStructVariant = Impossible<Self::Ok, Self::Error>;
 
@@ -373,7 +418,10 @@ impl Serializer for WireSerializer {
     }
 
     fn serialize_map(self, _len: Option<usize>) -> Result<Self::SerializeMap, Self::Error> {
-        Err(WireError("map unsupported".to_string()))
+        Ok(WireMap {
+            entries: Vec::new(),
+            pending_key: None,
+        })
     }
 
     fn serialize_struct(

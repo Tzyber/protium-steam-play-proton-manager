@@ -44,9 +44,15 @@ const drawerOpen = computed(() => {
 });
 
 watch(
-  () => [confirm.pending !== null, drawerOpen.value, ui.explanationCount > 0] as const,
-  ([confirmOpen, gameOpen, explanationOpen]) => {
-    ui.inertMain = confirmOpen || gameOpen || explanationOpen;
+  () =>
+    [
+      confirm.pending !== null,
+      drawerOpen.value,
+      ui.explanationCount > 0,
+      ui.modalCount > 0,
+    ] as const,
+  ([confirmOpen, gameOpen, explanationOpen, modalOpen]) => {
+    ui.inertMain = confirmOpen || gameOpen || explanationOpen || modalOpen;
   },
   { immediate: true },
 );

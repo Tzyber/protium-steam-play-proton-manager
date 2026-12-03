@@ -87,8 +87,19 @@ export async function runDeleteFlow<Item, Prepared extends PreparedDeleteToken>(
     options.buildDialog(prepared),
     {
       onSuccess: async () => {
+        if (!current()) {
+          cancelPrepared();
+          runCleanup();
+          return;
+        }
         options.onConfirmed?.(prepared);
-        for (const p of prepared) {
+        for (const [i, p] of prepared.entries()) {
+          if (!current()) {
+            for (const remaining of prepared.slice(i)) {
+              void ports.system.cancelDelete(remaining.token).catch(() => {});
+            }
+            break;
+          }
           try {
             await ports.system.executeDelete(p.token);
             if (current()) options.onExecuted?.(p);

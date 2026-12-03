@@ -90,7 +90,7 @@ onBeforeUnmount(() => {
   backdrop-filter: blur(2px);
   display: grid;
   place-items: center;
-  z-index: 50;
+  z-index: 60;
 }
 .dialog {
   width: min(var(--dialog-w), calc(100vw - 2 * var(--space-5)));

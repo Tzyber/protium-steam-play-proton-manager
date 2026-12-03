@@ -30,6 +30,7 @@ const CODE_KEYS: Record<string, Key> = {
   "token-expired": "errors.codes.tokenExpired",
   "token-unknown": "errors.codes.tokenUnknown",
   "target-changed": "errors.codes.targetChanged",
+  "target-already-exists": "errors.codes.targetAlreadyExists",
   "unsupported-target": "errors.codes.unsupportedTarget",
   "not-an-orphan": "errors.codes.notAnOrphan",
   "library-not-listed": "errors.codes.libraryNotListed",
@@ -50,6 +51,7 @@ const CODE_KEYS: Record<string, Key> = {
   // codes-einträge.
   "no-scan-result": "errors.noScanResult",
   "no-steam-account": "errors.noSteamAccount",
+  "bulk-busy": "errors.codes.bulkBusy",
 };
 
 const KIND_KEYS: Record<string, Key> = {

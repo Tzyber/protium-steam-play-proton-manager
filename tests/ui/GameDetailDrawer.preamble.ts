@@ -18,6 +18,7 @@ const {
   uiState: rawUiState,
   configState,
   cleanupState: rawCleanupState,
+  confirmState: rawConfirmState,
   measureGameFootprintMock,
 } = vi.hoisted(() => ({
   scanState: {
@@ -28,6 +29,7 @@ const {
     status: "done" as "idle" | "scanning" | "done" | "not-found" | "error",
     scanGeneration: 1,
     protonDbRemaining: 0,
+    markPrefixMissing: vi.fn(),
   },
   uiState: {
     selectedAppId: 42 as number | null,
@@ -41,6 +43,7 @@ const {
   configState: {
     saveLaunchOptions: vi.fn(async (): Promise<WriteResult> => "unchanged"),
     saveCompatTool: vi.fn(async (): Promise<WriteResult> => "unchanged"),
+    saveGlobalDefaultCompatTool: vi.fn(async (): Promise<WriteResult> => "unchanged"),
   },
   cleanupState: {
     scanning: false,
@@ -50,12 +53,24 @@ const {
     trashUnavailable: false,
     incompleteDeletions: [] as { type: string }[],
     incompleteDeletionsUnreadable: [] as string[],
+    scanTrash: vi.fn(async () => {}),
+  },
+  confirmState: {
+    pending: null as { title: string; message: string; confirmLabel?: string } | null,
+    busy: false,
+    reserved: false,
+    reserve: vi.fn(() => 1),
+    release: vi.fn(() => true),
+    ask: vi.fn(() => true),
+    cancel: vi.fn(),
+    confirm: vi.fn(async () => {}),
   },
   measureGameFootprintMock: vi.fn(),
 }));
 const scanState = reactive(rawScanState);
 const uiState = reactive(rawUiState);
 const cleanupState = reactive(rawCleanupState);
+const confirmState = reactive(rawConfirmState);
 
 /** Setzt die geteilten Zustände beider Drawer-Testdateien auf den
  *  Ausgangsstand zurück (D-02); die identischen beforeEach-Blöcke liegen
@@ -78,6 +93,16 @@ export function resetDrawerMocks(): void {
   cleanupState.trashUnavailable = false;
   cleanupState.incompleteDeletions = [];
   cleanupState.incompleteDeletionsUnreadable = [];
+  cleanupState.scanTrash.mockReset().mockResolvedValue(undefined);
+  scanState.markPrefixMissing.mockReset();
+  confirmState.pending = null;
+  confirmState.busy = false;
+  confirmState.reserved = false;
+  confirmState.reserve.mockReset().mockReturnValue(1);
+  confirmState.release.mockReset().mockReturnValue(true);
+  confirmState.ask.mockReset().mockReturnValue(true);
+  confirmState.cancel.mockReset();
+  confirmState.confirm.mockReset().mockResolvedValue(undefined);
   measureGameFootprintMock.mockReset();
 }
 
@@ -86,6 +111,15 @@ vi.mock("../../src/core/adapters/tauri", () => ({
     system: {
       openExternal: vi.fn(async () => {}),
       openPrefixFolder: vi.fn(async () => {}),
+      prepareDelete: vi.fn(async () => ({
+        token: "tok",
+        expiresAt: Date.now() + 300_000,
+        targetType: "gamePrefix",
+        targetPath: "",
+        consequences: [],
+      })),
+      executeDelete: vi.fn(async () => ({ deletedPath: "" })),
+      cancelDelete: vi.fn(async () => {}),
     },
   },
 }));
@@ -107,6 +141,9 @@ vi.mock("../../src/ui/stores/configStore", () => ({
 }));
 vi.mock("../../src/ui/stores/cleanupStore", () => ({
   useCleanupStore: () => cleanupState,
+}));
+vi.mock("../../src/ui/stores/confirmStore", () => ({
+  useConfirmStore: () => confirmState,
 }));
 // async-fabriken mit dynamischem import: so liegen die stubs in einer datei,
 // ohne dass hoisting von vi.mock ihre initialisierung überholen kann (N-1).

@@ -692,24 +692,33 @@ fn write_gate_erkennt_nur_config_dateien_unter_dem_root() {
     let flatpak = root.join("flatpak-steam");
     assert!(is_steam_config_path(
         &steam.join("config/config.vdf"),
-        &steam
+        &steam,
+        ExpectedConfigTarget::Config,
     ));
     assert!(is_steam_config_path(
         &steam.join("userdata/123/config/localconfig.vdf"),
-        &steam
+        &steam,
+        ExpectedConfigTarget::Localconfig { account_id: "123" },
     ));
     assert!(is_steam_config_path(
         &flatpak.join("config/config.vdf"),
-        &flatpak
+        &flatpak,
+        ExpectedConfigTarget::Config,
     ));
     assert!(!is_steam_config_path(
         &flatpak.join("config/config.vdf"),
-        &steam
+        &steam,
+        ExpectedConfigTarget::Config,
     ));
-    assert!(!is_steam_config_path(&steam.join("etc/evil"), &steam));
+    assert!(!is_steam_config_path(
+        &steam.join("etc/evil"),
+        &steam,
+        ExpectedConfigTarget::Config,
+    ));
     assert!(!is_steam_config_path(
         &steam.join("userdata/abc/config/localconfig.vdf"),
-        &steam
+        &steam,
+        ExpectedConfigTarget::Localconfig { account_id: "abc" },
     ));
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -731,7 +740,11 @@ fn write_gate_akzeptiert_kanonisierten_steam_symlink_alias() {
 
     let canonical = std::fs::canonicalize(alias.join("config/config.vdf")).unwrap();
     let allowed = std::fs::canonicalize(&native_root).unwrap();
-    assert!(is_steam_config_path(&canonical, &allowed));
+    assert!(is_steam_config_path(
+        &canonical,
+        &allowed,
+        ExpectedConfigTarget::Config
+    ));
 
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -952,6 +965,7 @@ fn config_write_uebernimmt_nur_die_besitzerrechte_des_originals() {
         let result = apply_write_gate(
             &target,
             &steam,
+            ExpectedConfigTarget::Config,
             &cache,
             |ts| format!("config-620-{ts}.vdf"),
             &mut reader,
@@ -987,6 +1001,7 @@ fn backup_retention_haelt_max_5_pro_ziel_und_behalt_das_gerade_geschriebene() {
     let result = apply_write_gate(
         &target,
         &steam,
+        ExpectedConfigTarget::Config,
         &cache,
         |ts| format!("config-620-{ts}.vdf"),
         &mut reader,
@@ -1043,6 +1058,7 @@ fn backup_retention_haelt_max_200_pro_kind_und_schont_fremde_dateien() {
     let result = apply_write_gate(
         &target,
         &steam,
+        ExpectedConfigTarget::Config,
         &cache,
         |ts| format!("config-888-{ts}.vdf"),
         &mut reader,
@@ -1092,6 +1108,7 @@ fn backup_prune_fehler_laesst_apply_write_gate_written_zurueckgeben() {
     let result = apply_write_gate(
         &target,
         &steam,
+        ExpectedConfigTarget::Config,
         &cache,
         |ts| format!("config-620-{ts}.vdf"),
         &mut reader,
@@ -1122,6 +1139,7 @@ fn backup_retention_haelt_das_gerade_geschriebene_auch_bei_zukunftsstempeln() {
     let result = apply_write_gate(
         &target,
         &steam,
+        ExpectedConfigTarget::Config,
         &cache,
         |ts| format!("config-620-{ts}.vdf"),
         &mut reader,
@@ -1143,4 +1161,225 @@ fn backup_retention_haelt_das_gerade_geschriebene_auch_bei_zukunftsstempeln() {
             && !name.starts_with("config-620-9000000")));
 
     let _ = std::fs::remove_dir_all(steam.parent().unwrap());
+}
+
+/// S-13.3 / Auflage B-3: `is_steam_config_path` unterscheidet `config.vdf` von
+/// `localconfig.vdf` und bindet an die erwartete Account-ID.
+#[test]
+fn write_gate_trennt_config_und_localconfig_sowie_fremde_accounts() {
+    let root = wsg_fixture("expected-config-target");
+    let steam = root.join("Steam");
+    let config = steam.join("config/config.vdf");
+    let local_123 = steam.join("userdata/123/config/localconfig.vdf");
+    let local_456 = steam.join("userdata/456/config/localconfig.vdf");
+
+    assert!(!is_steam_config_path(
+        &local_123,
+        &steam,
+        ExpectedConfigTarget::Config,
+    ));
+    assert!(!is_steam_config_path(
+        &config,
+        &steam,
+        ExpectedConfigTarget::Localconfig { account_id: "123" },
+    ));
+    assert!(!is_steam_config_path(
+        &local_456,
+        &steam,
+        ExpectedConfigTarget::Localconfig { account_id: "123" },
+    ));
+    for invalid in ["0", "0123", "+123", "abc", ""] {
+        assert!(
+            !is_steam_config_path(
+                &steam.join(format!("userdata/{invalid}/config/localconfig.vdf")),
+                &steam,
+                ExpectedConfigTarget::Localconfig {
+                    account_id: invalid
+                },
+            ),
+            "ungueltiger account {invalid} darf nicht akzeptiert werden"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// S-13.3 / Auflage B-3: Cross-File- und Cross-Account-Symlinks scheitern im
+/// Write-Gate mit `NOT_A_STEAM_CONFIG`, ohne das verlinkte Ziel zu mutieren.
+#[cfg(target_os = "linux")]
+#[test]
+fn write_gate_lehnt_cross_file_und_cross_account_symlinks_ab() {
+    let (home, cache, steam) = wsg_env("cross-config-symlink");
+    let config = steam.join("config/config.vdf");
+    let local_123 = steam.join("userdata/123/config/localconfig.vdf");
+    let local_456 = steam.join("userdata/456/config/localconfig.vdf");
+    std::fs::create_dir_all(local_456.parent().unwrap()).unwrap();
+    std::fs::write(
+        &local_456,
+        "\"UserLocalConfigStore\" { \"account\" \"456\" }\n",
+    )
+    .unwrap();
+
+    let config_before = std::fs::read_to_string(&config).unwrap();
+    let local_123_before = std::fs::read_to_string(&local_123).unwrap();
+    let local_456_before = std::fs::read_to_string(&local_456).unwrap();
+
+    let mut reader = || Ok(false);
+
+    // 1. config/config.vdf -> userdata/123/config/localconfig.vdf
+    let err = apply_write_gate(
+        &local_123,
+        &steam,
+        ExpectedConfigTarget::Config,
+        &cache,
+        |ts| format!("config-620-{ts}.vdf"),
+        &mut reader,
+        |_| Ok(Some("mutated".to_string())),
+    )
+    .unwrap_err();
+    assert_eq!(err, errcode::AppError::new(errcode::NOT_A_STEAM_CONFIG));
+    assert_eq!(
+        std::fs::read_to_string(&local_123).unwrap(),
+        local_123_before
+    );
+
+    // 2. userdata/123/config/localconfig.vdf -> config/config.vdf
+    let err = apply_write_gate(
+        &config,
+        &steam,
+        ExpectedConfigTarget::Localconfig { account_id: "123" },
+        &cache,
+        |ts| format!("localconfig-123-{ts}.vdf"),
+        &mut reader,
+        |_| Ok(Some("mutated".to_string())),
+    )
+    .unwrap_err();
+    assert_eq!(err, errcode::AppError::new(errcode::NOT_A_STEAM_CONFIG));
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), config_before);
+
+    // 3. userdata/123/config/localconfig.vdf -> userdata/456/config/localconfig.vdf
+    let err = apply_write_gate(
+        &local_456,
+        &steam,
+        ExpectedConfigTarget::Localconfig { account_id: "123" },
+        &cache,
+        |ts| format!("localconfig-123-{ts}.vdf"),
+        &mut reader,
+        |_| Ok(Some("mutated".to_string())),
+    )
+    .unwrap_err();
+    assert_eq!(err, errcode::AppError::new(errcode::NOT_A_STEAM_CONFIG));
+    assert_eq!(
+        std::fs::read_to_string(&local_456).unwrap(),
+        local_456_before
+    );
+    assert!(!cache.join("backups").exists());
+
+    let _ = std::fs::remove_dir_all(home.parent().unwrap());
+}
+
+/// F3 / Auflage A-2: Bulk-Backups (`config-bulk-<ts>.vdf` und
+/// `localconfig-<acc>-bulk-<ts>.vdf`) haben eigene Retention-Slots (max. 5)
+/// und werden getrennt von Einzel-Backups bereinigt.
+#[cfg(target_os = "linux")]
+#[test]
+fn backup_retention_bereinigt_bulk_backups_pro_ziel_getrennt() {
+    let (home, cache, _steam) = wsg_env("backup-retention-bulk");
+    let backups_dir = cache.join("backups");
+    std::fs::create_dir_all(&backups_dir).unwrap();
+
+    for ts in 1..=6u64 {
+        std::fs::write(backups_dir.join(format!("config-bulk-{ts}.vdf")), "old").unwrap();
+        std::fs::write(
+            backups_dir.join(format!("localconfig-123-bulk-{ts}.vdf")),
+            "old",
+        )
+        .unwrap();
+    }
+    for ts in 1..=2u64 {
+        std::fs::write(backups_dir.join(format!("config-620-{ts}.vdf")), "single").unwrap();
+        std::fs::write(
+            backups_dir.join(format!("localconfig-123-{ts}.vdf")),
+            "single",
+        )
+        .unwrap();
+    }
+
+    let mut unlink = fd::unlink_at;
+    prune_backups_in_dir_with_unlink(&cache, "config-bulk-6.vdf", &mut unlink).unwrap();
+
+    let mut entries: Vec<String> = std::fs::read_dir(&backups_dir)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    entries.sort();
+
+    let config_bulk: Vec<_> = entries
+        .iter()
+        .filter(|name| name.starts_with("config-bulk-"))
+        .collect();
+    let local_bulk: Vec<_> = entries
+        .iter()
+        .filter(|name| name.starts_with("localconfig-123-bulk-"))
+        .collect();
+    assert_eq!(config_bulk.len(), 5, "{entries:?}");
+    assert!(!entries.contains(&"config-bulk-1.vdf".to_string()));
+    assert!(entries.contains(&"config-bulk-2.vdf".to_string()));
+    assert!(entries.contains(&"config-bulk-6.vdf".to_string()));
+    assert_eq!(local_bulk.len(), 5, "{entries:?}");
+    assert!(!entries.contains(&"localconfig-123-bulk-1.vdf".to_string()));
+    assert!(entries.contains(&"localconfig-123-bulk-2.vdf".to_string()));
+    assert!(entries.contains(&"localconfig-123-bulk-6.vdf".to_string()));
+    // Einzel-Backups bleiben in ihren eigenen Slots unangetastet.
+    assert!(entries.contains(&"config-620-1.vdf".to_string()));
+    assert!(entries.contains(&"config-620-2.vdf".to_string()));
+    assert!(entries.contains(&"localconfig-123-1.vdf".to_string()));
+    assert!(entries.contains(&"localconfig-123-2.vdf".to_string()));
+
+    let _ = std::fs::remove_dir_all(home.parent().unwrap());
+}
+
+/// F3 Paket B: `config-default-<ts>.vdf` hat mit `target_id = "default"` einen
+/// eigenen Retention-Slot und verdrängt keine App-Backups.
+#[test]
+fn backup_retention_bereinigt_default_backups_getrennt() {
+    let (home, cache, _steam) = wsg_env("backup-retention-default");
+    let backups_dir = cache.join("backups");
+    std::fs::create_dir_all(&backups_dir).unwrap();
+
+    for ts in 1..=6u64 {
+        std::fs::write(backups_dir.join(format!("config-default-{ts}.vdf")), "old").unwrap();
+    }
+    for ts in 1..=2u64 {
+        std::fs::write(backups_dir.join(format!("config-620-{ts}.vdf")), "single").unwrap();
+    }
+
+    let mut unlink = fd::unlink_at;
+    prune_backups_in_dir_with_unlink(&cache, "config-default-6.vdf", &mut unlink).unwrap();
+
+    let entries: Vec<String> = std::fs::read_dir(&backups_dir)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        entries
+            .iter()
+            .filter(|name| name.starts_with("config-default-"))
+            .count(),
+        5,
+        "{entries:?}"
+    );
+    assert!(!entries.contains(&"config-default-1.vdf".to_string()));
+    assert!(entries.contains(&"config-default-6.vdf".to_string()));
+    assert_eq!(
+        entries
+            .iter()
+            .filter(|name| name.starts_with("config-620-"))
+            .count(),
+        2,
+        "{entries:?}"
+    );
+
+    let _ = std::fs::remove_dir_all(home.parent().unwrap());
 }

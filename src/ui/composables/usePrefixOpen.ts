@@ -39,7 +39,7 @@ interface PrefixOpenContext {
   saving: boolean;
 }
 
-const samePrefixOpenContext = sameContext<PrefixOpenContext>([
+export const samePrefixContext = sameContext<PrefixOpenContext>([
   "appId",
   "library",
   "launchOptions",
@@ -49,7 +49,10 @@ const samePrefixOpenContext = sameContext<PrefixOpenContext>([
   "saving",
 ]);
 
-export function usePrefixOpen(game: Readonly<Ref<Game | null>>, saving: Readonly<Ref<boolean>>) {
+export function createPrefixContext(
+  game: Readonly<Ref<Game | null>>,
+  saving: Readonly<Ref<boolean>>,
+) {
   const scan = useScanStore();
   const context = computed<PrefixOpenContext>(() => ({
     appId: game.value?.appId,
@@ -60,18 +63,6 @@ export function usePrefixOpen(game: Readonly<Ref<Game | null>>, saving: Readonly
     launchConfigStatus: scan.result?.launchConfigStatus,
     saving: saving.value,
   }));
-  const result = shallowRef<PrefixResult | null>(null);
-  const state = computed<PrefixOpenState>(() => result.value?.state ?? "idle");
-  const errorKey = computed<Key>(() => result.value?.errorKey ?? FALLBACK_KEY);
-  // sync: auch A/B/A innerhalb eines Ticks macht die alte Anfrage dauerhaft
-  // ungültig, weil jeder wechsel die offene anfrage aus dem slot nimmt.
-  watch(
-    context,
-    (current, previous) => {
-      if (!samePrefixOpenContext(current, previous)) result.value = null;
-    },
-    { flush: "sync" },
-  );
   const disabledReason = computed<Key | null>(() => {
     if (!game.value || !scan.result || scan.status !== "done") return "drawer.prefixScanPending";
     if (saving.value) return "drawer.prefixSaving";
@@ -80,6 +71,23 @@ export function usePrefixOpen(game: Readonly<Ref<Game | null>>, saving: Readonly
     }
     return hasExternalCompatdata(game.value.launchOptions) ? "drawer.prefixExternal" : null;
   });
+  return { scan, context, disabledReason };
+}
+
+export function usePrefixOpen(game: Readonly<Ref<Game | null>>, saving: Readonly<Ref<boolean>>) {
+  const { context, disabledReason } = createPrefixContext(game, saving);
+  const result = shallowRef<PrefixResult | null>(null);
+  const state = computed<PrefixOpenState>(() => result.value?.state ?? "idle");
+  const errorKey = computed<Key>(() => result.value?.errorKey ?? FALLBACK_KEY);
+  // sync: auch A/B/A innerhalb eines Ticks macht die alte Anfrage dauerhaft
+  // ungültig, weil jeder wechsel die offene anfrage aus dem slot nimmt.
+  watch(
+    context,
+    (current, previous) => {
+      if (!samePrefixContext(current, previous)) result.value = null;
+    },
+    { flush: "sync" },
+  );
 
   async function open(): Promise<void> {
     const current = game.value;

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { BLOCKLIST, isManifestToolName } from "../../src/core/blocklist.js";
+import { MAX_BULK_WRITE_ENTRIES } from "../../src/core/bulkPreview.js";
 import { DELETE_CLAIM_PREFIX } from "../../src/core/cleanup.js";
 import { EXTRACT_TEMP_PREFIX } from "../../src/core/compat.js";
 import { parseError } from "../../src/core/errtext.js";
@@ -45,6 +46,14 @@ describe("TypeScript-/Rust-Spiegelwerte", () => {
 
     expect(MAX_BINARY_VDF_DEPTH).toBe(64);
     expect(shortcuts).toContain("const MAX_BINARY_VDF_DEPTH: usize = 64;");
+  });
+
+  it("bindet das Bulk-Write-Limit an die Rust-Konstante", () => {
+    const steam = readFileSync(join(repo, "src-tauri/src/commands/steam.rs"), "utf8");
+    expect(MAX_BULK_WRITE_ENTRIES).toBe(500);
+    expect(steam).toContain(
+      `pub(super) const MAX_BULK_WRITE_ENTRIES: usize = ${MAX_BULK_WRITE_ENTRIES};`,
+    );
   });
 
   it("bindet das Delete-Claim-Präfix an die Rust-Pipeline", () => {
@@ -269,6 +278,22 @@ describe("TypeScript-/Rust-Spiegelwerte", () => {
     expect(deleteOps).toContain("pub const DELETE_TOKEN_TTL_SECS: u64 = 300;");
   });
 
+  it("bindet PROTECTED_STEAM_APP_IDS in Rust bidirektional an die komplette TS-Blocklist (E-1)", () => {
+    const deleteInspect = readFileSync(
+      join(repo, "src-tauri/src/commands/delete_inspect.rs"),
+      "utf8",
+    );
+    const blockMatch = deleteInspect.match(
+      /pub\(crate\) const PROTECTED_STEAM_APP_IDS: &\[u32\] = &\[([\s\S]*?)\];/,
+    );
+    expect(blockMatch, "PROTECTED_STEAM_APP_IDS muss in delete_inspect.rs stehen").not.toBeNull();
+    const rustIds = [...(blockMatch?.[1] ?? "").matchAll(/\d+/g)].map((m) => Number(m[0]));
+    const tsIds = BLOCKLIST.map((entry) => entry.appId);
+
+    expect(new Set(rustIds).size, "Duplikate in PROTECTED_STEAM_APP_IDS").toBe(rustIds.length);
+    expect([...rustIds].sort((a, b) => a - b)).toEqual([...tsIds].sort((a, b) => a - b));
+  });
+
   it("bindet jeden Rust-Fehlercode an Klasse und Text der Oberflaeche", () => {
     // Die Codes liegen in vier Stellen (errcode.rs, CODE_KINDS, CODE_KEYS,
     // i18n de/en). Der Test haelt sie zusammen: ein neuer Code ohne
@@ -308,6 +333,7 @@ describe("TypeScript-/Rust-Spiegelwerte", () => {
       "token-expired": "blocked",
       "token-unknown": "blocked",
       "target-changed": "blocked",
+      "target-already-exists": "blocked",
       "unsupported-target": "blocked",
       "not-a-directory": "unreadable",
       "symlink-rejected": "blocked",
@@ -350,18 +376,20 @@ describe("TypeScript-/Rust-Spiegelwerte", () => {
     }
   });
 
-  // Q-03-Regressionsschutz: diese vier Codes existieren NUR auf der TS-Seite
-  // (manifest.ts, cleanupHelpers.ts) und stehen nicht in errcode.rs. Der Test
-  // oben ueber die Rust-Codes kann sie deshalb nicht abdecken. Faellt hier ein
-  // Code aus CODE_KINDS, CODE_KEYS oder der i18n, ginge die Klasse verloren und
-  // parseError fiele beim gespeicherten Rohstring der Scan-Warnungen still auf
-  // "unknown" zurueck (Detail dann ohne Uebersetzung).
-  it("haelt die vier TS-only-Fehlercodes klassifiziert und uebersetzt (Q-03)", () => {
+  // Q-03-Regressionsschutz: diese fuenf Codes existieren NUR auf der TS-Seite
+  // (manifest.ts, cleanupHelpers.ts, configStore.ts) und stehen nicht in
+  // errcode.rs. Der Test oben ueber die Rust-Codes kann sie deshalb nicht
+  // abdecken. Faellt hier ein Code aus CODE_KINDS, CODE_KEYS oder der i18n,
+  // ginge die Klasse verloren und parseError fiele beim gespeicherten Rohstring
+  // der Scan-Warnungen still auf "unknown" zurueck (Detail dann ohne
+  // Uebersetzung).
+  it("haelt die fuenf TS-only-Fehlercodes klassifiziert und uebersetzt (Q-03)", () => {
     const expected: Record<string, string> = {
       "size-invalid": "incomplete",
       "size-missing": "incomplete",
       "manifest-missing-appstate": "unreadable",
       "manifest-invalid-appid": "incomplete",
+      "bulk-busy": "blocked",
     };
 
     setLocale("de");

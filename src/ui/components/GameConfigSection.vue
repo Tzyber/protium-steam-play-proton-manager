@@ -22,6 +22,9 @@ defineProps<{
   prefixState: "idle" | "opening" | "opened" | "failed";
   prefixErrorKey: Key;
   prefixDisabledReason: Key | null;
+  prefixResetState: "idle" | "resetting" | "done" | "failed";
+  prefixResetError: string | null;
+  prefixResetBusy: boolean;
 }>();
 
 const compatSelected = defineModel<string>("compatSelected", { required: true });
@@ -31,6 +34,7 @@ const emit = defineEmits<{
   "save-compat": [];
   "save-launch": [];
   "open-prefix": [];
+  "reset-prefix": [];
 }>();
 </script>
 
@@ -113,19 +117,39 @@ const emit = defineEmits<{
     </ul>
   </div>
 
-  <div class="prefix-actions" :aria-busy="prefixState === 'opening'">
-    <button
-      class="save"
-      data-testid="prefix-open"
-      type="button"
-      :disabled="prefixDisabledReason !== null || prefixState === 'opening'"
-      :aria-describedby="prefixDisabledReason ? 'prefix-disabled-reason' : undefined"
-      @click="emit('open-prefix')"
-    >
-      {{ t(prefixState === 'opening' ? 'drawer.prefixOpening' : 'drawer.prefixOpen') }}
-    </button>
+  <div class="prefix-actions" :aria-busy="prefixState === 'opening' || prefixResetState === 'resetting'">
+    <div class="prefix-action-row">
+      <button
+        class="save"
+        data-testid="prefix-open"
+        type="button"
+        :disabled="prefixDisabledReason !== null || prefixState === 'opening'"
+        :aria-describedby="prefixDisabledReason ? 'prefix-disabled-reason' : undefined"
+        @click="emit('open-prefix')"
+      >
+        {{ t(prefixState === 'opening' ? 'drawer.prefixOpening' : 'drawer.prefixOpen') }}
+      </button>
+      <button
+        class="save"
+        data-testid="prefix-reset"
+        type="button"
+        :disabled="prefixDisabledReason !== null || prefixResetState === 'resetting' || prefixResetBusy"
+        :aria-describedby="prefixDisabledReason ? 'prefix-disabled-reason' : undefined"
+        @click="emit('reset-prefix')"
+      >
+        {{ t(prefixResetState === 'resetting' ? 'drawer.prefixResetting' : 'drawer.prefixReset') }}
+      </button>
+    </div>
     <p v-if="prefixDisabledReason" id="prefix-disabled-reason" class="hint" data-testid="prefix-reason" role="status">{{ t(prefixDisabledReason) }}</p>
     <p v-if="prefixState === 'opened' || prefixState === 'failed'" class="hint" data-testid="prefix-status" :role="prefixState === 'failed' ? 'alert' : 'status'">{{ t(prefixState === 'opened' ? 'drawer.prefixOpened' : prefixErrorKey) }}</p>
+    <p
+      v-if="prefixResetState === 'done' || (prefixResetState === 'failed' && prefixResetError)"
+      class="hint"
+      data-testid="prefix-reset-status"
+      :role="prefixResetState === 'failed' ? 'alert' : 'status'"
+    >
+      {{ prefixResetState === 'done' ? t('drawer.prefixResetDone') : prefixResetError }}
+    </p>
   </div>
 </template>
 
@@ -145,6 +169,7 @@ const emit = defineEmits<{
 }
 
 .prefix-actions { margin-top: var(--space-3); }
+.prefix-action-row { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .prefix-format-row {
   display: flex;
   align-items: baseline;

@@ -38,6 +38,7 @@ pub(crate) const TOKEN_EXPIRED: &str = "token-expired";
 /// Ziel ist es weiterhin. `invalid-id` bleibt den syntaktisch falschen IDs.
 pub(crate) const TOKEN_UNKNOWN: &str = "token-unknown";
 pub(crate) const TARGET_CHANGED: &str = "target-changed";
+pub(crate) const TARGET_EXISTS: &str = "target-already-exists";
 pub(crate) const UNSUPPORTED_TARGET: &str = "unsupported-target";
 pub(crate) const NOT_A_DIRECTORY: &str = "not-a-directory";
 pub(crate) const SYMLINK_REJECTED: &str = "symlink-rejected";
@@ -163,7 +164,7 @@ pub(crate) fn code_for_io(error: &std::io::Error) -> &'static str {
 /// die Frage "ist das ein bekannter Code?": driftet eine Konstante gegen sie,
 /// faellt das im Test `all_codes_spiegelt_jede_code_konstante_der_datei` auf.
 #[cfg_attr(not(test), allow(dead_code))]
-pub(crate) const ALL_CODES: [&str; 40] = [
+pub(crate) const ALL_CODES: [&str; 41] = [
     INVALID_APPID,
     INVALID_VALUE,
     INVALID_URL,
@@ -186,6 +187,7 @@ pub(crate) const ALL_CODES: [&str; 40] = [
     TOKEN_EXPIRED,
     TOKEN_UNKNOWN,
     TARGET_CHANGED,
+    TARGET_EXISTS,
     UNSUPPORTED_TARGET,
     NOT_A_DIRECTORY,
     SYMLINK_REJECTED,

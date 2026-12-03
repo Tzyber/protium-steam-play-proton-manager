@@ -108,6 +108,26 @@ pub(super) fn compat_tool_mapping_path(app_id: &str) -> Vec<&str> {
     path
 }
 
+/// Fester Schlüssel des globalen Proton-Standards (Auflage B-1): eigener,
+/// parameterloser Konstruktor, damit `"0"` nirgends als AppID durch den
+/// App-Schreibpfad läuft. Auch der Backup-Lesepfad (F2) trennt `"0"` über
+/// diese Konstante von AppIDs.
+pub(crate) const GLOBAL_DEFAULT_COMPAT_TOOL_KEY: &str = "0";
+
+/// Schlüsselkette des globalen Proton-Standards (`CompatToolMapping["0"]`).
+pub(super) fn global_default_compat_tool_mapping_path() -> Vec<&'static str> {
+    let mut path = COMPAT_TOOL_MAPPING_BASE_PATHS[0].to_vec();
+    path.push(GLOBAL_DEFAULT_COMPAT_TOOL_KEY);
+    path
+}
+
+/// Lese-Seite (F2, Backup-Restore): erkennt den Schlüssel des globalen
+/// Standards, ohne dass andere Dateien die Konstante kennen. Der Schreibpfad
+/// bleibt beim parameterlosen Konstruktor (Auflage B-1).
+pub(crate) fn is_global_default_compat_tool_key(key: &str) -> bool {
+    key == GLOBAL_DEFAULT_COMPAT_TOOL_KEY
+}
+
 #[cfg(test)]
 #[path = "steam_layout_tests.rs"]
 mod tests;

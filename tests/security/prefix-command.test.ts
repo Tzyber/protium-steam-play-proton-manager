@@ -31,6 +31,26 @@ const ipcPins: IpcPin[] = [
     command: "save_app_settings",
     registration: "commands::settings::save_app_settings,",
   },
+  {
+    command: "save_compat_tools_bulk",
+    registration: "commands::steam::save_compat_tools_bulk,",
+  },
+  {
+    command: "save_global_default_compat_tool",
+    registration: "commands::steam::save_global_default_compat_tool,",
+  },
+  {
+    command: "save_launch_options_bulk",
+    registration: "commands::steam::save_launch_options_bulk,",
+  },
+  {
+    command: "read_config_backup_values",
+    registration: "commands::steam::read_config_backup_values,",
+  },
+  {
+    command: "restore_trash_entry",
+    registration: "commands::trash_restore::restore_trash_entry,",
+  },
 ];
 
 describe("Prefix- und Settings-Command-Grenze", () => {

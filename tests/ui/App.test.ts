@@ -190,6 +190,13 @@ describe("App modal background", () => {
     scan.result = null;
     await nextTick();
     expect(ui.inertMain).toBe(false);
+
+    ui.openModal();
+    await nextTick();
+    expect(ui.inertMain).toBe(true);
+    ui.closeModal();
+    await nextTick();
+    expect(ui.inertMain).toBe(false);
   });
 
   it("gibt die sperre frei, wenn die auswahl im scan nicht mehr existiert (Review V2)", async () => {

@@ -272,5 +272,28 @@ export const useScanStore = defineStore("scan", {
         pruneFiltersForResult(result);
       }
     },
+
+    /** globaler Standard: nur nicht-explizite Spiele folgen dem neuen Default. */
+    applyGlobalDefaultCompatTool(toolName: string | null) {
+      const result = this.result;
+      if (!result) return;
+      result.defaultCompatTool = toolName;
+      for (const game of result.games) {
+        if (game.compatToolSource === "explicit") continue;
+        game.compatTool = "default";
+        game.compatToolSource = toolName === null ? "unavailable" : "default";
+      }
+      pruneFiltersForResult(result);
+    },
+
+    /** F6 Prefix-Reset: setzt bekannte Prefix-Metadaten auf missing, damit der
+     *  Prefix-Formatstand im Drawer nach dem Verschieben nicht veraltet bleibt. */
+    markPrefixMissing(appId: number, library: string) {
+      if (this.prefixMetaStatus !== "ready") return;
+      this.prefixMetaByAppId = {
+        ...this.prefixMetaByAppId,
+        [appId]: { appId, library, state: "missing" },
+      };
+    },
   },
 });

@@ -137,6 +137,10 @@ describe("listCompatTools", () => {
         present: false,
         entries: [],
       })),
+      restoreTrashEntry: vi.fn(async (library: string, entryName: string) => ({
+        restoredPath: `${library}/steamapps/compatdata/${entryName.split("_")[1] ?? "0"}`,
+        appId: Number(entryName.split("_")[1] ?? 0),
+      })),
       isSteamRunning: vi.fn(async () => false),
       dirSize: vi.fn(async () => ({ status: "measured" as const, sizeBytes: 0 })),
       batchDirSizes: vi.fn(async (paths: string[]) =>
@@ -151,6 +155,9 @@ describe("listCompatTools", () => {
       onInstallPhase: async () => () => {},
       saveLaunchOptions: vi.fn(async () => "written" as const),
       saveCompatTool: vi.fn(async () => "written" as const),
+      saveGlobalDefaultCompatTool: vi.fn(async () => "written" as const),
+      saveCompatToolsBulk: vi.fn(async () => "written" as const),
+      saveLaunchOptionsBulk: vi.fn(async () => "written" as const),
       prepareDelete: vi.fn(async () => ({
         token: "tok",
         expiresAt: Date.now() + MOCK_TOKEN_TTL_MS,
@@ -166,6 +173,11 @@ describe("listCompatTools", () => {
       readPrefixVersions: vi.fn(async () => []),
       inspectOrphanSaves: vi.fn(async () => []),
       listConfigBackups: vi.fn(async () => []),
+      readConfigBackupValues: vi.fn(async () => ({
+        kind: "config" as const,
+        globalDefault: null,
+        compatMappings: {},
+      })),
       openBackupsFolder: vi.fn(async () => {}),
       logDiagnostic: vi.fn(async () => {}),
       appVersion: vi.fn(async () => "0.0.0-test"),

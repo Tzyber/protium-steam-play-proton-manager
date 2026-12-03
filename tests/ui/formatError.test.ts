@@ -11,11 +11,13 @@ describe("formatError (B1)", () => {
     expect(formatError("handler-unavailable")).toContain("Kein passender System-Handler");
     expect(formatError("tool-already-exists")).toContain("Tool existiert am Zielort bereits");
     expect(formatError("target-changed")).toContain("Ziel hat sich");
+    expect(formatError("target-already-exists")).toContain("existiert bereits");
     expect(formatError("cancelled")).toContain("abgebrochen");
     expect(formatError("steam-root-symlink-unsupported: /tmp/evil")).toContain(
       "nicht unterstützten Ort",
     );
     expect(formatError("too-large-for-trash")).toContain("zu viele Dateien");
+    expect(formatError("bulk-busy")).toBe(t("errors.codes.bulkBusy"));
   });
 
   it("formatiert bekannte Fehlercodes auf Englisch", () => {
@@ -24,6 +26,7 @@ describe("formatError (B1)", () => {
     expect(formatError("steam-not-found")).toContain("No Steam installation found");
     expect(formatError("handler-unavailable")).toContain("No suitable system handler");
     expect(formatError("tool-already-exists")).toContain("Tool already exists");
+    expect(formatError("target-already-exists")).toContain("already exists");
     expect(formatError("steam-root-symlink-unsupported")).toContain("symbolic link");
     expect(formatError("too-large-for-trash")).toContain("too many files");
   });

@@ -6,6 +6,7 @@
 
 import { cleanupTurn } from "../../core/cleanupGate";
 import { parseError } from "../../core/errtext.js";
+import { paths } from "../../core/paths.js";
 import { findTrashEntries, type TrashEntry, type TrashLibraryStatus } from "../../core/trash";
 import { localizeConsequences } from "../consequences";
 import { logError } from "../diagnostics";
@@ -24,8 +25,10 @@ import {
   trashDeleteBlockedText,
 } from "./cleanupHelpers";
 import { MAX_PENDING_DELETES } from "./cleanupStore";
+import { useConfirmStore } from "./confirmStore";
 import { runDeleteFlow } from "./deleteFlow";
 import { useScanStore } from "./scanStore";
+import { useUiStore } from "./uiStore";
 
 /** genau die Store-teile, die diese beiden Actions über `store.` nutzen.
  *  Bewusst kein `ReturnType<typeof useCleanupStore>`: das erzeugt einen
@@ -36,6 +39,7 @@ interface TrashStore {
   trashLibraries: TrashLibraryStatus[];
   trashScanning: boolean;
   trashError: string | null;
+  restoring: Set<string>;
   /** true, solange ein Scanfehler oder ein Löschrest das Löschen sperrt
    *  (dieselben Terme wie `cleanupBlockedFlags(...).trashDelete`). Der sichtbare
    *  Grund wird erst beim render übersetzt (FR-1, FR-4). */
@@ -243,4 +247,81 @@ export async function deleteTrashEntries(
       );
     },
   });
+}
+
+/** Stellt genau einen compatdata-Eintrag atomar aus `.protium-trash` wieder
+ *  her (F5). Ein vorhandenes Ziel-Prefix bricht mit `target-already-exists` ab. */
+export async function restoreTrashEntry(
+  store: TrashStore,
+  entry: TrashEntry,
+  onRestored?: (path: string) => void,
+): Promise<void> {
+  if (entry.type !== "compatdata" || store.restoring.size > 0) return;
+
+  const { result, isCurrent } = cleanupTurn(
+    useScanStore(),
+    store._trashScanGeneration,
+    () => store._trashScanGeneration,
+  );
+  if (!result) {
+    store.setTrashError(t("errors.noScanResult"));
+    return;
+  }
+
+  const confirm = useConfirmStore();
+  const reservation = confirm.reserve();
+  if (reservation === null) return;
+
+  const targetPath = paths.compatdataPath(entry.library, entry.appId);
+  const accepted = confirm.ask(
+    {
+      title: t("cleanup.trashRestoreConfirmTitle", { appId: entry.appId }),
+      message: t("cleanup.trashRestoreConfirmMessage", {
+        name: entry.name,
+        target: targetPath,
+      }),
+      confirmLabel: t("cleanup.trashRestoreConfirmAction"),
+    },
+    {
+      onSuccess: async () => {
+        if (!isCurrent()) return;
+        store.setTrashError(store._trashScanError);
+        store.restoring.add(entry.path);
+        try {
+          await ports.system.restoreTrashEntry(entry.library, entry.name);
+          if (!isCurrent()) return;
+          onRestored?.(entry.path);
+          store.trash = store.trash.filter((e) => e.path !== entry.path);
+          useUiStore().showNotification(t("cleanup.trashRestored", { appId: entry.appId }));
+          const refresh = store._trashScanGeneration + 1;
+          await store.scanTrash();
+          if (store._trashScanGeneration !== refresh) return;
+          await store.scanOrphans();
+        } catch (e) {
+          logError(`Papierkorb-Eintrag wiederherstellen fehlgeschlagen (${entry.name})`, e);
+          if (!isCurrent()) return;
+          if (parseError(e).code === "write-may-have-applied") {
+            const refresh = store._trashScanGeneration + 1;
+            await store.scanTrash();
+            if (store._trashScanGeneration !== refresh) return;
+            store.setTrashError(
+              combineErrors([store.trashError, `${entry.name}: ${formatError(e)}`]),
+            );
+          } else {
+            store.setTrashError(
+              combineErrors([store._trashScanError, `${entry.name}: ${formatError(e)}`]),
+            );
+          }
+        } finally {
+          store.restoring.delete(entry.path);
+        }
+      },
+      onCancel: () => {},
+    },
+    reservation,
+  );
+
+  if (!accepted) {
+    confirm.release(reservation);
+  }
 }

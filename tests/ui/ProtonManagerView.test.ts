@@ -7,19 +7,25 @@ import type { GeRelease } from "../../src/core/geprotonReleases";
 import type { CompatTool } from "../../src/core/types";
 import { customTool, game, scanResult } from "../support/factories";
 
+const saveGlobalDefaultCompatTool = vi.hoisted(() => vi.fn(async () => "written" as const));
+
 vi.mock("../../src/core/adapters/tauri", () => ({
   tauriPorts: {
     fs: {},
     http: {},
-    cache: {},
+    cache: {
+      get: vi.fn(async () => null),
+      set: vi.fn(async () => {}),
+    },
     settings: {},
     system: {
       logDiagnostic: vi.fn(async () => {}),
+      saveGlobalDefaultCompatTool,
     },
   },
 }));
 
-import { setLocale } from "../../src/ui/i18n";
+import { setLocale, t } from "../../src/ui/i18n";
 import { useConfirmStore } from "../../src/ui/stores/confirmStore";
 import { useProtonStore } from "../../src/ui/stores/protonStore";
 import { useScanStore } from "../../src/ui/stores/scanStore";
@@ -56,6 +62,8 @@ function mountView(options?: Parameters<typeof mount>[1]) {
 beforeEach(() => {
   setActivePinia(createPinia());
   vi.spyOn(useProtonStore(), "init").mockResolvedValue(undefined);
+  saveGlobalDefaultCompatTool.mockReset();
+  saveGlobalDefaultCompatTool.mockResolvedValue("written");
 });
 
 afterEach(() => {
@@ -201,11 +209,12 @@ describe("bekannte explizite Zuordnungen", () => {
       ],
     });
     const wrapper = mountView({ attachTo: document.body });
-    expect(wrapper.get("h3").text()).toBe("installiert 1");
-    expect(wrapper.get("h3").find("button").exists()).toBe(false);
+    const installedHeading = wrapper.get(".installed-heading");
+    expect(installedHeading.get("h3").text()).toBe("installiert 1");
+    expect(installedHeading.get("h3").find("button").exists()).toBe(false);
     expect(wrapper.get(".used").attributes("title")).toBeUndefined();
     expect(wrapper.find("button.rm").exists()).toBe(false);
-    const trigger = wrapper.get('[data-testid="explain-trigger"]');
+    const trigger = installedHeading.get('[data-testid="explain-trigger"]');
     expect(trigger.attributes("aria-label")).toContain("installiert");
     expect(trigger.attributes("tabindex")).not.toBe("-1");
     await trigger.trigger("click");
@@ -444,5 +453,126 @@ describe("ProtonManagerView Prefix-Formatstand-Beleg (F4)", () => {
     const text = wrapper.get('[data-testid="tool-prefix-count"]').text();
     expect(text).toContain("nicht gemessen");
     expect(text).not.toContain(": 0");
+  });
+});
+
+describe("ProtonManagerView globaler Standard (F3 Teil 2)", () => {
+  function globalDefaultScan() {
+    return scanResult({
+      defaultCompatTool: "GE-Proton9-27",
+      compatToolsInstalled: [
+        makeInstalledTool("GE-Proton9-27"),
+        makeInstalledTool("GE-Proton9-28"),
+      ],
+      games: [
+        game({
+          appId: 620,
+          compatTool: "default",
+          compatToolSource: "default",
+        }),
+      ],
+      steamUserId: "12345",
+    });
+  }
+
+  async function chooseTool(wrapper: ReturnType<typeof mountView>, label: string) {
+    await wrapper.get("#global-default-tool").trigger("click");
+    const option = wrapper.findAll('[role="option"]').find((el) => el.text().trim() === label);
+    if (!option) throw new Error(`Option ${label} fehlt`);
+    await option.trigger("click");
+  }
+
+  it("bestätigt den Wechsel mit Warntext und schreibt den globalen Standard", async () => {
+    setLocale("de");
+    const scan = useScanStore();
+    scan.result = globalDefaultScan();
+    const confirm = useConfirmStore();
+    const ui = useUiStore();
+    const wrapper = mountView();
+
+    const saveButton = wrapper.get('[data-testid="global-default-save"]');
+    expect(saveButton.attributes("disabled")).toBeDefined();
+
+    await chooseTool(wrapper, "GE-Proton9-28");
+    expect(saveButton.attributes("disabled")).toBeUndefined();
+    await saveButton.trigger("click");
+
+    expect(confirm.pending?.title).toBe("globalen proton-standard setzen");
+    expect(confirm.pending?.message).toContain("ohne eigene explizite Zuordnung");
+    expect(confirm.pending?.message).toContain("config-default-<Zeitstempel>.vdf");
+
+    await confirm.confirm();
+
+    expect(saveGlobalDefaultCompatTool).toHaveBeenCalledExactlyOnceWith(
+      "/home/u/.steam",
+      "GE-Proton9-28",
+    );
+    expect(scan.result?.defaultCompatTool).toBe("GE-Proton9-28");
+    expect(scan.result?.games[0]?.compatToolSource).toBe("default");
+    expect(ui.notification?.message).toBe("globaler standard gespeichert");
+  });
+
+  it("gibt die Bestätigungsreservierung beim Abbruch frei", async () => {
+    setLocale("de");
+    useScanStore().result = globalDefaultScan();
+    const confirm = useConfirmStore();
+    const wrapper = mountView();
+
+    await chooseTool(wrapper, "GE-Proton9-28");
+    await wrapper.get('[data-testid="global-default-save"]').trigger("click");
+    expect(confirm.reserved).toBe(true);
+
+    confirm.cancel();
+
+    expect(confirm.reserved).toBe(false);
+    expect(saveGlobalDefaultCompatTool).not.toHaveBeenCalled();
+  });
+
+  it("zeigt einen Schreibfehler im Panel statt einer Erfolgsmeldung", async () => {
+    setLocale("de");
+    useScanStore().result = globalDefaultScan();
+    const confirm = useConfirmStore();
+    const ui = useUiStore();
+    saveGlobalDefaultCompatTool.mockRejectedValueOnce({ code: "steam-running" });
+    const wrapper = mountView();
+
+    await chooseTool(wrapper, "GE-Proton9-28");
+    await wrapper.get('[data-testid="global-default-save"]').trigger("click");
+    await confirm.confirm();
+
+    expect(wrapper.get('[data-testid="global-default-error"]').text()).toBe(
+      "Steam läuft gerade. Bitte Steam beenden, um Änderungen vorzunehmen.",
+    );
+    expect(ui.notification).toBeNull();
+  });
+
+  it("trägt barrierefreies Label am SelectBox-Trigger, sperrt bei confirm.reserved und setzt Standard auf null zurück", async () => {
+    setLocale("de");
+    const scan = useScanStore();
+    scan.result = globalDefaultScan();
+    const confirm = useConfirmStore();
+    const wrapper = mountView();
+
+    expect(wrapper.get("#global-default-tool").attributes("aria-label")).toBe(
+      t("proton.defaultTitle"),
+    );
+
+    await chooseTool(wrapper, t("drawer.compatDefault"));
+    const saveButton = wrapper.get('[data-testid="global-default-save"]');
+    expect(saveButton.attributes("disabled")).toBeUndefined();
+
+    const foreignToken = confirm.reserve();
+    if (foreignToken === null) throw new Error("reserve fehlgeschlagen");
+    await wrapper.vm.$nextTick();
+    expect(saveButton.attributes("disabled")).toBeDefined();
+    confirm.release(foreignToken);
+    await wrapper.vm.$nextTick();
+    expect(saveButton.attributes("disabled")).toBeUndefined();
+
+    await saveButton.trigger("click");
+    await confirm.confirm();
+
+    expect(saveGlobalDefaultCompatTool).toHaveBeenCalledExactlyOnceWith("/home/u/.steam", null);
+    expect(scan.result?.defaultCompatTool).toBeNull();
   });
 });

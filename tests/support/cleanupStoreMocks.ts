@@ -87,6 +87,10 @@ const hoisted = vi.hoisted(() => {
     if (entry) return entry;
     return { dir: `${library}/steamapps/.protium-trash`, present: false, entries: [] };
   });
+  const mockRestoreTrashEntry = vi.fn(async (library: string, entryName: string) => ({
+    restoredPath: `${library}/steamapps/compatdata/${entryName.split("_")[1] ?? "0"}`,
+    appId: Number(entryName.split("_")[1] ?? 0),
+  }));
 
   const mockPrepareDelete = vi.fn<(req: PrepareDeleteRequest) => Promise<PendingDeleteInfo>>(
     async (req) => ({
@@ -132,6 +136,7 @@ const hoisted = vi.hoisted(() => {
     mockReadTextFile,
     mockReadFile,
     mockListTrashEntries,
+    mockRestoreTrashEntry,
     mockPrepareDelete,
     mockExecuteDelete,
     mockCancelDelete,
@@ -154,6 +159,7 @@ export const {
   mockReadDir,
   mockReadFile,
   mockReadTextFile,
+  mockRestoreTrashEntry,
 } = hoisted;
 
 vi.mock("../../src/core/adapters/tauri", () => ({
@@ -168,6 +174,7 @@ vi.mock("../../src/core/adapters/tauri", () => ({
     system: {
       isSteamRunning: hoisted.mockIsSteamRunning,
       listTrashEntries: hoisted.mockListTrashEntries,
+      restoreTrashEntry: hoisted.mockRestoreTrashEntry,
       batchDirSizes: hoisted.mockBatchDirSizes,
       inspectOrphanSaves: hoisted.mockInspectOrphanSaves,
       prepareDelete: hoisted.mockPrepareDelete,
@@ -206,6 +213,11 @@ export function resetCleanupMocks(opts: { clearCache?: boolean } = {}): void {
     if (entry) return entry;
     return { dir: `${library}/steamapps/.protium-trash`, present: false, entries: [] };
   });
+  hoisted.mockRestoreTrashEntry.mockReset();
+  hoisted.mockRestoreTrashEntry.mockImplementation(async (library: string, entryName: string) => ({
+    restoredPath: `${library}/steamapps/compatdata/${entryName.split("_")[1] ?? "0"}`,
+    appId: Number(entryName.split("_")[1] ?? 0),
+  }));
 
   hoisted.mockPrepareDelete.mockReset();
   hoisted.mockPrepareDelete.mockImplementation(async (req) => ({

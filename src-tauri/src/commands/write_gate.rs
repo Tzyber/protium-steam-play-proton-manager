@@ -65,22 +65,40 @@ fn read_config_text_bounded(path: &Path, label: &str) -> Result<(String, u32), e
     Ok((text, mode))
 }
 
-/// Erlaubt nur `config/config.vdf` und `userdata/<digits>/config/localconfig.vdf`
-/// unter genau diesem kanonischen Steam-Root (INV-1). Der Root kommt aus dem
-/// Snapshot, nicht aus einer zweiten fest kodierten Wurzelliste: Discovery
-/// kennt fünf Kandidaten und kanonisiert `$HOME`, das Write-Gate folgt dem.
-fn is_steam_config_path(file: &Path, steam_root: &Path) -> bool {
-    if file == steam_layout::config_vdf(steam_root) {
-        return true;
+/// Kanonische positive Steam3-Account-ID: ausschließlich ASCII-Ziffern, keine
+/// führende Null, `u64 > 0` (Auflage A-2: schließt `+123`, `0` und `0123` aus).
+pub(super) fn is_valid_account_id(id: &str) -> bool {
+    crate::commands::scope::is_ascii_digits(id)
+        && !id.starts_with('0')
+        && id.parse::<u64>().is_ok_and(|value| value > 0)
+}
+
+/// S-13.3 / Auflage B-3: Trennt `config/config.vdf` und
+/// `userdata/<account_id>/config/localconfig.vdf` im Write-Gate, damit ein
+/// Cross-File- oder Cross-Account-Symlink nach `canonicalize` nicht das
+/// falsche Ziel oder ein umgelenktes `auth_root` trifft.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ExpectedConfigTarget<'a> {
+    Config,
+    Localconfig { account_id: &'a str },
+}
+
+/// Erlaubt nur exakt das erwartete Steam-Config-Ziel unter genau diesem
+/// kanonischen Steam-Root (INV-1, S-13.3). Der Root kommt aus dem Snapshot,
+/// nicht aus einer zweiten fest kodierten Wurzelliste: Discovery kennt fünf
+/// Kandidaten und kanonisiert `$HOME`, das Write-Gate folgt dem.
+fn is_steam_config_path(
+    file: &Path,
+    steam_root: &Path,
+    expected: ExpectedConfigTarget<'_>,
+) -> bool {
+    match expected {
+        ExpectedConfigTarget::Config => file == steam_layout::config_vdf(steam_root),
+        ExpectedConfigTarget::Localconfig { account_id } => {
+            is_valid_account_id(account_id)
+                && file == steam_layout::localconfig_vdf(steam_root, account_id)
+        }
     }
-    let Ok(rel) = file.strip_prefix(steam_layout::userdata(steam_root)) else {
-        return false;
-    };
-    let comps: Vec<_> = rel.components().collect();
-    comps.len() == 3
-        && crate::commands::scope::is_ascii_digits(&comps[0].as_os_str().to_string_lossy())
-        && comps[1].as_os_str() == "config"
-        && comps[2].as_os_str() == "localconfig.vdf"
 }
 
 /// Bindet den angeforderten Steam-Root an den schon kanonischen Snapshot-Root
@@ -634,6 +652,7 @@ fn prune_backups_in_dir(backup_dir: &Path, keep_file_name: &str) -> Result<(), e
 pub(super) fn apply_write_gate<F, P>(
     canon: &Path,
     steam_root: &Path,
+    expected: ExpectedConfigTarget<'_>,
     backup_dir: &Path,
     backup_name: impl Fn(u128) -> String,
     process_reader: &mut F,
@@ -646,7 +665,7 @@ where
     if !is_safe_path(&canon.to_string_lossy()) {
         return Err(errcode::AppError::new(errcode::BLOCKED_LOCATION));
     }
-    if !is_steam_config_path(canon, steam_root) {
+    if !is_steam_config_path(canon, steam_root, expected) {
         return Err(errcode::AppError::new(errcode::NOT_A_STEAM_CONFIG));
     }
     // der guard deckt read, patch, backup und target-write ab (INV-1)

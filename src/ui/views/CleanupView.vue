@@ -136,13 +136,21 @@ function deleteShadersAll() {
   });
 }
 
-const busy = computed(() => cleanup.scanning || cleanup.deleting.size > 0);
+const busy = computed(
+  () => cleanup.scanning || cleanup.deleting.size > 0 || cleanup.restoring.size > 0,
+);
 
 // ---- papierkorb ----
 
 const trashSelectedSize = computed(() => displaySize(trashSelection.selectedEntries));
 
 const trashDeleting = ref(false);
+
+async function restoreTrashEntry(entry: Parameters<typeof cleanup.restoreTrashEntry>[0]) {
+  await cleanup.restoreTrashEntry(entry, (path) => {
+    trashSelection.selected.delete(path);
+  });
+}
 
 /** all: der „papierkorb leeren“-knopf (löscht alles, unabhängig von der
  *  auswahl); sonst nur die ausgewählten einträge. */
@@ -281,6 +289,7 @@ const tabLabel = (id: Tab) =>
           :selection="trashSelection"
           @toggle="trashSelection.toggle"
           @select-all="trashSelection.selectAll"
+          @restore="restoreTrashEntry"
         />
       </div>
 

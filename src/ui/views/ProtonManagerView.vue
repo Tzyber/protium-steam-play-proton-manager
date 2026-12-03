@@ -1,15 +1,19 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { isManagedGeName } from "../../core/geprotonNames";
 import { countPrefixesForTool } from "../../core/prefixDrift";
 import type { CompatTool } from "../../core/types";
 import BuiltinToolsPanel from "../components/BuiltinToolsPanel.vue";
 import ExplainInfo from "../components/ExplainInfo.vue";
 import ReleaseRow from "../components/ReleaseRow.vue";
+import SelectBox from "../components/SelectBox.vue";
 import { relativeTime } from "../dateTime";
 import { formatKnownBytes, sizeText } from "../format";
+import { formatError } from "../formatError";
+import { compatOptions as buildCompatOptions } from "../gameConfig";
 import { t } from "../i18n";
 import { formatSizeSummary } from "../sizeSummary";
+import { useConfigStore } from "../stores/configStore";
 import { useConfirmStore } from "../stores/confirmStore";
 import { useProtonStore } from "../stores/protonStore";
 import { useScanStore } from "../stores/scanStore";
@@ -19,8 +23,68 @@ const proton = useProtonStore();
 const scan = useScanStore();
 const confirm = useConfirmStore();
 const ui = useUiStore();
+const config = useConfigStore();
 
 onMounted(() => proton.init());
+
+// F3 Teil 2: globaler Proton-Standard (CompatToolMapping["0"]).
+const defaultSelection = ref("__default__");
+const defaultSaving = ref(false);
+const defaultError = ref<string | null>(null);
+
+const currentDefault = computed(() => scan.result?.defaultCompatTool ?? null);
+const defaultOptions = computed(() => {
+  const options = buildCompatOptions(scan.result, null);
+  const current = currentDefault.value;
+  if (current !== null && !options.some((option) => option.value === current)) {
+    options.push({ value: current, label: t("drawer.notRecognized", { name: current }) });
+  }
+  return options;
+});
+watch(
+  currentDefault,
+  (value) => {
+    defaultSelection.value = value ?? "__default__";
+  },
+  { immediate: true },
+);
+const defaultDirty = computed(
+  () =>
+    (defaultSelection.value === "__default__" ? null : defaultSelection.value) !==
+    currentDefault.value,
+);
+
+async function saveDefault() {
+  if (defaultSaving.value || !defaultDirty.value || confirm.busy || confirm.reserved) return;
+  const reservation = confirm.reserve();
+  if (reservation === null) return;
+  const next = defaultSelection.value === "__default__" ? null : defaultSelection.value;
+  defaultError.value = null;
+  const accepted = confirm.ask(
+    {
+      title: t("proton.defaultConfirmTitle"),
+      message: t("proton.defaultConfirmMessage", {
+        tool: next ?? t("drawer.compatDefault"),
+      }),
+      confirmLabel: t("proton.defaultConfirmAction"),
+    },
+    {
+      onSuccess: async () => {
+        defaultSaving.value = true;
+        try {
+          await config.saveGlobalDefaultCompatTool(next);
+          ui.showNotification(t("proton.defaultSaved"));
+        } catch (e: unknown) {
+          defaultError.value = formatError(e);
+        } finally {
+          defaultSaving.value = false;
+        }
+      },
+    },
+    reservation,
+  );
+  if (!accepted) confirm.release(reservation);
+}
 
 /** Blockiert eine laufende oder reservierte Aktion das Entfernen? */
 const removeBlocked = computed(
@@ -141,6 +205,36 @@ const statusLine = computed(() => {
       </div>
     </header>
 
+    <!-- globaler standard (F3): gilt für alle spiele ohne eigene zuordnung -->
+    <div class="default-panel" data-testid="global-default">
+      <div class="default-head">
+        <h3 class="section">{{ t("proton.defaultTitle") }}</h3>
+        <ExplainInfo :label="t('proton.defaultTitle')" :topics="['global-default']" />
+      </div>
+      <div class="default-row">
+        <SelectBox
+          id="global-default-tool"
+          v-model="defaultSelection"
+          :options="defaultOptions"
+          :disabled="defaultSaving"
+          :aria-label="t('proton.defaultTitle')"
+        />
+        <button
+          class="rescan"
+          type="button"
+          data-testid="global-default-save"
+          :disabled="!defaultDirty || defaultSaving || confirm.busy || confirm.reserved"
+          @click="saveDefault"
+        >
+          {{ defaultSaving ? t("proton.defaultSaving") : t("proton.defaultApply") }}
+        </button>
+      </div>
+      <p class="rsub">{{ t("proton.defaultHint") }}</p>
+      <p v-if="defaultError" class="hint" role="alert" data-testid="global-default-error">
+        {{ defaultError }}
+      </p>
+    </div>
+
     <!-- installiert -->
     <div class="installed-heading">
       <h3 class="section">{{ t("proton.installed") }} <span class="count">{{ proton.installedTools.length }}</span></h3>
@@ -247,6 +341,17 @@ const statusLine = computed(() => {
   scrollbar-gutter: stable;
   padding: var(--view-pad);
 }
+.default-panel {
+  margin-bottom: var(--space-5);
+  padding: var(--space-3);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--r-sm);
+  background: var(--bg-1);
+}
+.default-head { display: flex; align-items: center; gap: var(--space-2); }
+.default-head .section { margin: 0; }
+.default-row { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
+.default-row .rescan { flex-shrink: 0; }
 .update { position: relative; display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-2); }
 .statusline {
   font-family: var(--font-body);

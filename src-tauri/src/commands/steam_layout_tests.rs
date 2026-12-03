@@ -1,9 +1,10 @@
 // Quelltext-Pins und Paritätstests für das Pfad-Layout (FR-1..FR-4).
 
-/// Die sechzehn Produktionsdateien, die das Steam-Layout nicht mehr selbst joinen.
-const PRODUCTION_FILES: [(&str, &str); 16] = [
+/// Die siebzehn Produktionsdateien, die das Steam-Layout nicht mehr selbst joinen.
+const PRODUCTION_FILES: [(&str, &str); 17] = [
     ("steam.rs", include_str!("steam.rs")),
     ("cleanup.rs", include_str!("cleanup.rs")),
+    ("trash_restore.rs", include_str!("trash_restore.rs")),
     ("prefix.rs", include_str!("prefix.rs")),
     ("prefix_meta.rs", include_str!("prefix_meta.rs")),
     ("orphan_saves.rs", include_str!("orphan_saves.rs")),
@@ -316,6 +317,61 @@ fn letzter_steamapps_marker_gewinnt() {
         Ok("999"),
         "suffix muss nach dem letzten marker beginnen"
     );
+}
+
+/// Auflage B-1: der globale Proton-Standard hat einen parameterlosen festen
+/// Konstruktor mit dem Schlüssel exakt `"0"`; kein anderer Ort baut diesen
+/// Pfad. Die Positiv-Kontrolle hält fest, dass der Konstruktor den Schlüssel
+/// wirklich anhängt, damit der Verbots-Teil nicht still grün wird.
+#[test]
+fn globaler_standard_schluessel_ist_exakt_null_und_nur_im_konstruktor() {
+    assert_eq!(
+        super::global_default_compat_tool_mapping_path(),
+        vec![
+            super::INSTALL_CONFIG_STORE,
+            super::SOFTWARE,
+            super::VALVE,
+            super::STEAM,
+            super::COMPAT_TOOL_MAPPING,
+            "0",
+        ],
+        "der globale standard haengt unter dem festen schluessel 0"
+    );
+    assert_eq!(
+        super::global_default_compat_tool_mapping_path(),
+        super::compat_tool_mapping_path("0"),
+        "beide konstruktoren liefern dieselbe kette"
+    );
+
+    let layout = include_str!("steam_layout.rs");
+    assert_eq!(
+        layout
+            .matches("path.push(GLOBAL_DEFAULT_COMPAT_TOOL_KEY)")
+            .count(),
+        1,
+        "positiv-kontrolle: der konstruktor haengt den schluessel genau einmal an"
+    );
+    assert_eq!(
+        layout
+            .matches("const GLOBAL_DEFAULT_COMPAT_TOOL_KEY")
+            .count(),
+        1,
+        "der schluessel steht genau einmal im layout-modul"
+    );
+
+    for (name, _) in PRODUCTION_FILES {
+        let source = production(name);
+        for duplikat in [
+            "GLOBAL_DEFAULT_COMPAT_TOOL_KEY",
+            "push(\"0\")",
+            "fn global_default_compat_tool_mapping_path",
+        ] {
+            assert!(
+                !source.contains(duplikat),
+                "{name} baut den globalen standard selbst: {duplikat}"
+            );
+        }
+    }
 }
 
 /// FR-4: `compat_tool_mapping_path` ist die eine Schlüsselkette des Schreibers.

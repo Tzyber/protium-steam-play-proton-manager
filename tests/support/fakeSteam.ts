@@ -337,6 +337,12 @@ export function fakeSystem(opts?: { environment?: EnvironmentSnapshot }): System
       // fixture-fakes kennen keinen papierkorb; findTrashEntries wird separat getestet
       return { dir: `${library}/steamapps/.protium-trash`, present: false, entries: [] };
     },
+    async restoreTrashEntry(library: string, entryName: string) {
+      return {
+        restoredPath: `${library}/steamapps/compatdata/${entryName.split("_")[1] ?? "0"}`,
+        appId: Number(entryName.split("_")[1] ?? 0),
+      };
+    },
     async isSteamRunning() {
       return false;
     },
@@ -392,6 +398,15 @@ export function fakeSystem(opts?: { environment?: EnvironmentSnapshot }): System
     async saveCompatTool() {
       throw new Error("write gate unavailable in test fixture");
     },
+    async saveGlobalDefaultCompatTool() {
+      throw new Error("write gate unavailable in test fixture");
+    },
+    async saveCompatToolsBulk() {
+      throw new Error("write gate unavailable in test fixture");
+    },
+    async saveLaunchOptionsBulk() {
+      throw new Error("write gate unavailable in test fixture");
+    },
     // UI-bedienung: der fixture oeffnet nichts und liefert keine protokolle.
     async openExternal() {},
     async launchGame() {},
@@ -413,6 +428,9 @@ export function fakeSystem(opts?: { environment?: EnvironmentSnapshot }): System
     },
     async listConfigBackups() {
       return [];
+    },
+    async readConfigBackupValues() {
+      throw new Error("readConfigBackupValues: im Test nicht gefaked");
     },
     async openBackupsFolder() {},
     async logDiagnostic() {},

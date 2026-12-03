@@ -1,18 +1,26 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import { filterAndSortGames } from "../../core/filter";
+import type { Game } from "../../core/types";
+import BulkConfigDialog from "../components/BulkConfigDialog.vue";
 import FilterBar from "../components/FilterBar.vue";
 import GameCard from "../components/GameCard.vue";
 import GameDetailDrawer from "../components/GameDetailDrawer.vue";
 import ScanCoveragePanel from "../components/ScanCoveragePanel.vue";
+import { useSelection } from "../composables/useSelection";
+import { logError } from "../diagnostics";
+import { compatOptions as buildCompatOptions } from "../gameConfig";
 import type { Key } from "../i18n";
 import { t } from "../i18n";
+import { ports } from "../ports";
+import { useConfigStore } from "../stores/configStore";
 import { useLibraryStore } from "../stores/libraryStore";
 import type { ScanStatus } from "../stores/scanStore";
 import { useScanStore } from "../stores/scanStore";
 
 const scan = useScanStore();
 const lib = useLibraryStore();
+const config = useConfigStore();
 
 const visible = computed(() =>
   filterAndSortGames(scan.games, {
@@ -27,6 +35,74 @@ const visible = computed(() =>
     prefixDiffersAppIds: lib.prefixDiffers ? scan.prefixDiffersAppIds : undefined,
   }),
 );
+
+interface SelectableGame {
+  path: string;
+  game: Game;
+}
+
+const selectableGames = computed<SelectableGame[]>(() =>
+  visible.value.map((entry) => ({ path: String(entry.appId), game: entry })),
+);
+const selection = useSelection(() => selectableGames.value);
+const selectedGames = computed<Game[]>(() => selection.selectedEntries.map((entry) => entry.game));
+
+const hasSteamAccount = computed(() => Boolean(scan.result?.steamUserId));
+const bulkCompatOptions = computed(() => buildCompatOptions(scan.result, null));
+const bulkDialogMode = ref<"compat" | "launch" | null>(null);
+/** "checking": erster/laufender Check; "unavailable": Check fehlgeschlagen (fail-closed). */
+type SteamStatus = "checking" | "running" | "stopped" | "unavailable";
+const steamStatus = ref<SteamStatus>("checking");
+const steamMessage = computed(() =>
+  steamStatus.value === "running"
+    ? t("errors.codes.steamRunning")
+    : steamStatus.value === "unavailable"
+      ? t("errors.codes.steamCheckUnavailable")
+      : null,
+);
+const steamBlocked = computed(() => steamStatus.value !== "stopped");
+let steamCheckSeq = 0;
+
+async function refreshSteamStatus() {
+  const seq = ++steamCheckSeq;
+  steamStatus.value = "checking";
+  try {
+    const running = await ports.system.isSteamRunning();
+    if (seq === steamCheckSeq) steamStatus.value = running ? "running" : "stopped";
+  } catch (e) {
+    logError("Steam-Status für Bulk-Aktionen nicht prüfbar", e);
+    if (seq === steamCheckSeq) steamStatus.value = "unavailable";
+  }
+}
+
+watch(
+  () => selectedGames.value.length > 0,
+  (hasSelection) => {
+    if (hasSelection) {
+      void refreshSteamStatus();
+    } else {
+      steamCheckSeq += 1;
+      steamStatus.value = "checking";
+    }
+  },
+);
+
+watch(
+  () => scan.scanGeneration,
+  () => {
+    if (selectedGames.value.length > 0) {
+      void refreshSteamStatus();
+    } else {
+      steamCheckSeq += 1;
+      steamStatus.value = "checking";
+    }
+  },
+);
+
+function onBulkApplied() {
+  bulkDialogMode.value = null;
+  selection.selected.clear();
+}
 
 // t() übersetzt beim rendern, der store hält keinen text. status und phase sind
 // exhaustiv auf keys gemappt: ein neuer wert bricht den typecheck.
@@ -79,6 +155,49 @@ const visibleStatusText = computed(() =>
 
     <FilterBar v-if="scan.games.length" />
 
+    <div v-if="visible.length" class="bulk-bar" data-testid="bulk-action-bar">
+      <div class="bulk-left">
+        <button
+          class="bulk-btn ghost"
+          type="button"
+          data-testid="bulk-select-all"
+          :aria-pressed="selection.allSelected"
+          @click="selection.selectAll()"
+        >
+          {{ selection.allSelected ? t("bulk.deselectAll") : t("bulk.selectAll") }}
+        </button>
+        <span class="bulk-count" aria-live="polite" data-testid="bulk-selected-count">
+          {{ t("bulk.selectedCount", { n: selectedGames.length }) }}
+        </span>
+      </div>
+      <div class="bulk-right">
+        <span v-if="selectedGames.length > 0 && steamMessage" class="bulk-hint" role="status">
+          {{ steamMessage }}
+        </span>
+        <span v-else-if="selectedGames.length > 0 && !hasSteamAccount" class="bulk-hint" role="status">
+          {{ t("bulk.noSteamAccountHint") }}
+        </span>
+        <button
+          class="bulk-btn"
+          type="button"
+          data-testid="bulk-compat-btn"
+          :disabled="selectedGames.length === 0 || config.bulkWriting || steamBlocked"
+          @click="bulkDialogMode = 'compat'"
+        >
+          {{ t("bulk.setCompatTool") }}
+        </button>
+        <button
+          class="bulk-btn"
+          type="button"
+          data-testid="bulk-launch-btn"
+          :disabled="selectedGames.length === 0 || !hasSteamAccount || config.bulkWriting || steamBlocked"
+          @click="bulkDialogMode = 'launch'"
+        >
+          {{ t("bulk.editLaunchOptions") }}
+        </button>
+      </div>
+    </div>
+
     <div v-if="scan.status === 'not-found'" class="empty">
       {{ t("library.noSteamFound") }}
     </div>
@@ -92,12 +211,34 @@ const visibleStatusText = computed(() =>
     </div>
 
     <ul v-else class="grid">
-      <li v-for="g in visible" :key="g.appId" class="grid-item">
+      <li
+        v-for="g in visible"
+        :key="g.appId"
+        class="grid-item"
+        :class="{ selected: selection.selected.has(String(g.appId)) }"
+      >
+        <input
+          class="card-select"
+          data-testid="game-select-checkbox"
+          type="checkbox"
+          :checked="selection.selected.has(String(g.appId))"
+          :aria-label="t('library.selectGame', { name: g.name })"
+          @change="selection.toggle(String(g.appId))"
+        />
         <GameCard :game="g" />
       </li>
     </ul>
 
     <GameDetailDrawer />
+    <BulkConfigDialog
+      v-if="bulkDialogMode !== null"
+      :mode="bulkDialogMode"
+      :games="selectedGames"
+      :compat-options="bulkCompatOptions"
+      @close="bulkDialogMode = null"
+      @applied="onBulkApplied"
+      @steam-running="steamStatus = 'running'"
+    />
   </section>
 </template>
 
@@ -135,6 +276,72 @@ const visibleStatusText = computed(() =>
 .rescan:hover:not(:disabled) { background: var(--signal-bright); box-shadow: 0 0 20px -4px var(--signal-glow); }
 .rescan:disabled { opacity: 0.5; cursor: default; }
 
+.bulk-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  background: var(--bg-1);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--r-sm);
+}
+
+.bulk-left,
+.bulk-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.bulk-count {
+  font-size: var(--text-xs);
+  color: var(--fg-2);
+}
+
+.bulk-hint {
+  font-size: var(--text-xs);
+  color: var(--warning-text);
+}
+
+.bulk-btn {
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--signal-dim);
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--signal) 12%, transparent);
+  color: var(--signal-bright);
+  font-family: var(--font-body);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.bulk-btn.ghost {
+  border-color: var(--line);
+  background: transparent;
+  color: var(--fg-1);
+  font-weight: 500;
+}
+
+.bulk-btn:hover:not(:disabled) {
+  border-color: var(--signal);
+  color: var(--fg-0);
+}
+
+.bulk-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.bulk-btn:focus-visible,
+.card-select:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 2px;
+}
+
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
@@ -142,6 +349,29 @@ const visibleStatusText = computed(() =>
   list-style: none;
   padding: 0;
   margin: 0;
+}
+
+.grid-item {
+  display: grid;
+  position: relative;
+}
+
+.grid-item.selected {
+  outline: 2px solid var(--signal);
+  outline-offset: 2px;
+  border-radius: var(--r-md);
+}
+
+.card-select {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 2;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--signal);
+  cursor: pointer;
 }
 
 .empty {

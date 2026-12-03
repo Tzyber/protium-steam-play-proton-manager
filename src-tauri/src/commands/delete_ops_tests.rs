@@ -2934,3 +2934,203 @@ fn prepare_und_execute_entfernt_extract_leftover_dauerhaft() {
 
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn game_prefix_reset_prueft_steam_status_und_too_large_for_trash() {
+    let (root, steam) = orphan_fixture("game-prefix-guards");
+    let steamapps = steam.join("steamapps");
+    crate::commands::test_util::write_appmanifest(&steamapps, 620);
+    let target = steamapps.join("compatdata/620");
+    std::fs::create_dir_all(target.join("pfx")).unwrap();
+
+    let registry = PendingDeleteRegistry::default();
+    let req = PrepareDeleteRequest {
+        target_type: DeleteTargetType::GamePrefix,
+        path: target.to_str().unwrap().to_string(),
+        steam_root: steam.to_str().unwrap().to_string(),
+    };
+
+    // Steam läuft -> STEAM_RUNNING
+    let err_running = prepare_with_snapshot(&registry, &req, || Ok(true)).unwrap_err();
+    assert!(
+        err_running.has_code(errcode::STEAM_RUNNING),
+        "{err_running}"
+    );
+
+    // Steam-Check unavailable -> STEAM_CHECK_UNAVAILABLE
+    let err_unavail = prepare_with_snapshot(&registry, &req, || {
+        Err(errcode::AppError::new(errcode::STEAM_CHECK_UNAVAILABLE))
+    })
+    .unwrap_err();
+    assert!(
+        err_unavail.has_code(errcode::STEAM_CHECK_UNAVAILABLE),
+        "{err_unavail}"
+    );
+
+    // Zweiter Steam-Check bei Execute (Steam läuft nach Prepare) -> STEAM_RUNNING, Prefix bleibt
+    let info_exec_steam = prepare_with_snapshot(&registry, &req, || Ok(false)).unwrap();
+    let err_exec_steam =
+        execute_delete_pipeline(&registry, &info_exec_steam.token, &|_| true, || Ok(true))
+            .unwrap_err();
+    assert!(
+        err_exec_steam.has_code(errcode::STEAM_RUNNING),
+        "{err_exec_steam}"
+    );
+    assert!(
+        target.exists(),
+        "compatdata/620 muss bei STEAM_RUNNING erhalten bleiben"
+    );
+
+    // too-large-for-trash -> Claim wird zurückgerollt, kein Claim-Rest und kein .protium-trash
+    let info = prepare_with_snapshot(&registry, &req, || Ok(false)).unwrap();
+    let pending = registry.0.lock().unwrap().remove(&info.token).unwrap();
+    let parent = bound_parent(&pending).unwrap();
+    let original_name = pending.target_name.as_deref().unwrap();
+    let claimed = claim_delete_target(&pending).unwrap();
+    let mut restore = ClaimRestoreGuard {
+        parent,
+        claim_name: &claimed.name,
+        original_name,
+        armed: true,
+    };
+
+    let err_large = apply_delete_mutation_with_precheck(
+        &pending,
+        &claimed,
+        1_700_000_000_000,
+        &mut restore,
+        &mut |_| {
+            Err(errcode::AppError::with_detail(
+                errcode::SIZE_LIMIT,
+                "delete walk entries",
+            ))
+        },
+        &mut |_claimed, _parent| {
+            panic!("E-2: GamePrefix darf niemals remove_tree_fn aufrufen");
+        },
+    )
+    .unwrap_err();
+    assert!(
+        err_large.has_code(errcode::TOO_LARGE_FOR_TRASH),
+        "{err_large}"
+    );
+    assert!(target.exists(), "compatdata/620 muss zurückgerollt sein");
+    assert!(
+        !claim_leftovers(&steamapps.join("compatdata")),
+        "nach rollback duerfen keine claim-reste bleiben"
+    );
+    assert!(
+        !steamapps.join(".protium-trash").exists(),
+        ".protium-trash darf bei too-large-for-trash nicht angelegt werden"
+    );
+
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn pin_game_prefix_arm_in_delete_ops_nutzt_nur_trash() {
+    let source = crate::commands::test_util::production_source(include_str!("delete_ops.rs"));
+    let start = source
+        .find("DeleteTargetType::GamePrefix => {")
+        .expect("GamePrefix-Match-Arm in delete_ops.rs fehlt");
+    let rest = &source[start..];
+    let end = rest
+        .find("DeleteTargetType::Trash")
+        .expect("folgender Trash-Arm in delete_ops.rs fehlt");
+    let arm = &rest[..end];
+    assert!(
+        arm.contains("move_claimed_compatdata_to_trash("),
+        "E-2: GamePrefix muss move_claimed_compatdata_to_trash nutzen"
+    );
+    assert!(
+        !arm.contains("remove_claimed_dir") && !arm.contains("remove_tree_fn"),
+        "E-2: GamePrefix darf niemals remove_claimed_dir oder remove_tree_fn aufrufen"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn prefix_reset_und_trash_restore_roundtrip() {
+    let (root, steam) = orphan_fixture("prefix-reset-restore-roundtrip");
+    let steamapps = steam.join("steamapps");
+    crate::commands::test_util::write_appmanifest(&steamapps, 620);
+    let prefix = steamapps.join("compatdata/620");
+    let save_dir = prefix.join("pfx/drive_c/users/steamuser/Documents");
+    std::fs::create_dir_all(&save_dir).unwrap();
+    std::fs::write(save_dir.join("save1.bin"), b"roundtrip-save-payload").unwrap();
+
+    let canonical_steam = std::fs::canonicalize(&steam).unwrap();
+    let snapshot = EnvironmentSnapshot::for_test(
+        canonical_steam.clone(),
+        vec![canonical_steam.clone()],
+        Vec::new(),
+        root.join("cache"),
+        root.join("config"),
+    );
+
+    // 1. F6 Prefix-Reset: prepare + execute
+    let registry = PendingDeleteRegistry::default();
+    let req = PrepareDeleteRequest {
+        target_type: DeleteTargetType::GamePrefix,
+        path: prefix.to_str().unwrap().to_string(),
+        steam_root: steam.to_str().unwrap().to_string(),
+    };
+    let info = prepare_delete_inner(&registry, &req, &snapshot, || Ok(false)).unwrap();
+    assert_eq!(info.target_type, DeleteTargetType::GamePrefix);
+    assert_eq!(info.consequences.len(), 1);
+    assert_eq!(info.consequences[0].action, DeleteAction::Trash);
+
+    let deleted = execute_confirmed(&registry, &info.token, || Ok(false)).unwrap();
+    assert_eq!(deleted.deleted_path, prefix.to_string_lossy());
+    assert!(
+        !prefix.exists(),
+        "compatdata/620 muss in trash verschoben sein"
+    );
+
+    let trash_dir = steamapps.join(".protium-trash");
+    let trash_entries: Vec<String> = std::fs::read_dir(&trash_dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(trash_entries.len(), 1);
+    let entry_name = &trash_entries[0];
+    assert!(
+        entry_name.starts_with("compatdata_620_"),
+        "unerwarteter trash-eintrag: {entry_name}"
+    );
+    assert_eq!(
+        std::fs::read(
+            trash_dir
+                .join(entry_name)
+                .join("pfx/drive_c/users/steamuser/Documents/save1.bin")
+        )
+        .unwrap(),
+        b"roundtrip-save-payload"
+    );
+
+    // 2. F5 Trash-Restore zurück nach compatdata/620
+    let restored = crate::commands::trash_restore::restore_trash_entry_inner(
+        &snapshot,
+        canonical_steam.to_str().unwrap(),
+        entry_name,
+        || Ok(false),
+    )
+    .expect("F5 restore nach F6 reset muss gelingen");
+
+    assert_eq!(restored.app_id, 620);
+    assert_eq!(
+        restored.restored_path,
+        canonical_steam
+            .join("steamapps/compatdata/620")
+            .to_string_lossy()
+    );
+    assert!(!trash_dir.join(entry_name).exists());
+    assert_eq!(
+        std::fs::read(prefix.join("pfx/drive_c/users/steamuser/Documents/save1.bin")).unwrap(),
+        b"roundtrip-save-payload"
+    );
+
+    let _ = std::fs::remove_dir_all(root);
+}

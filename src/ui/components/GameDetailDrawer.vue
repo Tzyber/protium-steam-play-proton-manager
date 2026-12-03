@@ -6,6 +6,7 @@ import { useCover } from "../composables/useCover";
 import { type SaveState, useGameConfigSave } from "../composables/useGameConfigSave";
 import { useGameFootprint } from "../composables/useGameFootprint";
 import { usePrefixOpen } from "../composables/usePrefixOpen";
+import { usePrefixReset } from "../composables/usePrefixReset";
 import { useSupportCopy } from "../composables/useSupportCopy";
 import type { ExplainTopic } from "../explain";
 import { formatBytes } from "../format";
@@ -23,6 +24,7 @@ import { t } from "../i18n";
 import { ports } from "../ports";
 import { useCleanupStore } from "../stores/cleanupStore";
 import { useConfigStore } from "../stores/configStore";
+import { useConfirmStore } from "../stores/confirmStore";
 import { useScanStore } from "../stores/scanStore";
 import { useUiStore } from "../stores/uiStore";
 import BlockedExplanation from "./BlockedExplanation.vue";
@@ -32,6 +34,7 @@ import GameFootprintSection from "./GameFootprintSection.vue";
 
 const ui = useUiStore();
 const config = useConfigStore();
+const confirm = useConfirmStore();
 const scan = useScanStore();
 const cleanup = useCleanupStore();
 // live-auflösung gegen den aktuellen scan-stand: nach einem rescan zeigt der
@@ -160,6 +163,23 @@ const {
   computed(() => launchState.value.kind === "saving"),
 );
 
+const prefixResetBusy = computed(() => confirm.reserved || confirm.busy);
+const {
+  state: prefixResetState,
+  errorMessage: prefixResetError,
+  reset: resetPrefix,
+} = usePrefixReset(
+  game,
+  computed(() => launchState.value.kind === "saving"),
+  (appId, library, expectedGeneration) => {
+    invalidateFootprint();
+    if (scan.scanGeneration === expectedGeneration) {
+      scan.markPrefixMissing(appId, library);
+    }
+    void cleanup.scanTrash();
+  },
+);
+
 // inline-fehler im drawer (der frühere toast ist weg): nur der fehlerfall trägt eine meldung.
 function stateError(s: SaveState): string | null {
   return s.kind === "error" ? s.message : null;
@@ -241,9 +261,13 @@ function dismissError() {
           :prefix-state="prefixState"
           :prefix-error-key="prefixErrorKey"
           :prefix-disabled-reason="prefixDisabledReason"
+          :prefix-reset-state="prefixResetState"
+          :prefix-reset-error="prefixResetError"
+          :prefix-reset-busy="prefixResetBusy"
           @save-compat="saveCompat"
           @save-launch="saveLaunch"
           @open-prefix="openPrefix"
+          @reset-prefix="resetPrefix"
         />
 
         <div class="divider" />

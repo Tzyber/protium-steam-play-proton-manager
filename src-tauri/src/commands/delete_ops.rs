@@ -796,6 +796,73 @@ fn apply_delete_mutation(
     )
 }
 
+/// Reversibler Papierkorb-Move für geclaimte `compatdata`-Verzeichnisse (geteilter
+/// Helfer für `Orphan("compatdata")` und `GamePrefix` gemäß Auflage E-2).
+#[cfg(target_os = "linux")]
+fn move_claimed_compatdata_to_trash(
+    pending: &PendingDelete,
+    claimed: &ClaimedDeleteTarget,
+    canon_str: &str,
+    app_id_str: &str,
+    now_ms: u64,
+    restore: &mut ClaimRestoreGuard<'_>,
+    precheck_fn: &mut dyn FnMut(&fs::File) -> Result<(), errcode::AppError>,
+) -> Result<(), errcode::AppError> {
+    if let Err(error) = precheck_fn(&claimed.handle) {
+        let mapped = if error.has_code(errcode::SIZE_LIMIT) {
+            errcode::AppError {
+                code: errcode::TOO_LARGE_FOR_TRASH,
+                detail: error.detail,
+            }
+        } else {
+            error
+        };
+        return Err(restore_or_write_uncertain(restore, mapped));
+    }
+    let lib_str = crate::commands::scope::library_of(canon_str)
+        .map_err(|error| restore_or_write_uncertain(restore, error))?;
+    let trash_parent = open_trash_dir(Path::new(lib_str), &mut || {})
+        .map_err(|error| restore_or_write_uncertain(restore, error))?;
+    let trash_name = format!("compatdata_{app_id_str}_{now_ms}");
+    let source_parent =
+        bound_parent(pending).map_err(|error| restore_or_write_uncertain(restore, error))?;
+    renameat2_no_replace(
+        source_parent,
+        &claimed.name,
+        &trash_parent,
+        OsStr::new(&trash_name),
+    )
+    .map_err(|error| {
+        restore_or_write_uncertain(
+            restore,
+            errcode::AppError::with_detail(
+                errcode::code_for_io(&error),
+                format!("cannot move to trash: {error}"),
+            ),
+        )
+    })?;
+    // Nach dem erfolgreichen Verschieben existiert der Claim-Name nicht mehr;
+    // ein Rückweg könnte nur noch einen fremden Papierkorb-Eintrag treffen.
+    restore.disarm();
+    // r-08: ohne verzeichnis-fsync kann der papierkorb-eintrag nach absturz
+    // driftig sichtbar sein; erst das ziel, dann die quelle. ein sync-fehler
+    // meldet die möglich angewandte mutation statt "nichts passiert".
+    use std::os::fd::AsRawFd;
+    crate::commands::fd::sync_dir_fd(trash_parent.as_raw_fd()).map_err(|e| {
+        errcode::AppError::with_detail(
+            errcode::WRITE_UNCERTAIN,
+            format!("trash move target sync: {e}"),
+        )
+    })?;
+    crate::commands::fd::sync_dir_fd(source_parent.as_raw_fd()).map_err(|e| {
+        errcode::AppError::with_detail(
+            errcode::WRITE_UNCERTAIN,
+            format!("trash move source sync: {e}"),
+        )
+    })?;
+    Ok(())
+}
+
 #[cfg(target_os = "linux")]
 fn apply_delete_mutation_with_precheck(
     pending: &PendingDelete,
@@ -835,66 +902,15 @@ fn apply_delete_mutation_with_precheck(
                     )?;
                 }
                 "compatdata" => {
-                    if let Err(error) = precheck_fn(&claimed.handle) {
-                        let mapped = if error.has_code(errcode::SIZE_LIMIT) {
-                            errcode::AppError {
-                                code: errcode::TOO_LARGE_FOR_TRASH,
-                                detail: error.detail,
-                            }
-                        } else {
-                            error
-                        };
-                        return Err(restore_or_write_uncertain(restore, mapped));
-                    }
-                    let lib_str = crate::commands::scope::library_of(&canon_str)
-                        .map_err(|error| restore_or_write_uncertain(restore, error))?;
-                    let trash_parent = open_trash_dir(Path::new(lib_str), &mut || {})
-                        .map_err(|error| restore_or_write_uncertain(restore, error))?;
-                    let trash_name = format!("compatdata_{app_id_str}_{now_ms}");
-                    let source_parent = bound_parent(pending)
-                        .map_err(|error| restore_or_write_uncertain(restore, error))?;
-                    renameat2_no_replace(
-                        source_parent,
-                        &claimed.name,
-                        &trash_parent,
-                        OsStr::new(&trash_name),
-                    )
-                    .map_err(|error| {
-                        restore_or_write_uncertain(
-                            restore,
-                            errcode::AppError::with_detail(
-                                errcode::code_for_io(&error),
-                                format!("cannot move to trash: {error}"),
-                            ),
-                        )
-                    })?;
-                    // Nach dem erfolgreichen Verschieben existiert der
-                    // Claim-Name nicht mehr; ein Rückweg könnte nur noch einen
-                    // fremden Papierkorb-Eintrag treffen.
-                    restore.disarm();
-                    // r-08: ohne verzeichnis-fsync kann der papierkorb-eintrag
-                    // nach absturz driftig sichtbar sein; erst das ziel, dann
-                    // die quelle. ein sync-fehler meldet die möglich angewandte
-                    // mutation statt "nichts passiert"
-                    {
-                        use std::os::fd::AsRawFd;
-                        crate::commands::fd::sync_dir_fd(trash_parent.as_raw_fd()).map_err(
-                            |e| {
-                                errcode::AppError::with_detail(
-                                    errcode::WRITE_UNCERTAIN,
-                                    format!("trash move target sync: {e}"),
-                                )
-                            },
-                        )?;
-                        crate::commands::fd::sync_dir_fd(source_parent.as_raw_fd()).map_err(
-                            |e| {
-                                errcode::AppError::with_detail(
-                                    errcode::WRITE_UNCERTAIN,
-                                    format!("trash move source sync: {e}"),
-                                )
-                            },
-                        )?;
-                    }
+                    move_claimed_compatdata_to_trash(
+                        pending,
+                        claimed,
+                        &canon_str,
+                        app_id_str,
+                        now_ms,
+                        restore,
+                        precheck_fn,
+                    )?;
                 }
                 _ => {
                     return Err(restore_or_write_uncertain(
@@ -904,6 +920,39 @@ fn apply_delete_mutation_with_precheck(
                 }
             }
         }
+        // Auflage E-2 (F6): GamePrefix läuft zwingend reversibel über denselben
+        // Trash-Move-Helfer und erreicht niemals `remove_claimed_dir`.
+        DeleteTargetType::GamePrefix => {
+            let canon_str = pending.canonical_path.to_string_lossy();
+            let suffix = crate::commands::scope::suffix_after_steamapps(&canon_str)
+                .map_err(|error| restore_or_write_uncertain(restore, error))?;
+            let suffix_pair = suffix
+                .split_once('/')
+                .ok_or_else(|| {
+                    errcode::AppError::with_detail(
+                        errcode::INVALID_VALUE,
+                        "invalid suffix structure",
+                    )
+                })
+                .map_err(|error| restore_or_write_uncertain(restore, error))?;
+            let (typ, app_id_str) = crate::commands::scope::parse_compat_id(suffix_pair)
+                .map_err(|error| restore_or_write_uncertain(restore, error))?;
+            if typ != "compatdata" {
+                return Err(restore_or_write_uncertain(
+                    restore,
+                    errcode::AppError::new(errcode::UNSUPPORTED_TARGET),
+                ));
+            }
+            move_claimed_compatdata_to_trash(
+                pending,
+                claimed,
+                &canon_str,
+                app_id_str,
+                now_ms,
+                restore,
+                precheck_fn,
+            )?;
+        }
         DeleteTargetType::Trash
         | DeleteTargetType::CompatTool
         | DeleteTargetType::ExtractLeftover => {
@@ -911,7 +960,7 @@ fn apply_delete_mutation_with_precheck(
                 DeleteTargetType::Trash => "trash item",
                 DeleteTargetType::CompatTool => "compat tool",
                 DeleteTargetType::ExtractLeftover => "extract leftover",
-                DeleteTargetType::Orphan => unreachable!(),
+                DeleteTargetType::Orphan | DeleteTargetType::GamePrefix => unreachable!(),
             };
             let parent = bound_parent(pending)
                 .map_err(|error| restore_or_write_uncertain(restore, error))?;

@@ -23,6 +23,10 @@ export const useUiStore = defineStore("ui", {
      *  so hebt das schließen eines verschachtelten dialogs die sperre des
      *  anderen nicht auf. */
     explanationCount: 0,
+    /** generische offene modaldialoge (z. b. Bulk-Vorschau); die sperre des
+     *  hauptinhalts leitet sich daraus zusammen mit drawer und
+     *  bestätigungsdialog ab. */
+    modalCount: 0,
     /** modal/drawer/dialog offen → hauptinhalt + sidebar via inert stillgelegt */
     inertMain: false,
     /** globale notification-toast. neueste überschreibt, auto-dismiss als fallback. */
@@ -48,6 +52,12 @@ export const useUiStore = defineStore("ui", {
     },
     closeExplanation() {
       this.explanationCount = Math.max(0, this.explanationCount - 1);
+    },
+    openModal() {
+      this.modalCount += 1;
+    },
+    closeModal() {
+      this.modalCount = Math.max(0, this.modalCount - 1);
     },
     // aus dem proton-manager in die nach compat-tool gefilterte library springen
     showLibraryForTool(internalName: string) {

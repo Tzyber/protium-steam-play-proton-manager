@@ -8,6 +8,7 @@ import { formatError } from "../formatError";
 import { t } from "../i18n";
 import { bySizeDesc, formatSizeSummary } from "../sizeSummary";
 import { useCleanupStore } from "../stores/cleanupStore";
+import { useConfirmStore } from "../stores/confirmStore";
 import CleanupRow from "./CleanupRow.vue";
 import ExplainInfo from "./ExplainInfo.vue";
 
@@ -18,13 +19,22 @@ defineProps<{
 }>();
 
 // FR-4: nur die CleanupView mutiert die auswahl, das panel meldet die absicht.
-const emit = defineEmits<{ toggle: [path: string]; "select-all": [] }>();
+const emit = defineEmits<{
+  toggle: [path: string];
+  "select-all": [];
+  restore: [entry: TrashEntry];
+}>();
 
 const cleanup = useCleanupStore();
+const confirm = useConfirmStore();
 
 const trashBySize = computed(() => [...cleanup.trash].sort(bySizeDesc));
 
 const trashTotal = computed(() => formatSizeSummary(cleanup.trash, formatKnownBytes));
+
+const restoreDisabled = computed(
+  () => cleanup.restoring.size > 0 || confirm.reserved || confirm.busy,
+);
 </script>
 
 <template>
@@ -47,7 +57,7 @@ const trashTotal = computed(() => formatSizeSummary(cleanup.trash, formatKnownBy
       <button
         class="sel-all"
         type="button"
-        :disabled="cleanup.trashScanning"
+        :disabled="cleanup.trashScanning || cleanup.restoring.size > 0"
         @click="cleanup.scanTrash()"
       >
         {{ cleanup.trashScanning ? t("cleanup.searching") : t("cleanup.trashSearchButton") }}
@@ -75,8 +85,9 @@ const trashTotal = computed(() => formatSizeSummary(cleanup.trash, formatKnownBy
   </div>
 
   <ul v-if="trashBySize.length" class="list">
-    <li v-for="entry in trashBySize" :key="entry.path">
+    <li v-for="entry in trashBySize" :key="entry.path" class="trash-item">
       <CleanupRow
+        class="trash-row"
         :label="String(entry.appId)"
         :path="entry.path"
         :short-path="shortPath(entry.path)"
@@ -87,6 +98,17 @@ const trashTotal = computed(() => formatSizeSummary(cleanup.trash, formatKnownBy
         :selected="selection.selected.has(entry.path)"
         @toggle="emit('toggle', entry.path)"
       />
+      <button
+        v-if="entry.type === 'compatdata'"
+        class="restore-btn"
+        data-testid="trash-restore"
+        type="button"
+        :disabled="restoreDisabled"
+        :aria-label="t('cleanup.trashRestoreEntryLabel', { appId: entry.appId })"
+        @click="emit('restore', entry)"
+      >
+        {{ cleanup.restoring.has(entry.path) ? t("cleanup.trashRestoring") : t("cleanup.trashRestore") }}
+      </button>
     </li>
   </ul>
   <div v-else-if="cleanup.trashScanning" class="empty">{{ t("cleanup.searching") }}</div>
@@ -114,6 +136,19 @@ const trashTotal = computed(() => formatSizeSummary(cleanup.trash, formatKnownBy
 .pm-list li { color: var(--fg-1); font-family: var(--font-mono); font-size: var(--text-md); line-height: var(--leading-mono); }
 
 .list { display: grid; gap: var(--space-2); list-style: none; padding: 0; margin: 0; }
+.trash-item { display: flex; align-items: stretch; gap: var(--space-2); min-width: 0; }
+.trash-row { flex: 1; min-width: 0; }
+.restore-btn {
+  flex: 0 0 auto;
+  background: var(--bg-2); color: var(--fg-1);
+  border: 1px solid var(--line); border-radius: var(--r-sm);
+  padding: var(--space-2) var(--space-3);
+  font-family: var(--font-body); font-size: var(--text-md); cursor: pointer;
+  white-space: nowrap;
+}
+.restore-btn:hover:not(:disabled) { color: var(--fg-0); border-color: var(--signal-dim); background: var(--bg-3); }
+.restore-btn:disabled { opacity: 0.4; cursor: default; }
+.restore-btn:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
 
 .empty { color: var(--fg-2); font-family: var(--font-body); font-size: var(--text-md); padding: var(--space-6) 0; text-align: center; }
 

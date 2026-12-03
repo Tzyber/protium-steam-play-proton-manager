@@ -10,10 +10,26 @@ import type { WriteResult } from "../../src/core/ports";
 import type { Game, ScanResult } from "../../src/core/types";
 import { routeQueriesToBody } from "../support/dom";
 
-const { measureGameFootprintMock, openExternalMock, openPrefixFolderMock } = vi.hoisted(() => ({
+const {
+  measureGameFootprintMock,
+  openExternalMock,
+  openPrefixFolderMock,
+  prepareDeleteMock,
+  executeDeleteMock,
+  cancelDeleteMock,
+} = vi.hoisted(() => ({
   measureGameFootprintMock: vi.fn(),
   openExternalMock: vi.fn(async () => {}),
   openPrefixFolderMock: vi.fn(async () => {}),
+  prepareDeleteMock: vi.fn(async () => ({
+    token: "tok",
+    expiresAt: Date.now() + 300_000,
+    targetType: "gamePrefix" as const,
+    targetPath: "",
+    consequences: [],
+  })),
+  executeDeleteMock: vi.fn(async () => ({ deletedPath: "" })),
+  cancelDeleteMock: vi.fn(async () => {}),
 }));
 
 vi.mock("../../src/core/adapters/tauri", () => ({
@@ -21,6 +37,9 @@ vi.mock("../../src/core/adapters/tauri", () => ({
     system: {
       openExternal: openExternalMock,
       openPrefixFolder: openPrefixFolderMock,
+      prepareDelete: prepareDeleteMock,
+      executeDelete: executeDeleteMock,
+      cancelDelete: cancelDeleteMock,
     },
   },
 }));

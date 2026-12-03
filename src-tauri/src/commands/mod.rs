@@ -34,6 +34,7 @@ pub(crate) mod shortcuts_bin;
 pub(crate) mod steam;
 pub(crate) mod steam_layout;
 pub(crate) mod steam_process;
+pub(crate) mod trash_restore;
 pub(crate) mod vdf_patch;
 pub(crate) mod write_gate;
 

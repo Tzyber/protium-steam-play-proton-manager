@@ -138,8 +138,20 @@ export interface System {
   ): Promise<WriteResult>;
   /** Speichert Compat-Tool-Mapping in `config.vdf` via backendkontrolliertem Write-Gate. */
   saveCompatTool(steamRoot: string, appId: number, toolName: string | null): Promise<WriteResult>;
+  /** Setzt oder entfernt den globalen Proton-Standard (`CompatToolMapping["0"]`). */
+  saveGlobalDefaultCompatTool(steamRoot: string, toolName: string | null): Promise<WriteResult>;
+  /** Speichert mehrere Compat-Tool-Mappings atomar in `config.vdf` (1 Backup, 1 Rename). */
+  saveCompatToolsBulk(steamRoot: string, entries: CompatToolBulkEntry[]): Promise<WriteResult>;
+  /** Speichert mehrere Startoptionen atomar in `localconfig.vdf` (1 Backup, 1 Rename). */
+  saveLaunchOptionsBulk(
+    steamRoot: string,
+    accountId: string,
+    entries: LaunchOptionsBulkEntry[],
+  ): Promise<WriteResult>;
   /** listet <library>/steamapps/.protium-trash über den aktuellen Backend-Snapshot. */
   listTrashEntries(library: string): Promise<TrashListing>;
+  /** stellt ein compatdata-Prefix atomar aus `.protium-trash` wieder her (F5). */
+  restoreTrashEntry(library: string, entryName: string): Promise<RestoreTrashResult>;
   /** url im system-browser öffnen; erlaubte schemata prüft das backend. */
   openExternal(url: string): Promise<void>;
   /** spiel über den steam://-handler starten. */
@@ -150,6 +162,9 @@ export interface System {
   /** Prueft Standard-Spielstandordner in verwaisten Prefixen ohne Dateinamen. */
   inspectOrphanSaves(entries: OrphanSaveRequest[]): Promise<OrphanSaveHint[]>;
   listConfigBackups(): Promise<ConfigBackupEntry[]>;
+  /** Liest die Werte eines Backups typisiert (INV-T): nur Compat-Zuordnungen
+   *  bzw. Startoptionen; Tokens und Rohdaten bleiben im Backend. */
+  readConfigBackupValues(fileName: string): Promise<ConfigBackupValues>;
   openBackupsFolder(): Promise<void>;
   logDiagnostic(level: "info" | "warn" | "error", message: string): Promise<void>;
   appVersion(): Promise<string>;
@@ -157,7 +172,7 @@ export interface System {
   openLogsFolder(): Promise<void>;
 }
 
-type DeleteTargetType = "orphan" | "trash" | "compatTool" | "extractLeftover";
+type DeleteTargetType = "orphan" | "trash" | "compatTool" | "extractLeftover" | "gamePrefix";
 
 export interface PrepareDeleteRequest {
   targetType: DeleteTargetType;
@@ -191,6 +206,11 @@ export interface DeleteResult {
   deletedPath: string;
 }
 
+export interface RestoreTrashResult {
+  restoredPath: string;
+  appId: number;
+}
+
 export interface GeInstallParams {
   steamRoot: string;
   releaseTag: string;
@@ -204,6 +224,16 @@ export type InstallGeResult = "verified" | "unverified";
 
 export type WriteResult = "written" | "unchanged";
 
+export interface CompatToolBulkEntry {
+  appId: number;
+  toolName: string | null;
+}
+
+export interface LaunchOptionsBulkEntry {
+  appId: number;
+  launchOptions: string;
+}
+
 /** eintrag der backup-übersicht in der verlaufsansicht (wire: `list_config_backups`). */
 export interface ConfigBackupEntry {
   fileName: string;
@@ -212,6 +242,12 @@ export interface ConfigBackupEntry {
   timestampMs: number;
   sizeBytes: number;
 }
+
+/** typisierte Werte eines Backups. Die Mapping-Schlüssel sind Dezimal-Strings
+ *  der AppIDs, wie in JSON. */
+export type ConfigBackupValues =
+  | { kind: "config"; globalDefault: string | null; compatMappings: Record<string, string> }
+  | { kind: "localconfig"; accountId: string; launchOptions: Record<string, string> };
 
 /** persistenter key/value-cache (protondb TTL, github etag). */
 export interface Cache {

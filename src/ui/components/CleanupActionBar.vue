@@ -79,7 +79,7 @@ const trashBlockedText = () => trashDeleteBlockedText(cleanup.trashDeleteBlocked
       <button
         class="action"
         type="button"
-        :disabled="!trashSelectedCount || trashDeleting || confirm.reserved || confirm.busy || cleanup.trashDeleteBlocked"
+        :disabled="!trashSelectedCount || trashDeleting || confirm.reserved || confirm.busy || cleanup.restoring.size > 0 || cleanup.trashDeleteBlocked"
         :title="trashBlockedText() ?? undefined"
         @click="emit('delete-trash', false)"
       >
@@ -88,7 +88,7 @@ const trashBlockedText = () => trashDeleteBlockedText(cleanup.trashDeleteBlocked
       <button
         class="action danger"
         type="button"
-        :disabled="!cleanup.trash.length || trashDeleting || confirm.reserved || confirm.busy || cleanup.trashDeleteBlocked"
+        :disabled="!cleanup.trash.length || trashDeleting || confirm.reserved || confirm.busy || cleanup.restoring.size > 0 || cleanup.trashDeleteBlocked"
         :title="trashBlockedText() ?? undefined"
         @click="emit('delete-trash', true)"
       >

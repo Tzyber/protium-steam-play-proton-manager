@@ -15,9 +15,7 @@ not receive a blanket support commitment.
 Protium ist eine lokale desktop-app ohne Protium-server. die app verarbeitet
 lokale Steam-Konfigurationen sowie Bibliotheks- und Manifestdaten. der
 Config-Write-Pfad kann `config.vdf` und `localconfig.vdf` nach Steam-Check,
-Backup und atomarem Rename ändern. Cleanup kann nach Bestätigung Wine-Prefixes
-verschieben; sie können lokale Spielstände enthalten. Shader-Caches und
-Papierkorb-Einträge können nach Bestätigung endgültig gelöscht werden.
+Backup und atomarem Rename ändern. Cleanup kann nach Bestätigung verwaiste Einträge sowie aktive Spiel-Wine-Prefixes (Prefix-Reset über `.protium-trash`, immer reversibel) verschieben; kompatible `compatdata`-Einträge aus `.protium-trash` lassen sich einzeln wiederherstellen (atomar ohne Überschreiben), während Verwaiste/Papierkorb-Einträge nach Bestätigung auch endgültig gelöscht werden können. Sie können lokale Spielstände enthalten.
 
 das zentrale threat-model ist der IPC-übergang zwischen Webview und
 Rust-Backend.
@@ -47,7 +45,9 @@ Asset-Protokoll ist deaktiviert. Cover werden über einen begrenzten,
 snapshotautorisierten Binary-Read als Blob-URL geladen und bei Spielwechsel,
 Unmount oder verspäteter Antwort widerrufen. Der plugin-fs-Scope der Webview
 endet bei `$APPCACHE/cache`. Die Config-Backups in `$APPCACHE/backups` tragen
-vollständige `config.vdf`-Kopien und bleiben für die Webview unlesbar.
+vollständige `config.vdf`-Kopien und bleiben für die Webview als Rohdateien
+unlesbar (nur typisierte Werte ohne Tokens über `read_config_backup_values`,
+siehe unten).
 
 Dateiinhalte liefert das Backend nur für die Dateien, die das Frontend liest:
 Manifeste, `loginusers.vdf`, `localconfig.vdf`, `shortcuts.vdf`, Tool-VDFs und
@@ -158,6 +158,33 @@ fail-closed `unclear` beziehungsweise `unknown`.
   IO-/Rechtefehler sowie jede Cap-Überschreitung liefert strikt fail-closed
   `unknown` (niemals fälschlich `empty`).
 
+### Read-only-Backup-Werte (selektives Zurückspielen, F2)
+
+`read_config_backup_values` ist ein rein lesender Backend-Command ohne
+Schreib- oder Löschautorität und ohne neue Webview-Capability; er läuft in
+`spawn_blocking_io`. Der Dateiname wird vor jeder IO validiert: keine
+Schrägstriche (in beide Richtungen), kein `..`, und `parse_backup_file_name`
+muss die Form kennen
+(`config-*`/`config-default-*`/`localconfig-<acc>[-bulk]-*`). Die Datei wird
+ausschließlich deskriptorgebunden geöffnet (App-Cache-Verzeichnis über
+`O_DIRECTORY|O_NOFOLLOW`, darunter `backups`, darunter die Datei über
+`O_RDONLY|O_NOFOLLOW|O_NONBLOCK`), ohne zweites Verzeichnis-Listing; ein
+Symlink auf den Stufen App-Cache-Verzeichnis, `backups` oder Zieldatei liefert
+`symlink-rejected`, eine fehlende Datei `not-found`, und die Lesegrenze bleibt
+bei 16 MiB (`fd.rs`).
+
+Vom Inhalt verlassen nur typisierte Werte die Grenze (INV-T): die
+Compat-Zuordnungen (`"0"` als globaler Standard, AppIDs über
+`parse_app_id`-kanonische Schlüssel) beziehungsweise die Launch-Optionen je
+App. `ConnectCache`-Tokens, sonstige Blöcke und Rohdaten werden im Backend
+verworfen und serialisieren nie. Bei `localconfig-*-bulk-*`-Namen meldet der
+Command die reine Account-ID ohne den Retention-Suffix (C-1). Das
+Zurückspielen selbst läuft durch die bestehenden Write-Commands
+(`save_compat_tools_bulk`, `save_launch_options_bulk`,
+`save_global_default_compat_tool`) mit deren Write-Gate, Autorität und
+Backup; die UI blockiert localconfig-Backups fremder Accounts (C-3), bevor
+irgendein Write entsteht.
+
 ### VDF-Lesepfad (Textdateien)
 
 Von Protium gelesene Text-VDF-Dateien (Manifeste, `config.vdf`,
@@ -267,6 +294,63 @@ gegen den angezeigten Referenzpfad, liest ausschließlich über den Deskriptor
 und prüft den Pfad nach dem Lesen erneut; der Löschpfad validiert weiterhin
 eigenständig über `prepare_delete`.
 
+#### Spiel-Prefix-Reset (F6, `DeleteTargetType::GamePrefix`)
+
+Für installierte Spiele existiert zusätzlich `DeleteTargetType::GamePrefix`
+(`prepare_delete` / `execute_delete`). Die UI sperrt den Reset-Button bei
+gesetztem `STEAM_COMPAT_DATA_PATH` in den Startoptionen (`usePrefixReset.ts` /
+`GameDetailDrawer.vue`) und prüft den Scan-Stand; diese Sperre ist ein reines
+UX-Gatter und ersetzt keine Backend-Grenze. Im Rust-Backend greifen drei
+harte Auflagen (`E-1` bis `E-3`):
+
+- `inspect_game_prefix_target` akzeptiert ausschließlich ein reguläres
+  Verzeichnis `<listed_lib>/steamapps/compatdata/<appId>` mit kanonischer
+  AppID ohne führende Nullen und ohne `0` (`scope::parse_app_id`), ohne
+  Unterpfad wie `/pfx` und ohne `shadercache`.
+- `PROTECTED_STEAM_APP_IDS` in `delete_inspect.rs` spiegelt alle 21
+  geschützten Steam-AppIDs aus `src/core/blocklist.ts` (gepinnt in
+  `tests/security/mirrored-constants.test.ts`) und lehnt Treffer auch mit
+  Manifest als `blocked` ab.
+- Die Installation wird live über `read_verified_libraries(&steam_root)` sowie
+  fd-gebunden über `open_bound_root_fd` -> `open_steamapps_fd` ->
+  `is_app_installed_in_steamapps_fd` in derselben Library belegt; fehlt
+  `appmanifest_<appId>.acf` dort, bricht die Inspektion mit `blocked` ab
+  (niemals `not-an-orphan`).
+- In `delete_ops.rs::apply_delete_mutation_with_precheck` routet
+  `DeleteTargetType::GamePrefix` ausschließlich durch
+  `move_claimed_compatdata_to_trash` (Claim, Größenprecheck,
+  `renameat2(RENAME_NOREPLACE)` nach `.protium-trash`, `ClaimRestoreGuard`,
+  duales `sync_dir_fd`); `remove_claimed_dir` ist in diesem Zweig
+  statisch ausgeschlossen (gepinnt in `delete_ops_tests.rs`).
+
+#### Papierkorb-Wiederherstellung (F5, `restore_trash_entry`)
+
+`restore_trash_entry` (35. Tauri-Command, läuft in `spawn_blocking_io`)
+verschiebt ausschließlich reguläre `compatdata_<appId>_<ts>`-Einträge atomar aus
+`<library>/steamapps/.protium-trash` zurück nach
+`<library>/steamapps/compatdata/<appId>` (`D-1` bis `D-3`):
+
+- Autorisierung ohne `with_authorized_library` (kein Post-Op-`target-changed`
+  bei parallelem Rescan): klont den aktuellen `EnvironmentSnapshot`, prüft
+  `sanitize_path`, `is_safe_path`, `snapshot.authorizes`,
+  `scope::reject_symlink_components` (inkl. Trailing-Slash-Symlinks),
+  `canonicalize_no_symlink`, Snapshot-Zugehörigkeit und live
+  `read_verified_libraries(&snapshot.steam_root)` (S-07).
+- Strikte Namensvalidierung (`parse_restorable_trash_entry_name`: genau drei
+  Segmente, kein `shadercache`, kanonische `appId` ohne `0`/führende Nullen
+  und positiver kanonischer Timestamp). `.protium-trash` wird nie angelegt,
+  und Quelle sowie Ziel-Parent werden über gebundene FDs
+  (`open_bound_root_fd` -> `open_steamapps_fd` -> `entry_snapshot_at`) auf
+  reguläre, symlinkfreie Verzeichnisse geprüft, bevor `compatdata` überhaupt
+  angelegt werden kann.
+- Zwei fail-closed `is_steam_running_sync`-Checks (vor dem Öffnen sowie direkt
+  vor einer zweiten Quellprüfung und `renameat2(RENAME_NOREPLACE)`).
+- Kollisionen am Ziel (`EEXIST | ENOTEMPTY`) überschreiben nie, sondern liefern
+  kanonisch `target-already-exists`. Anschließend werden Ziel- (`compatdata`)
+  und Quellverzeichnis (`.protium-trash`) per `sync_dir_fd` gesichert; ein
+  fsync-Fehler oder `read_fd_path`-Fehler liefert `write-may-have-applied`.
+  `restored_path` stammt direkt aus dem Descriptor via `fd::read_fd_path`.
+
 ### Neubewertung der Bestätigungsgrenze
 
 Die Webview-Bestätigung wird neu bewertet, sobald externe oder neue Webview-
@@ -319,21 +403,22 @@ und räumt Descriptor sowie Registry auf.
 
 ### VDF-Write-Gate und Compat-Tool-Autorität
 
-`save_launch_options` und `save_compat_tool` lesen den Steam-Prozess über
-einen synchronen Backend-Leser frisch vor dem VDF-Read/Patch, ein zweites Mal
-vor Backup und Temp-Anlage und ein drittes Mal nach dem Daten-fsync der
-Temp-Datei, unmittelbar vor dem `renameat`. Bei `false, true` entstehen weder
-Backup noch Tempdatei; ein byteidentischer No-op beendet den Vorgang vor dem
-zweiten Check. Zwischen der letzten Prüfung und dem Rename bleibt ein Fenster
-von wenigen Mikrosekunden. Es ist nicht ausgeschlossen, aber durch die dritte
-Prüfung so klein wie technisch möglich; eine Atomizität über den ganzen
-Vorgang behauptet Protium nicht.
+`save_launch_options`, `save_compat_tool`, `save_launch_options_bulk`,
+`save_compat_tools_bulk` und `save_global_default_compat_tool` lesen den Steam-Prozess über einen synchronen
+Backend-Leser frisch vor dem VDF-Read/Patch, ein zweites Mal vor Backup und
+Temp-Anlage und ein drittes Mal nach dem Daten-fsync der Temp-Datei,
+unmittelbar vor dem `renameat`. Bei `false, true` entstehen weder Backup noch
+Tempdatei; ein byteidentischer No-op beendet den Vorgang vor dem zweiten Check.
+Zwischen der letzten Prüfung und dem Rename bleibt ein Fenster von wenigen
+Mikrosekunden. Es ist nicht ausgeschlossen, aber durch die dritte Prüfung so
+klein wie technisch möglich; eine Atomizität über den ganzen Vorgang behauptet
+Protium nicht.
 
 Der Prozess-Leser belegt zuerst, dass die Prozessliste des Kernels lesbar und
 plausibel ist: `/proc/2/comm` ist `kthreadd`, die ppid in `/proc/2/stat` ist
 `0`, `/proc/2/exe` ist nicht auflösbar, und die eigene PID steht in der
 Liste. Ist das nicht belegbar, liefert der Check `steam-check-unavailable`
-(Klasse `unavailable`); beide Write-Pfade und jedes Löschen außer dem
+(Klasse `unavailable`); alle Write-Pfade und jedes Löschen außer dem
 Papierkorb (Orphan und Compat-Tool) blockieren. Der Papierkorb bleibt
 ausgenommen, weil er ohne Steam-Zugriff sicher ist. `hidepid`/`ProtectProc`
 führen damit bewusst zu einer Überblockade; Abhilfe ist `hidepid=0` (Root
@@ -342,24 +427,55 @@ unsichtbar; umgekehrt blockiert Protium selbst in einer fremden
 PID-Namespace, weil dort PID 2 nicht `kthreadd` ist. Die Crate ist Linux-only
 und bricht auf Nicht-Linux zur Compile-Zeit ab (`compile_error!` in `lib.rs`).
 
-`save_compat_tool` akzeptiert ausschließlich `null`/`default`, einen internen
-Namen aus einer nicht-symlinkenden, backendgelesenen `compatibilitytool.vdf`
-unter dem Steam-Root oder den zwei kanonischen System-Compat-Wurzeln, oder
-einen Namen aus der festen Valve-Tabelle mit Nachweis einer aktuell
-installierten Steam-App aus backendgelesenen Manifests. TypeScript-Blocklist,
-Scan-Ergebnis und sonstige Webview-Werte autorisieren keinen Write. Leere,
-unbekannte, defekte, fehlende oder symlinkende Quellen und nicht installierte
-Valve-Apps werden fail-closed abgewiesen.
+`save_compat_tool`, `save_compat_tools_bulk` und
+`save_global_default_compat_tool` akzeptieren ausschließlich
+`null`/`default`, einen internen Namen aus einer nicht-symlinkenden,
+backendgelesenen `compatibilitytool.vdf` unter dem Steam-Root oder den zwei
+kanonischen System-Compat-Wurzeln, oder einen Namen aus der festen Valve-Tabelle
+mit Nachweis einer aktuell installierten Steam-App aus backendgelesenen
+Manifests. TypeScript-Blocklist, Scan-Ergebnis und sonstige Webview-Werte
+autorisieren keinen Write. Leere, unbekannte, defekte, fehlende oder
+symlinkende Quellen und nicht installierte Valve-Apps werden fail-closed
+abgewiesen.
 Die Custom-Quelle wird komponentenweise descriptorgebunden geöffnet: Root und
 Toolordner über `openat` mit `O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC`, die VDF-Datei
 über `openat` mit `O_RDONLY|O_NOFOLLOW|O_CLOEXEC`. `fstat` verlangt eine
 reguläre Datei innerhalb des Größenlimits; gelesen und geparst wird aus genau
 diesem geöffneten Descriptor. Auf Nicht-Linux baut die Crate zur Compile-Zeit
 nicht (`compile_error!` in `lib.rs`). Root-, Toolordner- und VDF-Swap-Races
-autorisieren keinen fremden
-Namen.
+autorisieren keinen fremden Namen.
 
-Die Config-Reads beider Write-Pfade sind gedeckelt (16 MiB, cap+1-Read,
+Für Bulk-Writes (`save_compat_tools_bulk`, `save_launch_options_bulk`) gelten
+zusätzlich strenge Batch- und All-or-Nothing-Grenzen: höchstens
+`MAX_BULK_WRITE_ENTRIES = 500` Einträge (`size-limit-exceeded`), keine doppelten AppIDs
+(`invalid-value`), striktes `parse_app_id` (`app_id == 0` bleibt überall
+abgelehnt), Vorab-Autorisierung aller eindeutigen Toolnamen über ein `BTreeSet`
+vor dem ersten Patch und vor der No-op-Prüfung (ein unautorisiertes Tool bricht
+den gesamten Batch mit `unknown-tool` ohne Backup oder Write ab), Prüfung der
+16-MiB-Grenze (`ensure_size`) in jeder Patch-Iteration sowie genau ein
+Write-Gate-Lauf (genau ein Backup `config-bulk-<ts>.vdf` bzw.
+`localconfig-<acc>-bulk-<ts>.vdf` und genau ein atomares `renameat`).
+
+Der globale Proton-Standard (`save_global_default_compat_tool`) hat einen
+eigenen, parameterlosen Zielpfad für `CompatToolMapping["0"]` und schreibt
+dort die Steam-Priority `"75"` (Spiel-Overrides behalten `"250"`).
+`scope::parse_app_id("0")` bleibt überall verboten; `"0"` ist kein App-Ziel
+und läuft nie durch den Einzel- oder Bulk-App-Schreibpfad. Das Backup heißt
+`config-default-<ts>.vdf` und hat einen eigenen Retention-Slot. Der
+Bestätigungsdialog im Hauptfenster weist darauf hin, dass der Standard für
+alle Spiele ohne eigene explizite Zuordnung gilt (INV-6).
+
+`apply_write_gate` prüft das kanonisierte Ziel über `ExpectedConfigTarget`
+(`Config` vs. `Localconfig { account_id }`, `S-13.3`) art- und
+account-spezifisch: ein Symlink zwischen `config/config.vdf` und
+`userdata/<id>/config/localconfig.vdf` oder auf einen fremden Account wird
+fail-closed als `not-a-steam-config` abgewiesen. `parse_backup_file_name`
+akzeptiert ausschließlich kanonische Einzel-, Bulk- und Default-Formen
+(`config-default-<ts>.vdf`, `parse_app_id` ohne `config-0-*`, Account-IDs und
+Zeitstempel strikt `is_ascii_digits` mit `u64 > 0` ohne `+`-Präfix oder
+führende Nullen).
+
+Die Config-Reads aller Write-Pfade sind gedeckelt (16 MiB, cap+1-Read,
 identisch zur Delete-Pipeline): eine präparierte oder aufgeblähte Config führt
 zu einem kontrollierten Fehler vor Backup/Temp/Rename, nie zu einer
 Voll-Allokation. Unicode-Control-Characters (NUL, C0, DEL, C1) in
@@ -490,7 +606,7 @@ Prüfwege gelten ab dem ersten Release mit `SHA256SUMS`; die Releases bis
 ### Bekannte Einschränkungen und akzeptierte Restrisiken
 
 - **Startoptionen sind Shell:**
-  - *Trigger:* Eine kompromittierte Webview ruft `save_launch_options` mit einem beliebigen Befehl auf.
+  - *Trigger:* Eine kompromittierte Webview ruft `save_launch_options` oder `save_launch_options_bulk` mit einem beliebigen Befehl auf.
   - *Wirkung:* Steam führt den Befehl beim nächsten Start des Spiels mit Nutzerrechten aus. Das Write-Gate sichert Ziel, Format und Steuerzeichen, nicht den Inhalt. Die Grenze ist hier die XSS-Freiheit des Frontends: CSP ohne Inline-Skripte, keine HTML-Sinks, keine gerenderten Fremd-URLs.
 
 - **File-Locking & TOCTOU Steam-Start:**

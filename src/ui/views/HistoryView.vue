@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { parseLogRecord } from "../../core/logline";
+import BackupRestoreDialog from "../components/BackupRestoreDialog.vue";
 import ScanChangesPanel from "../components/ScanChangesPanel.vue";
 import { useLatestLoad } from "../composables/useLatestLoad";
 import { dateTimeText, timeText } from "../dateTime";
@@ -46,11 +47,36 @@ function openLogs() {
   return openFolder(() => ports.system.openLogsFolder());
 }
 
+/** F2: pro Stand ein Dialog; `v-if` mountet ihn je Öffnung frisch. */
+const restoreEntry = ref<ConfigBackupEntry | null>(null);
+
+function openRestore(entry: ConfigBackupEntry) {
+  restoreEntry.value = entry;
+}
+
+/** Nach dem Zurückspielen liegt ein neues Backup an; die Liste holt es. */
+function onRestored(count: number) {
+  restoreEntry.value = null;
+  useUiStore().showNotification(t("restore.restored", { n: count }));
+  void loadSnapshots();
+}
+
 /** Eine Zeile je Stand: was, wofür, wann. Der Dateiname ist Technik und bleibt weg. */
 function snapshotLabel(entry: ConfigBackupEntry): string {
-  return entry.kind === "localconfig"
-    ? t("history.snapshotLaunchOptions", { id: entry.targetId })
-    : t("history.snapshotCompatTool", { id: entry.targetId });
+  if (entry.kind === "localconfig") {
+    if (entry.targetId.endsWith("-bulk")) {
+      const accountId = entry.targetId.slice(0, -"-bulk".length);
+      return t("history.snapshotLaunchOptionsBulk", { id: accountId });
+    }
+    return t("history.snapshotLaunchOptions", { id: entry.targetId });
+  }
+  if (entry.targetId === "default") {
+    return t("history.snapshotCompatToolDefault");
+  }
+  if (entry.targetId === "bulk") {
+    return t("history.snapshotCompatToolBulk");
+  }
+  return t("history.snapshotCompatTool", { id: entry.targetId });
 }
 
 interface LogLine {
@@ -120,6 +146,15 @@ onMounted(() => {
           <li v-for="entry in snapshots" :key="entry.fileName">
             <span class="entry-main">{{ snapshotLabel(entry) }}</span>
             <span class="entry-sub">{{ dateTimeText(entry.timestampMs) }} · {{ formatBytes(entry.sizeBytes) }}</span>
+            <button
+              class="action restore"
+              type="button"
+              :data-testid="`restore-open-${entry.fileName}`"
+              :aria-label="t('history.restoreEntryLabel', { label: snapshotLabel(entry) })"
+              @click="openRestore(entry)"
+            >
+              {{ t("history.restoreAction") }}
+            </button>
           </li>
         </ul>
         <p v-else-if="snapshotsError" class="empty" role="status">{{ snapshotsError }}</p>
@@ -154,6 +189,14 @@ onMounted(() => {
         <p v-else-if="!logLoading" class="empty">{{ t("history.logEmpty") }}</p>
       </section>
     </div>
+
+    <BackupRestoreDialog
+      v-if="restoreEntry !== null"
+      :backup="restoreEntry"
+      @close="restoreEntry = null"
+      @restored="onRestored"
+      @refresh="loadSnapshots"
+    />
   </section>
 </template>
 
@@ -276,8 +319,9 @@ onMounted(() => {
 }
 
 .entries li + li { border-top: 1px solid var(--line-soft); }
-.entry-main { color: var(--fg-1); }
+.entry-main { flex: 1; color: var(--fg-1); }
 .entry-sub { color: var(--fg-2); white-space: nowrap; }
+.restore { flex: 0 0 auto; }
 .empty { color: var(--fg-2); font-size: var(--text-xs); margin: 0; }
 
 /* Protokoll: eigene Scrollfläche, Zeilen wie im Logfile. */

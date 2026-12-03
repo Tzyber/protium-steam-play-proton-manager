@@ -462,7 +462,7 @@ mod tests {
     // lebt nur in dieser datei. Ein `open_absolute_dir(` und `fd_identity(` im
     // selben aufrufer wäre die alte duplizierung. Die testdateien liegen in
     // eigenen `*_tests.rs`, der hier gelesene text ist also produktion.
-    const CALLER_SOURCES: [(&str, &str); 13] = [
+    const CALLER_SOURCES: [(&str, &str); 15] = [
         ("compat_auth.rs", include_str!("compat_auth.rs")),
         ("prefix.rs", include_str!("prefix.rs")),
         ("prefix_meta.rs", include_str!("prefix_meta.rs")),
@@ -475,6 +475,8 @@ mod tests {
         ("ge_install.rs", include_str!("ge_install.rs")),
         ("manifest.rs", include_str!("manifest.rs")),
         ("measure.rs", include_str!("measure.rs")),
+        ("steam.rs", include_str!("steam.rs")),
+        ("trash_restore.rs", include_str!("trash_restore.rs")),
         ("write_gate.rs", include_str!("write_gate.rs")),
     ];
 

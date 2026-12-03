@@ -231,10 +231,9 @@ body {
   }
 }
 
-/* geteilte listen-/dialog-formen: vorher dreimal bzw. zweimal lokal gepflegt
-   (CleanupView, ProtonManagerView, LibraryView). */
-.list > li,
-.grid-item {
+/* geteilte listen-form: vorher dreimal lokal gepflegt
+   (CleanupView, ProtonManagerView). */
+.list > li {
   display: contents;
 }
 

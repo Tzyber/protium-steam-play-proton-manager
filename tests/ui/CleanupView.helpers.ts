@@ -24,11 +24,18 @@ export function stubDeletePorts(rejectPath?: string): () => void {
   const readShortcuts = vi
     .spyOn(shortcuts, "readAllShortcutAppIds")
     .mockResolvedValue({ status: "none" });
+  const restoreTrashEntry = vi
+    .spyOn(tauriPorts.system, "restoreTrashEntry")
+    .mockImplementation(async (library: string, entryName: string) => ({
+      restoredPath: `${library}/steamapps/compatdata/${entryName.split("_")[1] ?? "0"}`,
+      appId: Number(entryName.split("_")[1] ?? 0),
+    }));
   return () => {
     isSteamRunning.mockRestore();
     prepareDelete.mockRestore();
     executeDelete.mockRestore();
     cancelDelete.mockRestore();
     readShortcuts.mockRestore();
+    restoreTrashEntry.mockRestore();
   };
 }

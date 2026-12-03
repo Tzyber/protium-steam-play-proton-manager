@@ -63,9 +63,12 @@ export interface ScanDiffResult {
 }
 
 export interface OwnWritePatch {
-  appId: number;
+  /** app-scoped patch; fehlt bei einem globalen Standard-Patch. */
+  appId?: number;
   compatTool?: { value: string; source: CompatToolSource };
   launchOptions?: string;
+  /** globaler Standard (`CompatToolMapping["0"]`); `null` entfernt ihn. */
+  globalDefaultCompatTool?: string | null;
 }
 
 export function buildScanSnapshot(result: ScanResult, scannedAt: number): ScanSnapshotV1 {
@@ -195,6 +198,25 @@ export function applyOwnWriteToSnapshot(
   patch: OwnWritePatch,
 ): ScanSnapshotV1 | null {
   if (snapshot.environmentHash !== environmentHash) return null;
+  if (patch.globalDefaultCompatTool !== undefined) {
+    const defaultCompatTool = patch.globalDefaultCompatTool;
+    if (snapshot.compatConfigStatus !== "available") {
+      return { ...snapshot, defaultCompatTool };
+    }
+    const games: Record<string, ScanSnapshotGame> = {};
+    for (const [key, entry] of Object.entries(snapshot.games)) {
+      games[key] =
+        entry.compatToolSource === "explicit"
+          ? entry
+          : {
+              ...entry,
+              compatTool: "default",
+              compatToolSource: defaultCompatTool === null ? "unavailable" : "default",
+            };
+    }
+    return { ...snapshot, defaultCompatTool, games };
+  }
+  if (patch.appId === undefined) return null;
   const key = String(patch.appId);
   const existing = snapshot.games[key];
   if (!existing) return null;
@@ -232,25 +254,51 @@ export async function compareAndPersistScanSnapshot(
   }
 }
 
+const cacheWriteQueues = new WeakMap<Cache, Promise<void>>();
+
+/** Ein Cache-Lese-/Schreiblauf für beliebig viele Patches (F3 Bulk): jede
+ *  Änderung wird auf den zuletzt berechneten Stand angewandt, geschrieben wird
+ *  höchstens einmal. Parallele Aufrufe auf demselben Cache werden serialisiert. */
+export async function recordOwnWritesInCache(
+  cache: Cache,
+  steamRoot: string,
+  steamUserId: string | null,
+  patches: readonly OwnWritePatch[],
+): Promise<void> {
+  if (patches.length === 0) return;
+  if (typeof cache?.get !== "function" || typeof cache?.set !== "function") return;
+  const run = async () => {
+    try {
+      const snapshot = parseScanSnapshot(await cache.get(SCAN_SNAPSHOT_CACHE_KEY));
+      if (!snapshot) return;
+      const environmentHash = hashEnvironment(steamRoot, steamUserId);
+      let current = snapshot;
+      let changed = false;
+      for (const patch of patches) {
+        const updated = applyOwnWriteToSnapshot(current, environmentHash, patch);
+        if (updated) {
+          current = updated;
+          changed = true;
+        }
+      }
+      if (changed) {
+        await cache.set(SCAN_SNAPSHOT_CACHE_KEY, JSON.stringify(current));
+      }
+    } catch {
+      // cache-fehler darf einen abgeschlossenen steam-write nicht beeinträchtigen
+    }
+  };
+  const previous = cacheWriteQueues.get(cache) ?? Promise.resolve();
+  const next = previous.then(run, run);
+  cacheWriteQueues.set(cache, next);
+  await next;
+}
+
 export async function recordOwnWriteInCache(
   cache: Cache,
   steamRoot: string,
   steamUserId: string | null,
   patch: OwnWritePatch,
 ): Promise<void> {
-  if (typeof cache?.get !== "function" || typeof cache?.set !== "function") return;
-  try {
-    const snapshot = parseScanSnapshot(await cache.get(SCAN_SNAPSHOT_CACHE_KEY));
-    if (!snapshot) return;
-    const updated = applyOwnWriteToSnapshot(
-      snapshot,
-      hashEnvironment(steamRoot, steamUserId),
-      patch,
-    );
-    if (updated) {
-      await cache.set(SCAN_SNAPSHOT_CACHE_KEY, JSON.stringify(updated));
-    }
-  } catch {
-    // cache-fehler darf einen abgeschlossenen steam-write nicht beeinträchtigen
-  }
+  await recordOwnWritesInCache(cache, steamRoot, steamUserId, [patch]);
 }

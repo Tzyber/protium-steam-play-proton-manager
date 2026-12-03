@@ -73,6 +73,12 @@ export function localizeConsequences(
       }
       case "extractLeftover":
         return t("cleanup.consequenceExtractLeftover", { name: pathBasename(c.path) });
+      case "gamePrefix": {
+        const name =
+          targetName ?? String(c.affectedAppIds?.[0] ?? pathBasename(pending.targetPath));
+        if (c.action === "trash") return t("cleanup.consequenceResetGamePrefix", { name });
+        break;
+      }
     }
     return t("cleanup.consequenceUnknownEntry", {
       name: pathBasename(c.path || pending.targetPath),

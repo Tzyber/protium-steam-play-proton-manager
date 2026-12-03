@@ -106,4 +106,26 @@ describe("TrashPanel, selection-vertrag", () => {
     expect(wrapper.get(".row").attributes("aria-pressed")).toBe("true");
     expect(wrapper.get("button.sel-all[aria-pressed]").attributes("aria-pressed")).toBe("true");
   });
+
+  it("zeigt wiederherstellen-knopf nur für compatdata und meldet restore ohne auswahl-mutation", async () => {
+    const store = useCleanupStore();
+    const compat = makeTrashEntry({ appId: 7, type: "compatdata", sizeBytes: 2048 });
+    const shader = makeTrashEntry({
+      appId: 8,
+      type: "shadercache",
+      name: "shadercache_8_100",
+      path: "/lib/steamapps/.protium-trash/shadercache_8_100",
+      sizeBytes: 1024,
+    });
+    store.trash = [compat, shader];
+    const selection = useSelection(() => store.trash);
+    const wrapper = mount(TrashPanel, { props: { selection } });
+
+    const restoreBtns = wrapper.findAll("[data-testid='trash-restore']");
+    expect(restoreBtns).toHaveLength(1);
+    await restoreBtns[0]?.trigger("click");
+
+    expect(wrapper.emitted("restore")).toEqual([[compat]]);
+    expect(selection.selected.size).toBe(0);
+  });
 });

@@ -26,6 +26,15 @@ use crate::commands::scope::LibraryUnavailableReason;
 #[cfg(target_os = "linux")]
 use crate::commands::steam_layout;
 
+/// Alle 21 geschützten Steam-Paket-AppIDs (Valve-Protons, Runtimes,
+/// Steamworks Common Redistributables), gespiegelt an `src/core/blocklist.ts`
+/// in `tests/security/mirrored-constants.test.ts` (Auflage E-1).
+pub(crate) const PROTECTED_STEAM_APP_IDS: &[u32] = &[
+    228980, 1070560, 1161040, 1245040, 1391110, 1420170, 1493710, 1580130, 1628350, 1826330,
+    1887720, 2180100, 2230260, 2348590, 2805730, 3086180, 3658110, 4183110, 4628710, 4628740,
+    4690330,
+];
+
 /// Zielart einer Löschung. Der Wire-Name (`orphan`, `trash`, `compatTool`)
 /// kommt aus dem serde-Rename; ein unbekannter Wert scheitert deshalb schon an
 /// der Tauri-Deserialisierung (FR-1).
@@ -36,6 +45,7 @@ pub enum DeleteTargetType {
     Trash,
     CompatTool,
     ExtractLeftover,
+    GamePrefix,
 }
 
 /// Löschfolge eines Ziels (FR-2). Der Wire-Name kommt aus dem serde-Rename.
@@ -213,7 +223,9 @@ impl DeleteTargetContext<'_> {
 }
 
 #[cfg(target_os = "linux")]
-fn read_verified_libraries(steam_root: &Path) -> Result<Vec<PathBuf>, errcode::AppError> {
+pub(super) fn read_verified_libraries(
+    steam_root: &Path,
+) -> Result<Vec<PathBuf>, errcode::AppError> {
     let (libraries, unavailable) = read_library_folders_with_failures(steam_root)?;
     // fail-closed: ein scope- oder lesefehler einer gelisteten library
     // könnte ein installiertes spiel oder ein ziel außerhalb der erwarteten
@@ -463,6 +475,93 @@ fn inspect_extract_leftover_target(
     ))
 }
 
+/// Löschziel „gamePrefix" (F6 Prefix-Reset, Auflage E-3): eigener Inspektionspfad
+/// unabhängig von der Orphan-Prüfung. Erlaubt ausschließlich reguläre
+/// `compatdata/<appId>`-Ordner installierter Spiele (nicht in
+/// `PROTECTED_STEAM_APP_IDS`), belegt via gebundenem `appmanifest_<appId>.acf`
+/// in derselben gelisteten Library.
+#[cfg(target_os = "linux")]
+fn inspect_game_prefix_target(
+    context: &DeleteTargetContext<'_>,
+    steam_root: &Path,
+) -> Result<DeletionInspection, errcode::AppError> {
+    use std::os::fd::AsRawFd;
+
+    if !context.meta.is_dir() {
+        return Err(errcode::AppError::new(errcode::NOT_A_DIRECTORY));
+    }
+    let suffix = crate::commands::scope::suffix_after_steamapps(context.canon_str)?;
+    let (typ, app_id_str) = suffix.split_once('/').ok_or_else(|| {
+        errcode::AppError::with_detail(errcode::INVALID_VALUE, "invalid suffix structure")
+    })?;
+    if typ != "compatdata" {
+        return Err(errcode::AppError::new(errcode::UNSUPPORTED_TARGET));
+    }
+    if app_id_str.contains('/') {
+        return Err(errcode::AppError::with_detail(
+            errcode::BLOCKED_LOCATION,
+            "subpaths inside compatdata are not allowed",
+        ));
+    }
+    let app_id = crate::commands::scope::parse_app_id(app_id_str)?;
+    if app_id.to_string() != app_id_str {
+        return Err(errcode::AppError::with_detail(
+            errcode::INVALID_VALUE,
+            format!("non-canonical appId: {app_id_str}"),
+        ));
+    }
+    if PROTECTED_STEAM_APP_IDS.contains(&app_id) {
+        return Err(errcode::AppError::with_detail(
+            errcode::BLOCKED,
+            format!("app {app_id} is a protected Steam package"),
+        ));
+    }
+
+    let libraries = read_verified_libraries(steam_root)?;
+    let lib_str = crate::commands::scope::library_of(context.canon_str)?;
+    let lib_path = PathBuf::from(lib_str);
+    if !libraries.iter().any(|l| l == &lib_path) {
+        return Err(errcode::AppError::with_detail(
+            errcode::LIBRARY_NOT_LISTED,
+            lib_str,
+        ));
+    }
+
+    let library_fd = open_bound_root_fd(&lib_path, &mut || {})?;
+    let steamapps_fd = crate::commands::fd::open_steamapps_fd(library_fd.as_raw_fd()).map_err(
+        |error| match error.raw_os_error() {
+            Some(libc::ELOOP) => errcode::AppError::new(errcode::SYMLINK_REJECTED),
+            Some(libc::ENOTDIR) => errcode::AppError::new(errcode::NOT_A_DIRECTORY),
+            _ => errcode::AppError::with_detail(
+                errcode::code_for_io(&error),
+                format!("cannot open steamapps: {error}"),
+            ),
+        },
+    )?;
+    let installed = crate::commands::manifest::is_app_installed_in_steamapps_fd(
+        steamapps_fd.as_raw_fd(),
+        app_id,
+        &mut |_| {},
+    )
+    .map_err(|error| {
+        error
+            .into_error()
+            .remap_size_limit(format!("manifest appmanifest_{app_id}.acf"))
+    })?;
+    if !installed {
+        return Err(errcode::AppError::with_detail(
+            errcode::BLOCKED,
+            format!("app {app_id} is not installed in library"),
+        ));
+    }
+
+    Ok(context.inspection(
+        DeleteAction::Trash,
+        format!("reset app {app_id} prefix (move to trash)"),
+        Some(vec![app_id]),
+    ))
+}
+
 #[cfg(target_os = "linux")]
 fn inspect_deletion_target_linux_with_hook<F>(
     steam_root_str: &str,
@@ -542,6 +641,7 @@ where
             inspect_compat_tool_target(&context, &steam_root, &steam_root_fd, hook)
         }
         DeleteTargetType::ExtractLeftover => inspect_extract_leftover_target(&context, &steam_root),
+        DeleteTargetType::GamePrefix => inspect_game_prefix_target(&context, &steam_root),
     }
 }
 

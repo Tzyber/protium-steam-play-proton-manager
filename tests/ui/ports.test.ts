@@ -33,7 +33,11 @@ describe("Composition-Root der UI", () => {
   });
 
   it("lässt neben tauriPorts keinen zweiten Aufrufpfad im Adapter", () => {
-    expect(Object.keys(adapter).sort()).toEqual(["parseEnvironmentSnapshot", "tauriPorts"]);
+    expect(Object.keys(adapter).sort()).toEqual([
+      "parseConfigBackupValues",
+      "parseEnvironmentSnapshot",
+      "tauriPorts",
+    ]);
   });
 });
 
@@ -86,6 +90,20 @@ const ipcCases: IpcCase[] = [
     expected: [],
   },
   {
+    method: "readConfigBackupValues",
+    call: () => ports.system.readConfigBackupValues("config-620-1700000000.vdf"),
+    command: "read_config_backup_values",
+    args: { fileName: "config-620-1700000000.vdf" },
+    expected: { kind: "config", globalDefault: null, compatMappings: { "620": "GE-Proton9-27" } },
+  },
+  {
+    method: "readConfigBackupValues localconfig",
+    call: () => ports.system.readConfigBackupValues("localconfig-12345-1700000000.vdf"),
+    command: "read_config_backup_values",
+    args: { fileName: "localconfig-12345-1700000000.vdf" },
+    expected: { kind: "localconfig", accountId: "12345", launchOptions: { "620": "-novid" } },
+  },
+  {
     method: "openBackupsFolder",
     call: () => ports.system.openBackupsFolder(),
     command: "open_backups_folder",
@@ -106,6 +124,58 @@ const ipcCases: IpcCase[] = [
     method: "openLogsFolder",
     call: () => ports.system.openLogsFolder(),
     command: "open_logs_folder",
+  },
+  {
+    method: "restoreTrashEntry",
+    call: () => ports.system.restoreTrashEntry("/library", "compatdata_620_1700000000"),
+    command: "restore_trash_entry",
+    args: { library: "/library", entryName: "compatdata_620_1700000000" },
+    expected: { restoredPath: "/library/steamapps/compatdata/620", appId: 620 },
+  },
+  {
+    method: "saveGlobalDefaultCompatTool",
+    call: () => ports.system.saveGlobalDefaultCompatTool("/steam", "GE-Proton9-27"),
+    command: "save_global_default_compat_tool",
+    args: { steamRoot: "/steam", toolName: "GE-Proton9-27" },
+    expected: "written",
+  },
+  {
+    method: "saveGlobalDefaultCompatTool mit null",
+    call: () => ports.system.saveGlobalDefaultCompatTool("/steam", null),
+    command: "save_global_default_compat_tool",
+    args: { steamRoot: "/steam", toolName: null },
+    expected: "written",
+  },
+  {
+    method: "saveCompatToolsBulk",
+    call: () =>
+      ports.system.saveCompatToolsBulk("/steam", [
+        { appId: 620, toolName: "GE-Proton9-27" },
+        { appId: 730, toolName: null },
+      ]),
+    command: "save_compat_tools_bulk",
+    args: {
+      steamRoot: "/steam",
+      entries: [
+        { appId: 620, toolName: "GE-Proton9-27" },
+        { appId: 730, toolName: null },
+      ],
+    },
+    expected: "written",
+  },
+  {
+    method: "saveLaunchOptionsBulk",
+    call: () =>
+      ports.system.saveLaunchOptionsBulk("/steam", "12345", [
+        { appId: 620, launchOptions: "gamemoderun %command%" },
+      ]),
+    command: "save_launch_options_bulk",
+    args: {
+      steamRoot: "/steam",
+      accountId: "12345",
+      entries: [{ appId: 620, launchOptions: "gamemoderun %command%" }],
+    },
+    expected: "written",
   },
 ];
 
@@ -129,7 +199,7 @@ async function assertIpcCase({ call, command, args, expected }: IpcCase): Promis
   const result = await call();
 
   expect(mockInvoke).toHaveBeenCalledTimes(1);
-  if (expected !== undefined) expect(result).toBe(expected);
+  if (expected !== undefined) expect(result).toEqual(expected);
   if (args === undefined) {
     expect(mockInvoke).toHaveBeenCalledExactlyOnceWith(command);
     return;
@@ -148,4 +218,24 @@ describe("System-Ports der UI", () => {
 
 describe("Settings-Ports der UI", () => {
   it.each(settingsIpcCases)("$method ruft $command über ports.settings", assertIpcCase);
+});
+
+describe("Wire-Validierung von readConfigBackupValues", () => {
+  it.each([
+    null,
+    "kaputt",
+    { kind: "other" },
+    { kind: "config", globalDefault: 42, compatMappings: {} },
+    { kind: "config", globalDefault: null, compatMappings: { "0620": "GE-Proton9-27" } },
+    { kind: "config", globalDefault: null, compatMappings: { "620": 123 } },
+    { kind: "localconfig", accountId: "0123", launchOptions: {} },
+    { kind: "localconfig", accountId: "", launchOptions: {} },
+    { kind: "localconfig", accountId: "12345", launchOptions: { "620abc": "-novid" } },
+    { kind: "localconfig", accountId: "12345", launchOptions: { "620": null } },
+  ])("lehnt ungültiges Wire-Format (%j) mit ProtiumError ab", async (raw) => {
+    mockInvoke.mockResolvedValueOnce(raw);
+    await expect(
+      ports.system.readConfigBackupValues("config-620-1700000000.vdf"),
+    ).rejects.toMatchObject({ kind: "unreadable", code: "unreadable" });
+  });
 });
