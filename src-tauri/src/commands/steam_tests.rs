@@ -662,10 +662,10 @@ fn prolog_prueft_account_app_id_und_groesse_vor_jedem_io() {
     // Prozess-Vorprüfung, wurde eine Argumentprüfung übersprungen.
     let mut reader = || panic!("kein prozess-check vor den argument-prüfungen");
 
-    for account in ["abc", "0"] {
+    for (case_idx, candidate) in ["abc", "0"].into_iter().enumerate() {
         let error = save_launch_options_inner(
             steam.to_str().unwrap(),
-            account,
+            candidate,
             620,
             "-novid",
             &cache,
@@ -676,7 +676,7 @@ fn prolog_prueft_account_app_id_und_groesse_vor_jedem_io() {
         assert_eq!(
             error,
             errcode::AppError::new(errcode::INVALID_ACCOUNT_ID),
-            "account {account}"
+            "case {case_idx}"
         );
     }
     let error = save_launch_options_inner(
@@ -2024,10 +2024,10 @@ fn save_launch_options_lehnt_plus_und_fuehrende_null_als_account_ab() {
     let (home, cache, steam) = wsg_env("launch-invalid-account-strict");
     let mut reader = || panic!("kein prozess-check vor account-prüfung");
 
-    for account in ["+123", "0123"] {
+    for (case_idx, candidate) in ["+123", "0123"].into_iter().enumerate() {
         let single = save_launch_options_inner(
             steam.to_str().unwrap(),
-            account,
+            candidate,
             620,
             "-novid",
             &cache,
@@ -2038,12 +2038,12 @@ fn save_launch_options_lehnt_plus_und_fuehrende_null_als_account_ab() {
         assert_eq!(
             single,
             errcode::AppError::new(errcode::INVALID_ACCOUNT_ID),
-            "single {account}"
+            "single case {case_idx}"
         );
 
         let bulk = save_launch_options_bulk_inner(
             steam.to_str().unwrap(),
-            account,
+            candidate,
             &[],
             &cache,
             &steam,
@@ -2053,7 +2053,7 @@ fn save_launch_options_lehnt_plus_und_fuehrende_null_als_account_ab() {
         assert_eq!(
             bulk,
             errcode::AppError::new(errcode::INVALID_ACCOUNT_ID),
-            "bulk {account}"
+            "bulk case {case_idx}"
         );
     }
 
@@ -2869,10 +2869,10 @@ fn save_launch_options_bulk_validiert_account_cap_duplikate_app_id_null_leer_und
         &mut panic_reader,
     )
     .is_err());
-    for bad_account in ["abc", "0", "+123", "0123"] {
+    for (case_idx, candidate) in ["abc", "0", "+123", "0123"].into_iter().enumerate() {
         let err = save_launch_options_bulk_inner(
             steam.to_str().unwrap(),
-            bad_account,
+            candidate,
             &[],
             &cache,
             &steam,
@@ -2882,7 +2882,7 @@ fn save_launch_options_bulk_validiert_account_cap_duplikate_app_id_null_leer_und
         assert_eq!(
             err,
             errcode::AppError::new(errcode::INVALID_ACCOUNT_ID),
-            "{bad_account}"
+            "bulk case {case_idx}"
         );
     }
 
