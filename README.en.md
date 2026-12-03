@@ -47,11 +47,11 @@ when protium is sure:
 
 grab the AppImage or Debian package from the [releases page](https://github.com/Tzyber/protium-steam-play-proton-manager/releases). make the AppImage executable and run it:
 
-current version: `v0.12.0`.
+current version: `v0.12.1`.
 
 ```sh
-chmod +x protium_0.12.0_amd64.AppImage
-./protium_0.12.0_amd64.AppImage
+chmod +x protium_0.12.1_amd64.AppImage
+./protium_0.12.1_amd64.AppImage
 ```
 
 each release ships the AppImage, the Debian package, `SHA256SUMS` and
@@ -89,13 +89,13 @@ if you don't like that, build it yourself (see dev setup). Debian-based
 systems can install the accompanying Debian package:
 
 ```sh
-sudo apt install ./protium_0.12.0_amd64.deb
+sudo apt install ./protium_0.12.1_amd64.deb
 ```
 
 if nothing starts and no error message appears, fuse2 is usually missing. then either `sudo pacman -S fuse2` or run it once without fuse:
 
 ```sh
-./protium_0.12.0_amd64.AppImage --appimage-extract-and-run
+./protium_0.12.1_amd64.AppImage --appimage-extract-and-run
 ```
 
 ## what it does
@@ -281,6 +281,9 @@ rules for the implementation: writes to steam files go through the write gate wi
   hints), batch edits with preview, global default proton setting, selective
   backup restore, trash restore and reversible prefix resets backed by stricter
   path and symlink checks
+- [x] v0.12.1: high-contrast SVG selection checkbox on game cards, stable card
+  hover without scrollbar flashing, collapsible main categories in the Proton
+  manager, and dependency plus CodeQL test cleanups
 
 version history lives in the [releases](https://github.com/Tzyber/protium-steam-play-proton-manager/releases).
 
