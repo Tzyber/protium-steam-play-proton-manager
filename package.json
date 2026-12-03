@@ -1,6 +1,6 @@
 {
   "name": "protium",
-  "version": "0.11.6",
+  "version": "0.12.0",
   "description": "steam/proton library manager",
   "directories": {
     "test": "tests"
