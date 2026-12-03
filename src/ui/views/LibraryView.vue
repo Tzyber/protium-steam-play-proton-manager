@@ -217,14 +217,27 @@ const visibleStatusText = computed(() =>
         class="grid-item"
         :class="{ selected: selection.selected.has(String(g.appId)) }"
       >
-        <input
-          class="card-select"
-          data-testid="game-select-checkbox"
-          type="checkbox"
-          :checked="selection.selected.has(String(g.appId))"
-          :aria-label="t('library.selectGame', { name: g.name })"
-          @change="selection.toggle(String(g.appId))"
-        />
+        <label class="card-select">
+          <input
+            class="card-select-input"
+            data-testid="game-select-checkbox"
+            type="checkbox"
+            :checked="selection.selected.has(String(g.appId))"
+            :aria-label="t('library.selectGame', { name: g.name })"
+            @change="selection.toggle(String(g.appId))"
+          />
+          <span class="card-select-box" aria-hidden="true">
+            <svg class="card-select-check" viewBox="0 0 16 16" fill="none" focusable="false">
+              <path
+                d="M3.5 8.5 6.5 11.5 12.5 4.5"
+                stroke="currentColor"
+                stroke-width="2.4"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </span>
+        </label>
         <GameCard :game="g" />
       </li>
     </ul>
@@ -247,6 +260,7 @@ const visibleStatusText = computed(() =>
   height: 100%;
   min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   scrollbar-gutter: stable;
   /* gleicher kopfabstand wie Proton/Cleanup/Verlauf: sonst springt die
      titelzeile beim viewwechsel um 8px. */
@@ -336,8 +350,7 @@ const visibleStatusText = computed(() =>
   cursor: default;
 }
 
-.bulk-btn:focus-visible,
-.card-select:focus-visible {
+.bulk-btn:focus-visible {
   outline: 2px solid var(--signal);
   outline-offset: 2px;
 }
@@ -364,14 +377,76 @@ const visibleStatusText = computed(() =>
 
 .card-select {
   position: absolute;
-  top: 8px;
-  left: 8px;
+  top: var(--space-1);
+  left: var(--space-1);
   z-index: 2;
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  accent-color: var(--signal);
+  display: grid;
+  place-items: center;
+  padding: var(--space-1);
   cursor: pointer;
+}
+
+.card-select-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.card-select-input:focus-visible {
+  outline: none;
+}
+
+.card-select-box {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--r-sm);
+  /* dunkle traegerflaeche plus aussenring: auf weissen wie schwarzen covern
+     sichtbar (gegenstueck zu TierBadge). */
+  background: color-mix(in srgb, var(--bg-0) 82%, transparent);
+  border: 2px solid var(--fg-1);
+  color: var(--on-signal);
+  box-shadow:
+    0 2px 8px color-mix(in srgb, var(--bg-0) 70%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--bg-0) 65%, transparent);
+  transition:
+    background-color var(--dur-1) var(--ease-std),
+    border-color var(--dur-1) var(--ease-std);
+}
+
+.card-select-check {
+  width: 14px;
+  height: 14px;
+  opacity: 0;
+}
+
+.card-select:hover .card-select-box {
+  border-color: var(--signal-bright);
+  background: var(--bg-0);
+}
+
+.card-select-input:focus-visible + .card-select-box {
+  outline: 2px solid var(--signal);
+  outline-offset: 2px;
+}
+
+.card-select-input:checked + .card-select-box {
+  background: var(--signal);
+  border-color: var(--signal);
+}
+
+.card-select-input:checked + .card-select-box .card-select-check {
+  opacity: 1;
+}
+
+.card-select:hover .card-select-input:checked + .card-select-box {
+  background: var(--signal-bright);
+  border-color: var(--signal-bright);
 }
 
 .empty {

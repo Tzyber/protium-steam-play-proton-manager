@@ -122,3 +122,31 @@ describe("uiStore ansichtswechsel und auswahl (Review V2)", () => {
     expect(library.compatTools).toEqual(["GE-Proton9-27"]);
   });
 });
+
+describe("uiStore proton-sektionen", () => {
+  beforeEach(() => setActivePinia(createPinia()));
+
+  it("startet mit allen drei Sektionen offen und behält Änderungen über View-Wechsel bei", () => {
+    const ui = useUiStore();
+    expect(ui.protonSections).toEqual({
+      installed: true,
+      builtin: true,
+      releases: true,
+    });
+
+    ui.setProtonSection("builtin", false);
+    expect(ui.protonSections).toEqual({
+      installed: true,
+      builtin: false,
+      releases: true,
+    });
+
+    ui.go("library");
+    ui.go("proton");
+    expect(ui.protonSections).toEqual({
+      installed: true,
+      builtin: false,
+      releases: true,
+    });
+  });
+});

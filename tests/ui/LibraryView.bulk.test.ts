@@ -10,7 +10,9 @@ import type {
   WriteResult,
 } from "../../src/core/ports";
 import type { ScanResult } from "../../src/core/types";
+import { declarationValue, ruleBlock } from "../support/cssRules";
 import { customTool, deferred, game, scanResult } from "../support/factories";
+import { readRepoFile } from "../support/themeTokens";
 
 const mockIsSteamRunning = vi.hoisted(() => vi.fn<() => Promise<boolean>>(async () => false));
 const mockSaveCompatToolsBulk = vi.hoisted(() =>
@@ -311,5 +313,55 @@ describe("LibraryView Mehrfachauswahl und Bulk-Aktionen (F3)", () => {
       { appId: 620, launchOptions: "gamemoderun %command% -novid" },
     ]);
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("rendert eine zugängliche SVG-Checkbox je Karte mit ausgewähltem Status am Listenelement", async () => {
+    const wrapper = mountView();
+    const items = wrapper.findAll("li.grid-item");
+    expect(items).toHaveLength(2);
+
+    for (const item of items) {
+      const label = item.get("label.card-select");
+      const input = label.get<HTMLInputElement>('input.card-select-input[type="checkbox"]');
+      expect(input.attributes("data-testid")).toBe("game-select-checkbox");
+      expect(input.attributes("aria-label")).toBeTruthy();
+
+      const box = label.get('span.card-select-box[aria-hidden="true"]');
+      expect(box.find("svg.card-select-check path").exists()).toBe(true);
+      expect(item.classes()).not.toContain("selected");
+    }
+
+    const firstItem = items[0];
+    if (!firstItem) throw new Error("erstes grid-item fehlt");
+    const firstInput = firstItem.get<HTMLInputElement>("input.card-select-input");
+    await firstInput.trigger("change");
+    await flushPromises();
+
+    expect(firstInput.element.checked).toBe(true);
+    expect(firstItem.classes()).toContain("selected");
+  });
+
+  it("sichert Kontrast auf hellen und dunklen Covern sowie stabilen Scroll-Container per CSS", () => {
+    const source = readRepoFile("src/ui/views/LibraryView.vue");
+
+    const libraryBlock = ruleBlock(source, ".library");
+    expect(declarationValue(libraryBlock, "overflow-y")).toBe("auto");
+    expect(declarationValue(libraryBlock, "overflow-x")).toBe("hidden");
+
+    const boxBlock = ruleBlock(source, ".card-select-box");
+    expect(declarationValue(boxBlock, "background")).toContain("var(--bg-0)");
+    expect(declarationValue(boxBlock, "border")).toContain("var(--fg-1)");
+    expect(declarationValue(boxBlock, "color")).toBe("var(--on-signal)");
+    expect(declarationValue(boxBlock, "box-shadow")).toContain("var(--bg-0)");
+    const transition = declarationValue(boxBlock, "transition") ?? "";
+    expect(transition).not.toContain("transform");
+    expect(transition).not.toContain("opacity");
+
+    const checkedBoxBlock = ruleBlock(source, ".card-select-input:checked + .card-select-box");
+    expect(declarationValue(checkedBoxBlock, "background")).toBe("var(--signal)");
+    expect(declarationValue(checkedBoxBlock, "border-color")).toBe("var(--signal)");
+
+    const focusBoxBlock = ruleBlock(source, ".card-select-input:focus-visible + .card-select-box");
+    expect(declarationValue(focusBoxBlock, "outline")).toContain("var(--signal)");
   });
 });

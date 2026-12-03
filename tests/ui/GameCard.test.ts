@@ -22,7 +22,9 @@ vi.mock("../../src/ui/components/TierBadge.vue", () => ({
 }));
 
 import GameCard from "../../src/ui/components/GameCard.vue";
+import { declarationValue, ruleBlock } from "../support/cssRules";
 import { game as makeGame } from "../support/factories";
+import { readRepoFile } from "../support/themeTokens";
 
 function game(overrides: Partial<Game> = {}): Game {
   return makeGame({
@@ -57,5 +59,26 @@ describe("GameCard zugänglicher Name", () => {
     expect(card.get(".cover-fallback").attributes("aria-hidden")).toBe("true");
     expect(wrapper.get("[data-testid='tier-badge']").attributes("aria-hidden")).toBeUndefined();
     expect(wrapper.get("[data-testid='play-button']").attributes("aria-hidden")).toBeUndefined();
+  });
+});
+
+describe("GameCard Hover ohne Compositor-Layer-Churn", () => {
+  it("verzichtet auf transform im Hover-Zustand und hebt Kontrast auf --bg-3 an", () => {
+    const source = readRepoFile("src/ui/components/GameCard.vue");
+
+    const cardBlock = ruleBlock(source, ".card");
+    const transition = declarationValue(cardBlock, "transition") ?? "";
+    expect(transition).not.toContain("transform");
+    expect(transition).not.toContain("box-shadow");
+
+    const hoverBlock = ruleBlock(source, ".card:has(.card-main:hover)");
+    expect(declarationValue(hoverBlock, "transform")).toBeUndefined();
+    expect(declarationValue(hoverBlock, "background")).toBe("var(--bg-3)");
+
+    const hoverMutedBlock = ruleBlock(
+      source,
+      ".card:has(.card-main:hover) .chip.muted, .card:has(.card-main:hover) .size",
+    );
+    expect(declarationValue(hoverMutedBlock, "color")).toBe("var(--fg-1)");
   });
 });

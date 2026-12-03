@@ -69,11 +69,15 @@ const { src, onError } = useCover(() => props.game, cardRef);
   border-radius: var(--r-md);
   overflow: hidden;
   cursor: default;
-  transition: border-color 0.15s, transform 0.15s, box-shadow 0.15s;
+  /* kein transform auf hover: dynamische compositing-layer in webkitgtk
+     lassen die .library-scrollbar beim hovern kurz verschwinden und flashen. */
+  transition:
+    border-color var(--dur-2) var(--ease-std),
+    background-color var(--dur-2) var(--ease-std);
 }
 .card:has(.card-main:hover) {
   border-color: var(--signal-dim);
-  transform: translateY(-2px);
+  background: var(--bg-3);
   box-shadow: 0 8px 24px -12px var(--signal-glow);
 }
 .card:has(.card-main:focus-visible) {
@@ -156,4 +160,9 @@ h3 {
 .size { color: var(--fg-2); font-size: var(--text-sm); white-space: nowrap; }
 
 .meta-right { display: flex; align-items: center; gap: var(--space-2); }
+
+.card:has(.card-main:hover) .chip.muted,
+.card:has(.card-main:hover) .size {
+  color: var(--fg-1);
+}
 </style>

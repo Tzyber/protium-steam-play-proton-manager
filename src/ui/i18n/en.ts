@@ -312,6 +312,8 @@ export const en = {
     versions: "versions",
     loading: "loading…",
     refreshReleases: "refresh releases",
+    collapseSection: "collapse {section}",
+    expandSection: "expand {section}",
     installed: "installed",
     defaultTitle: "global Proton default",
     defaultHint: "applies to all games without an explicit mapping",

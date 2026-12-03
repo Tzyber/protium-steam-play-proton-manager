@@ -3,7 +3,7 @@
 import { mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import BuiltinToolsPanel from "../../src/ui/components/BuiltinToolsPanel.vue";
-import { setLocale } from "../../src/ui/i18n";
+import { setLocale, t } from "../../src/ui/i18n";
 
 vi.mock("../../src/ui/stores/uiStore", () => ({
   useUiStore: () => ({
@@ -139,5 +139,52 @@ describe("BuiltinToolsPanel", () => {
       ["proton_experimental"],
       ["steamlinuxruntime_sniper"],
     ]);
+  });
+
+  it("klappt Valve-Protons und Runtimes per Toggle-Button ein und aus ohne ExplainInfo auszulösen", async () => {
+    const props = {
+      builtinProtons: [
+        {
+          internalName: "proton_experimental",
+          displayName: "Proton Experimental",
+          appId: 1493710,
+          sizeBytes: 1024,
+          usedBy: [620],
+        },
+      ],
+      runtimes: [],
+    };
+
+    setLocale("de");
+    const wrapper = mount(BuiltinToolsPanel, { props });
+    const toggle = wrapper.get('[data-testid="toggle-section-builtin"]');
+    const panel = wrapper.get("#proton-builtin-panel");
+
+    expect(toggle.attributes("aria-expanded")).toBe("true");
+    expect(toggle.attributes("aria-controls")).toBe("proton-builtin-panel");
+    expect(toggle.attributes("aria-label")).toBe(
+      t("proton.collapseSection", { section: t("proton.steamBuiltinTitle") }),
+    );
+    expect(panel.attributes("style")).toBeUndefined();
+
+    await toggle.trigger("click");
+    expect(toggle.attributes("aria-expanded")).toBe("false");
+    expect(toggle.attributes("aria-label")).toBe(
+      t("proton.expandSection", { section: t("proton.steamBuiltinTitle") }),
+    );
+    expect(panel.attributes("style")).toContain("display: none");
+
+    await wrapper.get('[data-testid="explain-trigger"]').trigger("click");
+    expect(toggle.attributes("aria-expanded")).toBe("false");
+
+    setLocale("en");
+    await wrapper.vm.$nextTick();
+    expect(toggle.attributes("aria-label")).toBe(
+      t("proton.expandSection", { section: t("proton.steamBuiltinTitle") }),
+    );
+
+    await toggle.trigger("click");
+    expect(toggle.attributes("aria-expanded")).toBe("true");
+    expect(panel.attributes("style")).toBeUndefined();
   });
 });

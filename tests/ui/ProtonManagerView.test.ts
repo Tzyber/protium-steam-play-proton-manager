@@ -576,3 +576,97 @@ describe("ProtonManagerView globaler Standard (F3 Teil 2)", () => {
     expect(scan.result?.defaultCompatTool).toBeNull();
   });
 });
+
+describe("ProtonManagerView einklappbare Hauptkategorien", () => {
+  function setupThreeSections() {
+    const scan = useScanStore();
+    const proton = useProtonStore();
+    scan.result = scanResult({
+      compatToolsInstalled: [makeInstalledTool("GE-Proton9-27")],
+      builtinProtonsInstalled: [
+        {
+          internalName: "proton_experimental",
+          displayName: "Proton Experimental",
+          appId: 1493710,
+          sizeBytes: 2048,
+          usedBy: [],
+        },
+      ],
+    });
+    proton.releases = [makeRelease("GE-Proton11-5", "GE-Proton11-5-x86_64")];
+  }
+
+  it("klappt installiert, Valve-Protons und GE-Releases unabhängig ein und behält den Zustand über Remount", async () => {
+    setLocale("de");
+    setupThreeSections();
+
+    const wrapper = mountView();
+    const installedToggle = wrapper.get('[data-testid="toggle-section-installed"]');
+    const builtinToggle = wrapper.get('[data-testid="toggle-section-builtin"]');
+    const releasesToggle = wrapper.get('[data-testid="toggle-section-releases"]');
+
+    expect(installedToggle.attributes("aria-expanded")).toBe("true");
+    expect(builtinToggle.attributes("aria-expanded")).toBe("true");
+    expect(releasesToggle.attributes("aria-expanded")).toBe("true");
+    expect(installedToggle.attributes("aria-controls")).toBe("proton-installed-panel");
+    expect(builtinToggle.attributes("aria-controls")).toBe("proton-builtin-panel");
+    expect(releasesToggle.attributes("aria-controls")).toBe("proton-releases-panel");
+
+    expect(wrapper.get("#proton-installed-panel").attributes("style")).toBeUndefined();
+    expect(wrapper.get("#proton-builtin-panel").attributes("style")).toBeUndefined();
+    expect(wrapper.get("#proton-releases-panel").attributes("style")).toBeUndefined();
+    expect(wrapper.get("#proton-releases-heading").text()).toContain("1");
+
+    await installedToggle.trigger("click");
+    expect(installedToggle.attributes("aria-expanded")).toBe("false");
+    expect(wrapper.get("#proton-installed-panel").attributes("style")).toContain("display: none");
+    expect(wrapper.get("#proton-builtin-panel").attributes("style")).toBeUndefined();
+    expect(wrapper.get("#proton-releases-panel").attributes("style")).toBeUndefined();
+
+    await builtinToggle.trigger("click");
+    expect(builtinToggle.attributes("aria-expanded")).toBe("false");
+    expect(wrapper.get("#proton-builtin-panel").attributes("style")).toContain("display: none");
+    expect(wrapper.get("#proton-releases-panel").attributes("style")).toBeUndefined();
+
+    await releasesToggle.trigger("click");
+    expect(releasesToggle.attributes("aria-expanded")).toBe("false");
+    expect(wrapper.get("#proton-releases-panel").attributes("style")).toContain("display: none");
+
+    wrapper.unmount();
+    const remounted = mountView();
+    expect(
+      remounted.get('[data-testid="toggle-section-installed"]').attributes("aria-expanded"),
+    ).toBe("false");
+    expect(
+      remounted.get('[data-testid="toggle-section-builtin"]').attributes("aria-expanded"),
+    ).toBe("false");
+    expect(
+      remounted.get('[data-testid="toggle-section-releases"]').attributes("aria-expanded"),
+    ).toBe("false");
+    expect(remounted.get("#proton-installed-panel").attributes("style")).toContain("display: none");
+    expect(remounted.get("#proton-builtin-panel").attributes("style")).toContain("display: none");
+    expect(remounted.get("#proton-releases-panel").attributes("style")).toContain("display: none");
+  });
+
+  it("lässt aktive Fehlermeldungen auch bei eingeklappter Kategorie sichtbar", async () => {
+    setLocale("de");
+    setupThreeSections();
+    const proton = useProtonStore();
+    proton.removeError = "GE-Proton9-27: unlesbar";
+    proton.loadError = "keine releases erreichbar";
+
+    const wrapper = mountView();
+    await wrapper.get('[data-testid="toggle-section-installed"]').trigger("click");
+    await wrapper.get('[data-testid="toggle-section-releases"]').trigger("click");
+
+    const installedPanel = wrapper.get("#proton-installed-panel");
+    const releasesPanel = wrapper.get("#proton-releases-panel");
+    const removeError = wrapper.get('[data-testid="remove-error"]');
+    const releasesError = wrapper.get('[data-testid="releases-error"]');
+
+    expect(installedPanel.element.contains(removeError.element)).toBe(false);
+    expect(releasesPanel.element.contains(releasesError.element)).toBe(false);
+    expect(removeError.text()).toContain("GE-Proton9-27: unlesbar");
+    expect(releasesError.text()).toContain("keine releases erreichbar");
+  });
+});

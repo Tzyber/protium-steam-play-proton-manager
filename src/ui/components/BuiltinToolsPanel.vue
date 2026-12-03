@@ -3,12 +3,15 @@ import { computed } from "vue";
 import type { BuiltinProton, InstalledRuntime } from "../../core/types";
 import { sizeText } from "../format";
 import { t } from "../i18n";
+import CollapsibleSection from "./CollapsibleSection.vue";
 import ExplainInfo from "./ExplainInfo.vue";
 
 const props = defineProps<{
   builtinProtons: readonly BuiltinProton[];
   runtimes: readonly InstalledRuntime[];
 }>();
+
+const open = defineModel<boolean>("open", { default: true });
 
 const emit = defineEmits<{
   "select-tool": [internalName: string];
@@ -44,17 +47,23 @@ const entries = computed<DisplayEntry[]>(() => [
 </script>
 
 <template>
-  <section v-if="entries.length" class="builtin-panel" data-testid="builtin-tools-panel">
-    <div class="builtin-heading">
-      <h3 class="section">
-        {{ t("proton.steamBuiltinTitle") }}
-        <span class="count">{{ entries.length }}</span>
-      </h3>
+  <CollapsibleSection
+    v-if="entries.length"
+    id="proton-builtin"
+    v-model:open="open"
+    class="builtin-panel"
+    data-testid="builtin-tools-panel"
+    :title="t('proton.steamBuiltinTitle')"
+    :count="entries.length"
+    heading-class="builtin-heading"
+    toggle-test-id="toggle-section-builtin"
+  >
+    <template #actions>
       <ExplainInfo
         :label="t('proton.steamBuiltinTitle')"
         :topics="['explicit-mapping-count', 'steam-owned']"
       />
-    </div>
+    </template>
     <ul class="builtin-list">
       <li v-for="entry in entries" :key="entry.key">
         <div class="row">
@@ -81,14 +90,10 @@ const entries = computed<DisplayEntry[]>(() => [
         </div>
       </li>
     </ul>
-  </section>
+  </CollapsibleSection>
 </template>
 
 <style scoped>
-.builtin-heading { display: flex; align-items: baseline; gap: var(--space-2); }
-.section { font-family: var(--font-display); font-size: var(--text-md); font-weight: 600; margin: var(--space-5) 0 var(--space-3); color: var(--fg-1); }
-.section .count { color: var(--fg-2); font-family: var(--font-body); font-weight: 400; }
-
 .builtin-list { display: grid; gap: var(--space-2); list-style: none; padding: 0; margin: 0; }
 .row {
   position: relative;

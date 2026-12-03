@@ -313,6 +313,8 @@ export const de = {
     versions: "versionen",
     loading: "lädt…",
     refreshReleases: "releases aktualisieren",
+    collapseSection: "{section} einklappen",
+    expandSection: "{section} ausklappen",
     installed: "installiert",
     defaultTitle: "globaler proton-standard",
     defaultHint: "gilt für alle spiele ohne eigene explizite zuordnung",
