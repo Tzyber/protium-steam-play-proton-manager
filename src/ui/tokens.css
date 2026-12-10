@@ -122,6 +122,7 @@
   --z-scrim: 30;
   --z-drawer: 40;
   --z-dialog: 50;
+  --z-confirm: 60;
   --z-toast: 60;
 
   /* elevation: auf #08090e ist ein schwarzer schatten unsichtbar, die
@@ -267,17 +268,21 @@ body {
 
 /* OrphanPanel, TrashPanel, CleanupView */
 .sel-all {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--control-sm);
   background: none;
   border: 1px solid var(--line);
   color: var(--fg-1);
   border-radius: var(--r-sm);
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-1) var(--space-3);
   font-family: var(--font-body);
   font-size: var(--text-md);
   cursor: pointer;
 }
 .sel-all:disabled {
-  opacity: 0.55;
+  opacity: 0.4;
   cursor: default;
 }
 .sel-all:focus-visible {
@@ -291,20 +296,24 @@ body {
 
 /* GameDetailDrawer, GameFootprintSection */
 .save {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--control-md);
   flex-shrink: 0;
   background: var(--bg-2);
   border: 1px solid var(--signal-dim);
   color: var(--signal-bright);
   border-radius: var(--r-sm);
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-2) var(--space-4);
   font-family: var(--font-body);
   font-weight: 600;
   font-size: var(--text-md);
   cursor: pointer;
   white-space: nowrap;
   transition:
-    background 0.15s,
-    border-color 0.15s;
+    background var(--dur-2) var(--ease-std),
+    border-color var(--dur-2) var(--ease-std);
 }
 .save:disabled {
   opacity: 0.4;
@@ -319,15 +328,13 @@ body {
   border-color: var(--signal);
 }
 
-/* GameDetailDrawer, SelectBox (FR-4): der SelectBox-Trigger trägt die klasse
-   `control`, die Basisregel lag scoped im Drawer und erreichte ihn nie. */
+/* GameConfigSection, BulkConfigDialog, SelectBox (FR-4) */
 .control {
   background: var(--bg-2);
   border: 1px solid var(--line-control);
   min-width: 0;
   color: var(--fg-0);
   border-radius: var(--r-sm);
-  flex: 1;
   padding: var(--space-3);
   font-size: var(--text-sm);
 }
@@ -357,6 +364,94 @@ body {
   color: var(--fg-1);
   font-size: var(--text-md);
   margin-bottom: var(--space-2);
+}
+
+/* ProtonManagerView, BuiltinToolsPanel, ReleaseRow */
+.tag {
+  font-family: var(--font-body);
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-label);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--r-pill);
+}
+.used {
+  background: none;
+  border: 1px solid var(--signal-dim);
+  color: var(--signal-bright);
+  border-radius: var(--r-sm);
+  padding: var(--space-1) var(--space-2);
+  font-family: var(--font-body);
+  font-size: var(--text-md);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.used.muted {
+  color: var(--fg-2);
+  border-color: var(--line);
+  cursor: default;
+}
+
+/* ConfirmDialog, BulkConfigDialog, BackupRestoreDialog */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  background: var(--overlay);
+  backdrop-filter: blur(2px);
+  display: grid;
+  place-items: center;
+  z-index: var(--z-dialog);
+}
+.dialog {
+  width: min(var(--dialog-w), calc(100vw - 2 * var(--space-5)));
+  background: var(--bg-1);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  padding: var(--space-5);
+  box-shadow: var(--shadow-e3);
+}
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--control-sm);
+  border-radius: var(--r-sm);
+  padding: var(--space-1) var(--space-3);
+  font-family: var(--font-body);
+  font-weight: 600;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.btn.ghost {
+  background: transparent;
+  color: var(--fg-1);
+  border: 1px solid var(--line);
+}
+.btn.primary {
+  background: var(--signal);
+  color: var(--on-signal);
+  border: 1px solid var(--signal);
+}
+.btn.danger {
+  background: var(--danger);
+  color: var(--on-danger);
+  border: 1px solid var(--danger);
+}
+.btn.ghost:hover:not(:disabled) {
+  color: var(--fg-0);
+  border-color: var(--signal-dim);
+}
+.btn.primary:hover:not(:disabled) {
+  background: var(--signal-bright);
+  border-color: var(--signal-bright);
+}
+.btn.danger:hover:not(:disabled) {
+  background: var(--danger-hover);
+  border-color: var(--danger-hover);
 }
 .drawer .hint,
 .footprint .hint {

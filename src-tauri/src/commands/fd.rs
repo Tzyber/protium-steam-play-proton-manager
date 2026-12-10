@@ -28,6 +28,7 @@ const O_EXCL: i32 = libc::O_EXCL;
 const O_DIRECTORY: i32 = libc::O_DIRECTORY;
 const O_NOFOLLOW: i32 = libc::O_NOFOLLOW;
 const O_CLOEXEC: i32 = libc::O_CLOEXEC;
+const O_PATH: i32 = libc::O_PATH;
 
 pub(super) fn component_name(component: &OsStr) -> io::Result<CString> {
     CString::new(component.as_bytes())
@@ -182,12 +183,11 @@ pub(super) fn unlink_dir_at(dir_fd: RawFd, name: &OsStr) -> io::Result<()> {
 }
 
 pub(super) fn open_absolute_dir(path: &Path) -> io::Result<OwnedFd> {
-    const AT_FDCWD: RawFd = -100;
     let path = CString::new(path.as_os_str().as_bytes())
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path contains NUL"))?;
     let fd = unsafe {
         libc::openat(
-            AT_FDCWD,
+            libc::AT_FDCWD,
             path.as_ptr(),
             O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC,
             0,
@@ -197,6 +197,63 @@ pub(super) fn open_absolute_dir(path: &Path) -> io::Result<OwnedFd> {
         return Err(io::Error::last_os_error());
     }
     Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+}
+
+/// S-13: Öffnet einen kanonisierten absoluten Verzeichnispfad komponentenweise
+/// ab `/`, sodass weder Zwischen- noch Zielkomponenten über Symlinks laufen.
+/// Zwischenkomponenten nutzen `O_PATH | O_DIRECTORY | O_NOFOLLOW` (`0711`/`0111`-kompatibel).
+fn open_canonical_dir_no_symlinks(canonical: &Path) -> io::Result<OwnedFd> {
+    use std::path::Component;
+
+    let mut components = canonical.components();
+    if !matches!(components.next(), Some(Component::RootDir)) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "bound root path must be absolute",
+        ));
+    }
+    let mut normals = Vec::new();
+    for component in components {
+        match component {
+            Component::Normal(segment) => normals.push(segment),
+            _ => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "bound root path must be canonical",
+                ))
+            }
+        }
+    }
+    if normals.is_empty() {
+        return open_absolute_dir(Path::new("/"));
+    }
+    let raw_root = unsafe {
+        libc::openat(
+            libc::AT_FDCWD,
+            c"/".as_ptr(),
+            O_PATH | O_DIRECTORY | O_CLOEXEC,
+            0,
+        )
+    };
+    if raw_root < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let mut current = unsafe { OwnedFd::from_raw_fd(raw_root) };
+    let last_idx = normals.len() - 1;
+    for (idx, segment) in normals.into_iter().enumerate() {
+        let flags = if idx == last_idx {
+            O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
+        } else {
+            O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
+        };
+        let c_seg = component_name(segment)?;
+        let raw_fd = unsafe { libc::openat(current.as_raw_fd(), c_seg.as_ptr(), flags, 0) };
+        if raw_fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        current = unsafe { OwnedFd::from_raw_fd(raw_fd) };
+    }
+    Ok(current)
 }
 
 pub(super) fn open_bound_root_fd<F>(
@@ -209,36 +266,30 @@ where
     let metadata = fs::metadata(canonical).map_err(|error| {
         errcode::AppError::with_detail(
             errcode::code_for_io(&error),
-            format!("cannot stat {} before open: {error}", canonical.display()),
+            format!("cannot stat directory before open: {error}"),
         )
     })?;
     if !metadata.is_dir() {
         return Err(errcode::AppError::with_detail(
             errcode::NOT_A_DIRECTORY,
-            format!("{} is not a directory", canonical.display()),
+            "target is not a directory",
         ));
     }
     let expected = FdIdentity::of(&metadata);
     hook();
-    let fd = open_absolute_dir(canonical).map_err(|error| {
-        errcode::AppError::with_detail(
-            errcode::UNREADABLE,
-            format!("{} descriptor open: {error}", canonical.display()),
-        )
+    let fd = open_canonical_dir_no_symlinks(canonical).map_err(|error| {
+        errcode::AppError::with_detail(errcode::UNREADABLE, format!("descriptor open: {error}"))
     })?;
     let actual = fd_identity(fd.as_raw_fd()).map_err(|error| {
         errcode::AppError::with_detail(
             errcode::UNREADABLE,
-            format!(
-                "cannot stat descriptor for {}: {error}",
-                canonical.display()
-            ),
+            format!("cannot stat opened directory descriptor: {error}"),
         )
     })?;
     if actual != expected {
         return Err(errcode::AppError::with_detail(
             errcode::TARGET_CHANGED,
-            format!("{} changed while opening descriptor", canonical.display()),
+            "directory changed while opening descriptor",
         ));
     }
     Ok(fd)

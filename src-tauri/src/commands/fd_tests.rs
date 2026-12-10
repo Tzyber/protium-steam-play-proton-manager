@@ -605,3 +605,139 @@ fn regular_file_usage_liefert_identitaet_und_bloecke_und_weist_nicht_regulaere_a
     let link_err = regular_file_usage(&link_file, "verweis").unwrap_err();
     assert!(link_err.has_code(errcode::NOT_A_DIRECTORY), "{link_err}");
 }
+
+#[test]
+fn open_bound_root_fd_fehler_enthalten_keinen_pfad() {
+    let fixture = Fixture::new("bound-redacted-errors");
+    let root_str = fixture.root.to_string_lossy().into_owned();
+
+    let missing = fixture.root.join("fehlt-fuer-stat");
+    let missing_err = open_bound_root_fd(&missing, &mut || {}).unwrap_err();
+    assert!(!missing_err.detail.contains(&root_str), "{missing_err}");
+
+    let file = fixture.root.join("keine-dir");
+    fs::write(&file, "x").unwrap();
+    let file_err = open_bound_root_fd(&file, &mut || {}).unwrap_err();
+    assert!(file_err.has_code(errcode::NOT_A_DIRECTORY), "{file_err}");
+    assert!(!file_err.detail.contains(&root_str), "{file_err}");
+
+    let target = fixture.root.join("ziel");
+    fs::create_dir_all(&target).unwrap();
+    let link = fixture.root.join("link");
+    symlink(&target, &link).unwrap();
+    let link_err = open_bound_root_fd(&link, &mut || {}).unwrap_err();
+    assert!(link_err.has_code(errcode::UNREADABLE), "{link_err}");
+    assert!(link_err.detail.contains("descriptor open"), "{link_err}");
+    assert!(!link_err.detail.contains(&root_str), "{link_err}");
+
+    let bound = fixture.bound_dir();
+    let replacement = fixture.root.join("ersatz-redacted");
+    fs::create_dir_all(&bound).unwrap();
+    fs::create_dir_all(&replacement).unwrap();
+    let mut swapped = false;
+    let swap_err = open_bound_root_fd(&bound, &mut || {
+        if !swapped {
+            swapped = true;
+            fs::remove_dir_all(&bound).unwrap();
+            fs::rename(&replacement, &bound).unwrap();
+        }
+    })
+    .unwrap_err();
+    assert!(swap_err.has_code(errcode::TARGET_CHANGED), "{swap_err}");
+    assert!(
+        swap_err.detail.contains("changed while opening descriptor"),
+        "{swap_err}"
+    );
+    assert!(!swap_err.detail.contains(&root_str), "{swap_err}");
+}
+
+#[test]
+fn s13_open_bound_root_fd_lehnt_zwischenkomponenten_symlink_swap_im_hook_ab() {
+    let fixture = Fixture::new("bound-mid-symlink-swap");
+    let mid = fixture.root.join("a");
+    let target = mid.join("b/ziel");
+    let foreign = fixture.root.join("fremd");
+    let foreign_target = foreign.join("b/ziel");
+    fs::create_dir_all(&target).unwrap();
+    fs::create_dir_all(&foreign_target).unwrap();
+
+    let mut swapped = false;
+    let err = open_bound_root_fd(&target, &mut || {
+        if !swapped {
+            swapped = true;
+            fs::remove_dir_all(&mid).unwrap();
+            symlink(&foreign, &mid).unwrap();
+        }
+    })
+    .unwrap_err();
+    assert!(err.has_code(errcode::UNREADABLE), "{err}");
+    assert!(err.detail.contains("descriptor open"), "{err}");
+}
+
+#[test]
+fn s13_open_bound_root_fd_lehnt_relativen_und_dotdot_pfad_ab() {
+    let err_rel = open_bound_root_fd(Path::new("."), &mut || {}).unwrap_err();
+    assert!(err_rel.has_code(errcode::UNREADABLE), "{err_rel}");
+    assert!(err_rel.detail.contains("descriptor open"), "{err_rel}");
+
+    let fixture = Fixture::new("bound-dotdot");
+    fs::create_dir_all(fixture.root.join("sub/ziel")).unwrap();
+    let with_dotdot = fixture.root.join("sub/../sub/ziel");
+    let err_dotdot = open_bound_root_fd(&with_dotdot, &mut || {}).unwrap_err();
+    assert!(err_dotdot.has_code(errcode::UNREADABLE), "{err_dotdot}");
+    assert!(
+        err_dotdot.detail.contains("descriptor open"),
+        "{err_dotdot}"
+    );
+
+    let root_fd = open_bound_root_fd(Path::new("/"), &mut || {}).unwrap();
+    assert_eq!(
+        fd_identity(root_fd.as_raw_fd()).unwrap(),
+        FdIdentity::of(&fs::metadata("/").unwrap())
+    );
+}
+
+#[test]
+fn s13_open_bound_root_fd_lehnt_same_inode_zwischenkomponenten_symlink_ab() {
+    let fixture = Fixture::new("bound-mid-same-inode-swap");
+    let mid = fixture.root.join("a");
+    let real_mid = fixture.root.join("real_a");
+    let target = mid.join("b/ziel");
+    fs::create_dir_all(&target).unwrap();
+
+    let mut swapped = false;
+    let err = open_bound_root_fd(&target, &mut || {
+        if !swapped {
+            swapped = true;
+            fs::rename(&mid, &real_mid).unwrap();
+            symlink(&real_mid, &mid).unwrap();
+        }
+    })
+    .unwrap_err();
+    // Ziel-Inode bleibt identisch (expected == actual), nur O_NOFOLLOW auf `a` schützt.
+    assert!(err.has_code(errcode::UNREADABLE), "{err}");
+    assert!(err.detail.contains("descriptor open"), "{err}");
+}
+
+#[test]
+fn s13_open_bound_root_fd_oeffnet_mit_execute_only_zwischenverzeichnis() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = Fixture::new("bound-exec-only");
+    let mid = fixture.root.join("exec_only");
+    let target = mid.join("sub/ziel");
+    fs::create_dir_all(&target).unwrap();
+
+    struct RestorePerms(PathBuf);
+    impl Drop for RestorePerms {
+        fn drop(&mut self) {
+            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
+        }
+    }
+    let _guard = RestorePerms(mid.clone());
+    fs::set_permissions(&mid, fs::Permissions::from_mode(0o111)).unwrap();
+
+    let fd = open_bound_root_fd(&target, &mut || {}).unwrap();
+    let expected = FdIdentity::of(&fs::metadata(&target).unwrap());
+    assert_eq!(fd_identity(fd.as_raw_fd()).unwrap(), expected);
+}

@@ -153,7 +153,7 @@ function orphanSaveDisplay(o: OrphanEntry): { text: string; tone: OrphanSaveStat
 .section .warn-label {
   font-family: var(--font-body); font-size: var(--text-md); color: var(--fg-1);
   border: 1px solid var(--warning-border);
-  border-radius: 999px; padding: var(--space-1) var(--space-2);
+  border-radius: var(--r-pill); padding: var(--space-1) var(--space-2);
 }
 
 .sel-all.warn:hover:not(:disabled) { border-color: var(--warning-text); color: var(--warning-text); }

@@ -17,7 +17,7 @@ use crate::commands::errcode;
 #[cfg(all(test, target_os = "linux"))]
 use crate::commands::fd::open_bound_root_fd;
 #[cfg(target_os = "linux")]
-use crate::commands::fd::{open_dir_at, open_file_at};
+use crate::commands::fd::{open_dir_at, open_file_at, open_steamapps_fd};
 #[cfg(target_os = "linux")]
 use crate::commands::manifest::{read_app_manifest_with_hook, ManifestStage};
 use crate::commands::shortcuts_bin::parse_binary_shortcut_ids;
@@ -102,7 +102,7 @@ where
         };
         let mut no_hook = |_| {};
         let library_fd = open_external_library_fd_with_hook(&canonical, &mut no_hook)?;
-        let steamapps_fd = match open_dir_at(library_fd.as_raw_fd(), OsStr::new("steamapps")) {
+        let steamapps_fd = match open_steamapps_fd(library_fd.as_raw_fd()) {
             Ok(fd) => fd,
             // fehlende steamapps (z. b. nicht gemountete volume) kann keine
             // manifeste tragen: überspringen statt fail (INV-2), kein fehler.

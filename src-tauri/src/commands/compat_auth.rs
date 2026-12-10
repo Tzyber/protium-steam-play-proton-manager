@@ -7,8 +7,8 @@
 use crate::commands::errcode;
 #[cfg(target_os = "linux")]
 use crate::commands::fd::{
-    fd_identity, open_absolute_dir, open_bound_root_fd, open_dir_at, open_file_at, read_fd_text,
-    FdIdentity,
+    fd_identity, open_absolute_dir, open_bound_root_fd, open_dir_at, open_file_at,
+    open_steamapps_fd, read_fd_text, FdIdentity,
 };
 #[cfg(target_os = "linux")]
 use crate::commands::libraryfolders::LibraryFoldersStage;
@@ -349,7 +349,7 @@ fn is_app_installed_in_library_fd<F>(
 where
     F: FnMut(CompatAuthStage),
 {
-    let steamapps_fd = match open_dir_at(library_fd, OsStr::new("steamapps")) {
+    let steamapps_fd = match open_steamapps_fd(library_fd) {
         Ok(fd) => fd,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
         Err(error) => {

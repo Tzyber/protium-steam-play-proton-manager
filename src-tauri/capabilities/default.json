@@ -4,7 +4,9 @@
   "description": "protium default capability, enge Anwendungsspeicher-Scope (INV-7): nur $APPCACHE/cache, die Config-Backups in $APPCACHE/backups bleiben für die Webview unlesbar (S-03). Steam-Environment-Reads laufen ausschließlich über den backendseitigen discover_steam_environment-Snapshot; externe URLs laufen über R-7 (open_external), Netzabfragen über den Rust-Command http_get (S-02).",
   "windows": ["main"],
   "permissions": [
-    "core:default",
+    "core:app:allow-version",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
     "fs:allow-read-text-file",
     "fs:allow-exists",
     {

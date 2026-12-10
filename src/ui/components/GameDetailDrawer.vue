@@ -303,8 +303,8 @@ function dismissError() {
 </template>
 
 <style scoped>
-.wrap { position: fixed; inset: 0; z-index: 40; }
-.scrim { position: absolute; inset: 0; background: rgba(4, 5, 9, 0.55); }
+.wrap { position: fixed; inset: 0; z-index: var(--z-drawer); }
+.scrim { position: absolute; inset: 0; background: var(--overlay); }
 .drawer {
   position: absolute;
   top: 0;
@@ -313,7 +313,7 @@ function dismissError() {
   width: min(var(--drawer-w), 100vw);
   background: var(--bg-1);
   border-left: 1px solid var(--line);
-  box-shadow: -24px 0 60px -20px rgba(0, 0, 0, 0.6);
+  box-shadow: var(--shadow-e2);
   padding: var(--space-5);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -341,7 +341,7 @@ function dismissError() {
   font-size: var(--text-md);
   font-weight: 700;
   text-decoration: none;
-  transition: color 0.15s;
+  transition: color var(--dur-2) var(--ease-std);
 }
 .pdb-link:hover { color: var(--signal); text-decoration: underline; }
 
@@ -360,6 +360,6 @@ function dismissError() {
 }
 .drawer-error-close:hover { color: var(--fg-0); }
 
-.drawer-enter-active .drawer, .drawer-leave-active .drawer { transition: transform 0.2s ease; }
+.drawer-enter-active .drawer, .drawer-leave-active .drawer { transition: transform var(--dur-3) var(--ease-out); }
 .drawer-enter-from .drawer, .drawer-leave-to .drawer { transform: translateX(100%); }
 </style>

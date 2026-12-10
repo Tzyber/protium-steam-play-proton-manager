@@ -105,9 +105,5 @@ const entries = computed<DisplayEntry[]>(() => [
 .rname { font-family: var(--font-display); font-weight: 600; font-size: var(--text-md); display: flex; align-items: center; gap: var(--space-2); }
 .rsub { color: var(--fg-2); font-size: var(--text-sm); font-weight: 400; margin-top: var(--space-1); }
 
-.tag { font-family: var(--font-body); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: var(--tracking-label); padding: var(--space-1) var(--space-2); border-radius: 999px; }
 .tag.steam { color: var(--fg-2); border: 1px solid var(--line); margin-left: var(--space-2); }
-
-.used { background: none; border: 1px solid var(--signal-dim); color: var(--signal-bright); border-radius: var(--r-sm); padding: var(--space-1) var(--space-2); font-family: var(--font-body); font-size: var(--text-md); cursor: pointer; white-space: nowrap; }
-.used.muted { color: var(--fg-2); border-color: var(--line); cursor: default; }
 </style>

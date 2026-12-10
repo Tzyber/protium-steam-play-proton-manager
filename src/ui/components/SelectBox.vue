@@ -183,17 +183,17 @@ onBeforeUnmount(() => {
 	flex-shrink: 0;
 	font-size: var(--text-xs);
 	color: var(--fg-2);
-	transition: transform 0.15s;
+	transition: transform var(--dur-2) var(--ease-std);
 }
 .sb-btn[aria-expanded="true"] .sb-chevron { transform: rotate(180deg); }
-.sb-btn:disabled { opacity: 0.45; cursor: default; }
+.sb-btn:disabled { opacity: 0.4; cursor: default; }
 
 .sb-list {
 	position: absolute;
 	top: calc(100% + 4px);
 	left: 0;
 	right: 0;
-	z-index: 50;
+	z-index: var(--z-dialog);
 	max-height: 240px;
 	overflow-y: auto;
 	/* sonst scrollt am listenende der drawer dahinter weiter */
@@ -204,7 +204,7 @@ onBeforeUnmount(() => {
 	background: var(--bg-2);
 	border: 1px solid var(--line-control);
 	border-radius: var(--r-sm);
-	box-shadow: 0 12px 32px -10px rgba(0, 0, 0, 0.5);
+	box-shadow: var(--shadow-e1);
 }
 .sb-opt {
 	padding: var(--space-2) var(--space-3);

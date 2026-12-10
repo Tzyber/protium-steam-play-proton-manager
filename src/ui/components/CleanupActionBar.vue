@@ -116,8 +116,9 @@ const trashBlockedText = () => trashDeleteBlockedText(cleanup.trashDeleteBlocked
 .actionbar-btns { display: flex; gap: var(--space-3); }
 
 .action {
+  display: inline-flex; align-items: center; justify-content: center; min-height: var(--control-md);
   background: var(--signal); color: var(--on-signal); border: none;
-  border-radius: var(--r-sm); padding: var(--space-3) var(--space-4);
+  border-radius: var(--r-sm); padding: var(--space-2) var(--space-4);
   font-family: var(--font-body); font-weight: 600; font-size: var(--text-md); cursor: pointer;
 }
 .action:hover:not(:disabled) { background: var(--signal-bright); }

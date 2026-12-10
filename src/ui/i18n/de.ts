@@ -84,6 +84,7 @@ export const de = {
     coverageWarningConfig: "{source}: {reason}",
     coverageWarningManifest: "{name}: {reason}",
     coverageWarningTool: "{name} in {directory}: {reason}",
+    coverageWarningGroup: "{source}: {reason} ({count})",
     coverageReasonPathMissing: "pfad fehlt",
     coverageReasonScopeFailed: "zugriff nicht freigegeben",
     coverageReasonReadFailed: "lesen fehlgeschlagen",

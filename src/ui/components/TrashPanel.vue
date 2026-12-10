@@ -139,6 +139,10 @@ const restoreDisabled = computed(
 .trash-item { display: flex; align-items: stretch; gap: var(--space-2); min-width: 0; }
 .trash-row { flex: 1; min-width: 0; }
 .restore-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--control-sm);
   flex: 0 0 auto;
   background: var(--bg-2); color: var(--fg-1);
   border: 1px solid var(--line); border-radius: var(--r-sm);

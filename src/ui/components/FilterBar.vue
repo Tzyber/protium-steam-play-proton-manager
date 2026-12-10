@@ -256,7 +256,10 @@ const arrow = computed(() => (lib.sortDir === "asc" ? "↑" : "↓"));
   font-family: var(--font-body);
   font-size: var(--text-sm);
   cursor: pointer;
-  transition: border-color 0.12s, color 0.12s, background 0.12s;
+  transition:
+    border-color var(--dur-1) var(--ease-std),
+    color var(--dur-1) var(--ease-std),
+    background var(--dur-1) var(--ease-std);
 }
 .seg.small { font-size: var(--text-xs); padding: var(--space-1) var(--space-2); max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .seg:hover { color: var(--fg-0); border-color: var(--signal-dim); }
@@ -272,7 +275,7 @@ const arrow = computed(() => (lib.sortDir === "asc" ? "↑" : "↓"));
   background: transparent;
   border: 1px solid color-mix(in srgb, var(--c) 45%, transparent);
   color: color-mix(in srgb, var(--c) 75%, var(--fg-1));
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   padding: var(--space-1) var(--space-3);
   font-family: var(--font-body);
   font-size: var(--text-xs);

@@ -74,7 +74,9 @@ position: relative;
   width: 100%; text-align: left;
   background: var(--bg-2); border: 1px solid var(--line);
   border-radius: var(--r-sm); padding: var(--space-3); cursor: pointer;
-  transition: border-color 0.12s, background 0.12s;
+  transition:
+    border-color var(--dur-1) var(--ease-std),
+    background var(--dur-1) var(--ease-std);
   /* damit tastatur-fokus nicht unter der sticky leiste landet */
   scroll-margin-bottom: var(--space-8);
 }
@@ -90,7 +92,11 @@ position: relative;
 .box {
   flex-shrink: 0; width: 20px; height: 20px; border-radius: 5px;
   border: 2px solid var(--fg-2); background: transparent;
-  display: grid; place-items: center; transition: all 0.12s;
+  display: grid;
+  place-items: center;
+  transition:
+    border-color var(--dur-1) var(--ease-std),
+    background-color var(--dur-1) var(--ease-std);
 }
 .row.on .box { border-color: var(--signal); background: var(--signal); }
 .row.on .box::after {

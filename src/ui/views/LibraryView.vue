@@ -276,19 +276,25 @@ const visibleStatusText = computed(() =>
 .status { color: var(--fg-2); font-size: var(--text-md); }
 
 .rescan {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--control-md);
   background: var(--signal);
   color: var(--on-signal);
   border: none;
   border-radius: var(--r-sm);
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-1) var(--space-3);
   font-family: var(--font-body);
   font-weight: 600;
   font-size: var(--text-lg);
   cursor: pointer;
-  transition: background 0.15s, box-shadow 0.15s;
+  transition:
+    background var(--dur-2) var(--ease-std),
+    box-shadow var(--dur-2) var(--ease-std);
 }
 .rescan:hover:not(:disabled) { background: var(--signal-bright); box-shadow: 0 0 20px -4px var(--signal-glow); }
-.rescan:disabled { opacity: 0.5; cursor: default; }
+.rescan:disabled { opacity: 0.4; cursor: default; }
 
 .bulk-bar {
   display: flex;
@@ -322,6 +328,10 @@ const visibleStatusText = computed(() =>
 }
 
 .bulk-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--control-sm);
   padding: var(--space-1) var(--space-2);
   border: 1px solid var(--signal-dim);
   border-radius: var(--r-sm);
@@ -346,7 +356,7 @@ const visibleStatusText = computed(() =>
 }
 
 .bulk-btn:disabled {
-  opacity: 0.45;
+  opacity: 0.4;
   cursor: default;
 }
 

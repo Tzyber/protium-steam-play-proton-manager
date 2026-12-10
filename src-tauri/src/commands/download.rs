@@ -306,7 +306,7 @@ pub(super) async fn download_stream_in_directory(
         result = tokio::time::timeout(STALL_TIMEOUT, client.get(url).send()) => {
             result
                 .map_err(|_| errcode::AppError::with_detail(errcode::INCOMPLETE, "download stalled"))?
-                .map_err(|e| errcode::AppError::with_detail(errcode::UNAVAILABLE, e))?
+                .map_err(|e| errcode::AppError::with_detail(errcode::UNAVAILABLE, e.without_url()))?
         }
     };
     if !resp.status().is_success() {
@@ -349,8 +349,9 @@ pub(super) async fn download_stream_in_directory(
         match chunk {
             None => break,
             Some(chunk) => {
-                let chunk =
-                    chunk.map_err(|e| errcode::AppError::with_detail(errcode::UNAVAILABLE, e))?;
+                let chunk = chunk.map_err(|e| {
+                    errcode::AppError::with_detail(errcode::UNAVAILABLE, e.without_url())
+                })?;
 
                 downloaded += chunk.len() as u64;
                 if downloaded > storage.max_bytes {
@@ -530,18 +531,14 @@ pub(super) async fn fetch_sha512_text(
     let fut = async {
         let client = build_client(|u| validate_redirect_url(u).is_ok())
             .map_err(|error| Sha512FetchError::Failed(error.to_string()))?;
-        let mut resp = client
-            .get(url)
-            .send()
-            .await
-            .map_err(|error| errcode::AppError::with_detail(errcode::UNAVAILABLE, error));
+        let mut resp = client.get(url).send().await.map_err(|error| {
+            errcode::AppError::with_detail(errcode::UNAVAILABLE, error.without_url())
+        });
         if resp.is_err() {
             tokio::time::sleep(SHA512_RETRY_DELAY).await;
-            resp = client
-                .get(url)
-                .send()
-                .await
-                .map_err(|error| errcode::AppError::with_detail(errcode::UNAVAILABLE, error));
+            resp = client.get(url).send().await.map_err(|error| {
+                errcode::AppError::with_detail(errcode::UNAVAILABLE, error.without_url())
+            });
         }
         let resp = resp.map_err(|error| Sha512FetchError::Failed(error.to_string()))?;
         if !resp.status().is_success() {
@@ -555,9 +552,13 @@ pub(super) async fn fetch_sha512_text(
                 "hash asset exceeds size limit".into(),
             ));
         }
-        let body = collect_limited_body(resp.bytes_stream(), MAX_HASH_BYTES)
-            .await
-            .map_err(|error| Sha512FetchError::Failed(error.to_string()))?;
+        let body = collect_limited_body(
+            resp.bytes_stream()
+                .map(|chunk| chunk.map_err(reqwest::Error::without_url)),
+            MAX_HASH_BYTES,
+        )
+        .await
+        .map_err(|error| Sha512FetchError::Failed(error.to_string()))?;
         String::from_utf8(body)
             .map_err(|error| Sha512FetchError::Failed(format!("hash asset is not UTF-8: {error}")))
     };

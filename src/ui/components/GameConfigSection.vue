@@ -158,6 +158,7 @@ const emit = defineEmits<{
 
 .field { margin-bottom: var(--space-4); }
 .field-row { display: flex; gap: var(--space-2); }
+.field-row .control { flex: 1; }
 .control:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; border-color: var(--signal); }
 
 .launch-hints {

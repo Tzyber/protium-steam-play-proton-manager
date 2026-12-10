@@ -40,7 +40,7 @@ fn free_bytes_at(path: &Path) -> Result<u64, errcode::AppError> {
     if unsafe { libc::statvfs(raw.as_ptr(), &mut stat) } != 0 {
         return Err(errcode::AppError::with_detail(
             errcode::UNREADABLE,
-            format!("statvfs {:?}: {}", path, std::io::Error::last_os_error()),
+            format!("statvfs: {}", std::io::Error::last_os_error()),
         ));
     }
     // `f_bavail` ist der Platz, der einem unprivilegierten Prozess noch zur
@@ -60,8 +60,8 @@ fn require_free_space(dest: &Path, needed_bytes: u64) -> Result<(), errcode::App
 type RenameGuard<'a> = dyn FnMut(&mut dyn FnMut() -> Result<(), errcode::AppError>) -> Result<(), errcode::AppError>
     + 'a;
 
-fn archive_entry_path(
-    entry: &tar::Entry<'_, flate2::read::GzDecoder<&mut fs::File>>,
+fn archive_entry_path<R: std::io::Read>(
+    entry: &tar::Entry<'_, R>,
 ) -> Result<PathBuf, errcode::AppError> {
     let path = entry
         .path()
@@ -237,11 +237,7 @@ fn ensure_extracted_symlinks_stay_inside(root: &Path) -> Result<(), errcode::App
                 if !is_descendant_of(&resolved, &root_canon) {
                     return Err(errcode::AppError::with_detail(
                         errcode::SYMLINK_REJECTED,
-                        format!(
-                            "symlink target leaves archive: {} -> {}",
-                            path.display(),
-                            resolved.display()
-                        ),
+                        "symlink target leaves archive",
                     ));
                 }
             } else if metadata.is_dir() {
@@ -276,6 +272,372 @@ pub(super) fn extract_blocking_with_tag(
     )
 }
 
+/// S-13: Obergrenze für PAX-/GNU-Metadaten-Payloads (`XHeader`, `XGlobalHeader`,
+/// `GNULongName`, `GNULongLink`), bevor `tar-rs` sie unbeschränkt in den RAM lädt.
+const MAX_ARCHIVE_METADATA_BYTES: u64 = 64 * 1024;
+const TAR_BLOCK_BYTES: usize = 512;
+
+fn max_decompressed_stream_bytes(max_unpack_bytes: u64, max_entries: usize) -> u64 {
+    max_unpack_bytes
+        .saturating_add((max_entries as u64).saturating_mul(4096))
+        .saturating_add(128 * 1024)
+}
+
+fn round_up_512(bytes: u64) -> Option<u64> {
+    bytes
+        .checked_add((TAR_BLOCK_BYTES - 1) as u64)
+        .map(|sum| sum & !((TAR_BLOCK_BYTES - 1) as u64))
+}
+
+fn parse_pax_size(data: &[u8]) -> Option<u64> {
+    for extension in tar::PaxExtensions::new(data) {
+        let Ok(current) = extension else {
+            return None;
+        };
+        if current.key() != Ok("size") {
+            continue;
+        }
+        let Ok(value) = current.value() else {
+            return None;
+        };
+        return value.parse::<u64>().ok();
+    }
+    None
+}
+
+#[derive(Clone, Copy, Debug)]
+enum TarStreamLimitError {
+    MetadataLimit,
+    StreamLimit,
+    UnsupportedSparse,
+}
+
+impl std::fmt::Display for TarStreamLimitError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::MetadataLimit => f.write_str("archive metadata header exceeds size limit"),
+            Self::StreamLimit => f.write_str("decompressed archive stream exceeds size limit"),
+            Self::UnsupportedSparse => {
+                f.write_str("archive contains unsupported entry type: GNUSparse")
+            }
+        }
+    }
+}
+
+impl std::error::Error for TarStreamLimitError {}
+
+fn find_tar_limit_error(error: &std::io::Error) -> Option<TarStreamLimitError> {
+    let mut current: Option<&(dyn std::error::Error + 'static)> = Some(error);
+    while let Some(err) = current {
+        if let Some(limit) = err.downcast_ref::<TarStreamLimitError>() {
+            return Some(*limit);
+        }
+        current = err
+            .downcast_ref::<std::io::Error>()
+            .and_then(|io_err| io_err.get_ref())
+            .map(|inner| inner as &(dyn std::error::Error + 'static))
+            .or_else(|| err.source());
+    }
+    None
+}
+
+fn map_tar_io_error(error: &std::io::Error, context: &str) -> errcode::AppError {
+    match find_tar_limit_error(error) {
+        Some(TarStreamLimitError::MetadataLimit) => errcode::AppError::with_detail(
+            errcode::SIZE_LIMIT,
+            "archive metadata header exceeds size limit",
+        ),
+        Some(TarStreamLimitError::StreamLimit) => errcode::AppError::with_detail(
+            errcode::SIZE_LIMIT,
+            "decompressed archive stream exceeds size limit",
+        ),
+        Some(TarStreamLimitError::UnsupportedSparse) => errcode::AppError::with_detail(
+            errcode::INCOMPLETE,
+            "archive contains unsupported entry type: GNUSparse",
+        ),
+        None => errcode::AppError::with_detail(
+            errcode::code_for_io(error),
+            format!("{context}: {error}"),
+        ),
+    }
+}
+
+enum StreamPhase {
+    NeedHeader,
+    Payload {
+        remaining: u64,
+    },
+    CapturePax {
+        unpadded_remaining: usize,
+        padding_remaining: usize,
+        pax_buf: Vec<u8>,
+    },
+    Passthrough,
+    Eof,
+}
+
+/// S-13: Deckelt sowohl übergroße PAX-/GNU-Metadaten-Header (vor der
+/// RAM-Allokation durch `tar-rs`) als auch den gesamten dekomprimierten
+/// Tar-Strom (gegen Gzip-Zero-Block-Bomben) und lehnt `GNUSparse` sofort ab.
+struct BoundedTarStream<R> {
+    inner: R,
+    max_stream_bytes: u64,
+    stream_bytes: u64,
+    pending_pax_size: Option<u64>,
+    header_buf: [u8; TAR_BLOCK_BYTES],
+    header_offset: usize,
+    header_len: usize,
+    phase: StreamPhase,
+}
+
+impl<R: std::io::Read> BoundedTarStream<R> {
+    fn new(inner: R, max_unpack_bytes: u64, max_entries: usize) -> Self {
+        Self {
+            inner,
+            max_stream_bytes: max_decompressed_stream_bytes(max_unpack_bytes, max_entries),
+            stream_bytes: 0,
+            pending_pax_size: None,
+            header_buf: [0u8; TAR_BLOCK_BYTES],
+            header_offset: 0,
+            header_len: 0,
+            phase: StreamPhase::NeedHeader,
+        }
+    }
+
+    fn count_read_bytes(&mut self, n: usize) -> std::io::Result<()> {
+        self.stream_bytes = self
+            .stream_bytes
+            .checked_add(n as u64)
+            .filter(|total| *total <= self.max_stream_bytes)
+            .ok_or_else(|| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    TarStreamLimitError::StreamLimit,
+                )
+            })?;
+        Ok(())
+    }
+
+    fn read_limited(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        if n > 0 {
+            self.count_read_bytes(n)?;
+        }
+        Ok(n)
+    }
+
+    fn load_next_header(&mut self) -> std::io::Result<()> {
+        let mut fill = 0usize;
+        while fill < TAR_BLOCK_BYTES {
+            match self.inner.read(&mut self.header_buf[fill..]) {
+                Ok(0) => break,
+                Ok(n) => {
+                    self.count_read_bytes(n)?;
+                    fill += n;
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        if fill == 0 {
+            self.phase = StreamPhase::Eof;
+            return Ok(());
+        }
+        self.header_offset = 0;
+        self.header_len = fill;
+        if fill < TAR_BLOCK_BYTES {
+            self.phase = StreamPhase::Eof;
+            return Ok(());
+        }
+        if self.header_buf.iter().all(|byte| *byte == 0) {
+            self.phase = StreamPhase::NeedHeader;
+            return Ok(());
+        }
+        let header = tar::Header::from_byte_slice(&self.header_buf);
+        let entry_type = header.entry_type();
+        if entry_type.is_gnu_sparse() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                TarStreamLimitError::UnsupportedSparse,
+            ));
+        }
+        let Ok(raw_size) = header.entry_size() else {
+            self.phase = StreamPhase::Passthrough;
+            return Ok(());
+        };
+        let is_recognized = header.as_gnu().is_some() || header.as_ustar().is_some();
+        self.phase = if is_archive_metadata(entry_type) {
+            if raw_size > MAX_ARCHIVE_METADATA_BYTES {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    TarStreamLimitError::MetadataLimit,
+                ));
+            }
+            let padded = round_up_512(raw_size).ok_or_else(|| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    TarStreamLimitError::MetadataLimit,
+                )
+            })?;
+            if is_recognized && entry_type.is_pax_local_extensions() {
+                if raw_size > 0 {
+                    let unpadded = raw_size as usize;
+                    let padding = (padded - raw_size) as usize;
+                    StreamPhase::CapturePax {
+                        unpadded_remaining: unpadded,
+                        padding_remaining: padding,
+                        pax_buf: Vec::with_capacity(unpadded),
+                    }
+                } else {
+                    self.pending_pax_size = None;
+                    StreamPhase::NeedHeader
+                }
+            } else {
+                // Wie tar-rs (`archive.rs`): nur erkannte GNU-`L`/`K`-Blöcke halten
+                // eine vorherige PAX-`size`-Erweiterung; `g` und Old-Format-Extensions
+                // lassen sie verfallen.
+                if !(is_recognized
+                    && (entry_type.is_gnu_longname() || entry_type.is_gnu_longlink()))
+                {
+                    self.pending_pax_size = None;
+                }
+                if padded == 0 {
+                    StreamPhase::NeedHeader
+                } else {
+                    StreamPhase::Payload { remaining: padded }
+                }
+            }
+        } else {
+            let effective_size = self.pending_pax_size.take().unwrap_or(raw_size);
+            let padded = round_up_512(effective_size).ok_or_else(|| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    TarStreamLimitError::StreamLimit,
+                )
+            })?;
+            if padded == 0 {
+                StreamPhase::NeedHeader
+            } else {
+                StreamPhase::Payload { remaining: padded }
+            }
+        };
+        Ok(())
+    }
+}
+
+impl<R: std::io::Read> std::io::Read for BoundedTarStream<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        loop {
+            if self.header_offset < self.header_len {
+                let count = buf.len().min(self.header_len - self.header_offset);
+                buf[..count].copy_from_slice(
+                    &self.header_buf[self.header_offset..self.header_offset + count],
+                );
+                self.header_offset += count;
+                return Ok(count);
+            }
+            let current = std::mem::replace(&mut self.phase, StreamPhase::Eof);
+            match current {
+                StreamPhase::Eof => return Ok(0),
+                StreamPhase::Passthrough => {
+                    self.phase = StreamPhase::Passthrough;
+                    return self.read_limited(buf);
+                }
+                StreamPhase::NeedHeader => {
+                    self.load_next_header()?;
+                }
+                StreamPhase::Payload { remaining } => {
+                    let to_read = buf.len().min(remaining.min(usize::MAX as u64) as usize);
+                    let n = match self.read_limited(&mut buf[..to_read]) {
+                        Ok(n) => n,
+                        Err(error) => {
+                            self.phase = StreamPhase::Payload { remaining };
+                            return Err(error);
+                        }
+                    };
+                    if n == 0 {
+                        return Ok(0);
+                    }
+                    let left = remaining - n as u64;
+                    self.phase = if left == 0 {
+                        StreamPhase::NeedHeader
+                    } else {
+                        StreamPhase::Payload { remaining: left }
+                    };
+                    return Ok(n);
+                }
+                StreamPhase::CapturePax {
+                    mut unpadded_remaining,
+                    mut padding_remaining,
+                    mut pax_buf,
+                } => {
+                    if unpadded_remaining > 0 {
+                        let to_read = buf.len().min(unpadded_remaining);
+                        let n = match self.read_limited(&mut buf[..to_read]) {
+                            Ok(n) => n,
+                            Err(error) => {
+                                self.phase = StreamPhase::CapturePax {
+                                    unpadded_remaining,
+                                    padding_remaining,
+                                    pax_buf,
+                                };
+                                return Err(error);
+                            }
+                        };
+                        if n == 0 {
+                            return Ok(0);
+                        }
+                        pax_buf.extend_from_slice(&buf[..n]);
+                        unpadded_remaining -= n;
+                        if unpadded_remaining == 0 {
+                            self.pending_pax_size = parse_pax_size(&pax_buf);
+                            if padding_remaining == 0 {
+                                self.phase = StreamPhase::NeedHeader;
+                                return Ok(n);
+                            }
+                        }
+                        self.phase = StreamPhase::CapturePax {
+                            unpadded_remaining,
+                            padding_remaining,
+                            pax_buf,
+                        };
+                        return Ok(n);
+                    }
+                    let to_read = buf.len().min(padding_remaining);
+                    let n = match self.read_limited(&mut buf[..to_read]) {
+                        Ok(n) => n,
+                        Err(error) => {
+                            self.phase = StreamPhase::CapturePax {
+                                unpadded_remaining: 0,
+                                padding_remaining,
+                                pax_buf,
+                            };
+                            return Err(error);
+                        }
+                    };
+                    if n == 0 {
+                        return Ok(0);
+                    }
+                    padding_remaining -= n;
+                    self.phase = if padding_remaining == 0 {
+                        StreamPhase::NeedHeader
+                    } else {
+                        StreamPhase::CapturePax {
+                            unpadded_remaining: 0,
+                            padding_remaining,
+                            pax_buf,
+                        }
+                    };
+                    return Ok(n);
+                }
+            }
+        }
+    }
+}
+
 /// Erster Archiv-Durchgang ohne Mutation (r-10): prüft genau einen
 /// Top-Level-Ordner mit dem erwarteten Tag, jede Eintragsart, die Eintragszahl
 /// und die entpackte Gesamtgröße. Derselbe Code wie zuvor, nur aus
@@ -303,22 +665,17 @@ fn validate_archive_entries(
     let mut entries = 0usize;
     {
         let decoder = GzDecoder::new(&mut *file);
-        let mut archive = Archive::new(decoder);
-        for entry_result in archive.entries().map_err(|error| {
-            errcode::AppError::with_detail(
-                errcode::code_for_io(&error),
-                format!("read archive: {error}"),
-            )
-        })? {
+        let bounded = BoundedTarStream::new(decoder, max_unpack_bytes, max_entries);
+        let mut archive = Archive::new(bounded);
+        for entry_result in archive
+            .entries()
+            .map_err(|error| map_tar_io_error(&error, "read archive"))?
+        {
             if cancel.is_cancelled() {
                 return Err(errcode::AppError::new(errcode::CANCELLED));
             }
-            let entry = entry_result.map_err(|error| {
-                errcode::AppError::with_detail(
-                    errcode::code_for_io(&error),
-                    format!("read archive entry: {error}"),
-                )
-            })?;
+            let entry =
+                entry_result.map_err(|error| map_tar_io_error(&error, "read archive entry"))?;
             let entry_type = entry.header().entry_type();
             if is_archive_metadata(entry_type) {
                 continue;
@@ -431,11 +788,35 @@ pub(super) fn extract_blocking_with_tag_with_hook(
     validate_archive_entries(file, expected_tag, max_unpack_bytes, max_entries, cancel)
         .and_then(|unpack_total| require_free_space(&dest_canon, unpack_total))?;
 
-    extract_archive_into_bound_parent(
+    extract_archive_into_bound_parent_with_limits(
         file,
         &dest_canon,
         expected_tag,
         max_unpack_bytes,
+        max_entries,
+        cancel,
+        before_bind,
+        guard_rename,
+    )
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[allow(clippy::too_many_arguments)]
+fn extract_archive_into_bound_parent(
+    file: &mut fs::File,
+    dest_canon: &Path,
+    expected_tag: &str,
+    max_unpack_bytes: u64,
+    cancel: &CancelSignal,
+    before_bind: &mut dyn FnMut(),
+    guard_rename: &mut RenameGuard<'_>,
+) -> Result<(), errcode::AppError> {
+    extract_archive_into_bound_parent_with_limits(
+        file,
+        dest_canon,
+        expected_tag,
+        max_unpack_bytes,
+        MAX_ENTRIES,
         cancel,
         before_bind,
         guard_rename,
@@ -452,11 +833,13 @@ pub(super) fn extract_blocking_with_tag_with_hook(
 /// räumen das Temp-Verzeichnis auf; ein Crash hinterlässt einen sichtbaren
 /// `.protium-extract-*`-Rest, den der nächste Lauf meldet statt löscht.
 #[cfg(target_os = "linux")]
-fn extract_archive_into_bound_parent(
+#[allow(clippy::too_many_arguments)]
+fn extract_archive_into_bound_parent_with_limits(
     file: &mut fs::File,
     dest_canon: &Path,
     expected_tag: &str,
     max_unpack_bytes: u64,
+    max_entries: usize,
     cancel: &CancelSignal,
     before_bind: &mut dyn FnMut(),
     guard_rename: &mut RenameGuard<'_>,
@@ -490,26 +873,21 @@ fn extract_archive_into_bound_parent(
             )
         })?;
         let decoder = GzDecoder::new(&mut *file);
-        let mut archive = Archive::new(decoder);
+        let bounded = BoundedTarStream::new(decoder, max_unpack_bytes, max_entries);
+        let mut archive = Archive::new(bounded);
         // a-08: explizites chmod (`mode & 0o777`) umgeht die prozess-umask.
         // 0o022 nimmt gruppen- und weltschreibrechte, ein 0o777-binary wird 0o755.
         archive.set_mask(0o022);
         let mut total = 0u64;
-        for entry_result in archive.entries().map_err(|error| {
-            errcode::AppError::with_detail(
-                errcode::code_for_io(&error),
-                format!("read archive: {error}"),
-            )
-        })? {
+        for entry_result in archive
+            .entries()
+            .map_err(|error| map_tar_io_error(&error, "read archive"))?
+        {
             if cancel.is_cancelled() {
                 return Err(errcode::AppError::new(errcode::CANCELLED));
             }
-            let mut entry = entry_result.map_err(|error| {
-                errcode::AppError::with_detail(
-                    errcode::code_for_io(&error),
-                    format!("read archive entry: {error}"),
-                )
-            })?;
+            let mut entry =
+                entry_result.map_err(|error| map_tar_io_error(&error, "read archive entry"))?;
             if is_archive_metadata(entry.header().entry_type()) {
                 continue;
             }
@@ -519,12 +897,9 @@ fn extract_archive_into_bound_parent(
             if total > max_unpack_bytes {
                 return Err(errcode::AppError::with_detail(errcode::SIZE_LIMIT, total));
             }
-            entry.unpack_in(&temp_path).map_err(|error| {
-                errcode::AppError::with_detail(
-                    errcode::code_for_io(&error),
-                    format!("unpack archive entry: {error}"),
-                )
-            })?;
+            entry
+                .unpack_in(&temp_path)
+                .map_err(|error| map_tar_io_error(&error, "unpack archive entry"))?;
         }
         if cancel.is_cancelled() {
             return Err(errcode::AppError::new(errcode::CANCELLED));

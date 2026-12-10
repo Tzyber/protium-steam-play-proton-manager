@@ -42,7 +42,11 @@ function launch() {
   padding: 0;
   cursor: pointer;
   border: 1px solid var(--signal-dim);
-  transition: background 0.15s, color 0.15s, transform 0.1s, filter 0.15s;
+  transition:
+    background var(--dur-2) var(--ease-std),
+    color var(--dur-2) var(--ease-std),
+    transform var(--dur-1) var(--ease-std),
+    filter var(--dur-2) var(--ease-std);
 }
 .play:focus-visible {
   outline: 2px solid var(--signal);

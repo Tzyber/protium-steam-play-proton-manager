@@ -89,6 +89,7 @@ export const en = {
     coverageWarningConfig: "{source}: {reason}",
     coverageWarningManifest: "{name}: {reason}",
     coverageWarningTool: "{name} in {directory}: {reason}",
+    coverageWarningGroup: "{source}: {reason} ({count})",
     coverageReasonPathMissing: "path missing",
     coverageReasonScopeFailed: "scope access failed",
     coverageReasonReadFailed: "read failed",

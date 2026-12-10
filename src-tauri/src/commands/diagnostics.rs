@@ -181,9 +181,44 @@ fn replace_bounded(text: &str, needle: &str, replacement: &str) -> String {
     out
 }
 
+fn mask_first_media_segment_prefix(text: &str, prefix: &str, replacement: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut cursor = 0;
+    while let Some(relative) = text[cursor..].find(prefix) {
+        let start = cursor + relative;
+        let seg_start = start + prefix.len();
+        let raw_len = text[seg_start..]
+            .chars()
+            .take_while(|ch| is_segment_char(*ch))
+            .map(char::len_utf8)
+            .sum::<usize>();
+        let raw_seg = &text[seg_start..seg_start + raw_len];
+        let seg = raw_seg.trim_end_matches('.');
+        let seg_end = seg_start + seg.len();
+        // `is_segment_char` + `trim_end_matches('.')` schließt `.`, `..`, `~`
+        // sowie nachfolgende Segmentzeichen per Konstruktion aus.
+        if !seg.is_empty() && at_segment_start(text, start) {
+            out.push_str(&text[cursor..start]);
+            out.push_str(replacement);
+            cursor = seg_end;
+        } else {
+            let next = start + text[start..].chars().next().map_or(1, char::len_utf8);
+            out.push_str(&text[cursor..next]);
+            cursor = next;
+        }
+    }
+    out.push_str(&text[cursor..]);
+    out
+}
+
+fn mask_first_media_segment(text: &str) -> String {
+    let with_run = mask_first_media_segment_prefix(text, "/run/media/", "/run/media/~");
+    mask_first_media_segment_prefix(&with_run, "/media/", "/media/~")
+}
+
 fn mask_media_user(text: &str, user: Option<&str>) -> String {
     let Some(user) = user.filter(|value| maskable_user(value)) else {
-        return text.to_string();
+        return mask_first_media_segment(text);
     };
     // `/run/media/$USER` enthält den Teilstring `/media/$USER`. Der längere
     // Präfix muss zuerst weg, sonst wird `/run/media/name` zu `/run~`.
@@ -250,12 +285,13 @@ fn redact_log_text(
     library_roots: &[&str],
 ) -> String {
     let with_homes = mask_root_prefixes(text, [home, canonical_home].into_iter().flatten(), "~");
-    let with_media = mask_media_user(&with_homes, user);
-    // S-13: Externe Library-Wurzeln nach Home und Medien-Mount (damit
-    // `$HOME`-Libraries bei `~/...` bleiben) und vor `userdata/<id>` maskieren.
+    // S-13: Externe Library-Wurzeln nach Home und vor generischer/USER-Medien-Maske
+    // maskieren, damit `$HOME`-Libraries bei `~/...` und bekannte `/run/media/...`-
+    // Libraries vollständig bei `<library>` bleiben (Reihenfolge).
     let with_libraries =
-        mask_root_prefixes(&with_media, library_roots.iter().copied(), "<library>");
-    redact_userdata_ids(&with_libraries)
+        mask_root_prefixes(&with_homes, library_roots.iter().copied(), "<library>");
+    let with_media = mask_media_user(&with_libraries, user);
+    redact_userdata_ids(&with_media)
 }
 
 /// Erst redigieren, dann kürzen: ein an der Grenze abgeschnittenes

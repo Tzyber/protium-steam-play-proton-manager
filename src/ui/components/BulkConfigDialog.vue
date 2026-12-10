@@ -246,26 +246,12 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.backdrop {
-  position: fixed;
-  inset: 0;
-  background: var(--overlay);
-  backdrop-filter: blur(2px);
-  display: grid;
-  place-items: center;
-  z-index: 50;
-}
 .dialog {
   width: min(680px, calc(100vw - 2 * var(--space-5)));
   max-height: 85vh;
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  background: var(--bg-1);
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-  padding: var(--space-5);
-  box-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.7);
 }
 h3 { margin: 0; font-family: var(--font-display); font-size: var(--text-xl); font-weight: 600; color: var(--fg-0); }
 .field { display: flex; flex-direction: column; gap: var(--space-2); }
@@ -282,16 +268,9 @@ h3 { margin: 0; font-family: var(--font-display); font-size: var(--text-xl); fon
   cursor: pointer;
 }
 .mode-btn.active { border-color: var(--signal-dim); color: var(--signal-bright); background: color-mix(in srgb, var(--signal) 12%, transparent); }
-.mode-btn:focus-visible, .control:focus-visible, .btn:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
-.control {
+.field .control {
   width: 100%;
-  box-sizing: border-box;
   padding: var(--space-2) var(--space-3);
-  background: var(--bg-2);
-  border: 1px solid var(--line-control);
-  border-radius: var(--r-sm);
-  color: var(--fg-0);
-  font-size: var(--text-sm);
 }
 .summary { margin: 0; font-size: var(--text-sm); color: var(--fg-1); }
 .summary.err { color: var(--danger-fg); }
@@ -332,17 +311,4 @@ h3 { margin: 0; font-family: var(--font-display); font-size: var(--text-xl); fon
   font-size: var(--text-sm);
 }
 .actions { display: flex; justify-content: flex-end; gap: var(--space-3); }
-.btn {
-  border-radius: var(--r-sm);
-  padding: var(--space-2) var(--space-3);
-  font-family: var(--font-body);
-  font-weight: 600;
-  font-size: var(--text-sm);
-  cursor: pointer;
-}
-.btn.ghost { background: transparent; color: var(--fg-1); border: 1px solid var(--line); }
-.btn.ghost:hover:not(:disabled) { color: var(--fg-0); border-color: var(--signal-dim); }
-.btn.primary { background: var(--signal); color: var(--on-signal); border: 1px solid var(--signal); }
-.btn.primary:hover:not(:disabled) { background: var(--signal-bright); border-color: var(--signal-bright); }
-.btn:disabled { opacity: 0.45; cursor: default; }
 </style>

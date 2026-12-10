@@ -1,9 +1,15 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { effectiveScanCoverage } from "../../core/scan/coverage";
-import type { ScanWarning, SkipReason } from "../../core/types";
+import type { SkipReason } from "../../core/types";
 import { filterWarningsByType } from "../coverageFilter";
-import { formatConfigStatus, formatLibraryReason, formatWarning } from "../coverageText";
+import {
+  formatConfigStatus,
+  formatLibraryReason,
+  groupWarnings,
+  type WarningGroupItem,
+} from "../coverageText";
+import { formatDetail } from "../formatError";
 import type { Key } from "../i18n";
 import { t } from "../i18n";
 import { useCleanupStore } from "../stores/cleanupStore";
@@ -71,15 +77,34 @@ const coverageLabel = computed(() => {
     : t("library.coverageIncomplete", { groups: attentionGroups.value });
 });
 
+const skippedLibraryReasons = computed(() => {
+  const skipReasons = new Map<string, SkipReason>();
+  for (const skipped of scan.result?.skippedLibraries ?? []) {
+    if (!skipReasons.has(skipped.path)) skipReasons.set(skipped.path, skipped.reason);
+  }
+  return skipReasons;
+});
+
 const libraryRows = computed(() => {
   const result = scan.result;
   if (!result) return [];
-  const skipReasons = new Map<string, SkipReason>();
-  for (const skipped of result.skippedLibraries) {
-    if (!skipReasons.has(skipped.path)) skipReasons.set(skipped.path, skipped.reason);
+  const skipReasons = skippedLibraryReasons.value;
+  const detailsByPath = new Map<string, string[]>();
+  for (const warning of result.warnings) {
+    if (warning.type !== "library") continue;
+    if (skipReasons.get(warning.path) !== warning.reason) continue;
+    const detail = formatDetail(warning.detail);
+    if (!detail) continue;
+    const list = detailsByPath.get(warning.path) ?? [];
+    if (!list.includes(detail)) list.push(detail);
+    detailsByPath.set(warning.path, list);
   }
   const paths = new Set([...result.libraries, ...skipReasons.keys()]);
-  return [...paths].map((path) => ({ path, reason: skipReasons.get(path) }));
+  return [...paths].map((path) => ({
+    path,
+    reason: skipReasons.get(path),
+    details: detailsByPath.get(path) ?? [],
+  }));
 });
 
 const configWarnings = computed(() =>
@@ -87,7 +112,11 @@ const configWarnings = computed(() =>
 );
 const manifestWarnings = computed(() => filterWarningsByType(scan.warnings, "manifest"));
 const toolWarnings = computed(() => filterWarningsByType(scan.warnings, "compat-tool"));
-const libraryWarnings = computed(() => filterWarningsByType(scan.warnings, "library"));
+const libraryWarnings = computed(() =>
+  filterWarningsByType(scan.warnings, "library").filter(
+    (warning) => skippedLibraryReasons.value.get(warning.path) !== warning.reason,
+  ),
+);
 
 /** Eine Karte der Detailfläche. Reihenfolge und Texte sind fest; die
  *  Aufmerksamkeits-Markierung kommt je Gruppe aus dem Scan. */
@@ -98,16 +127,9 @@ type CoverageCard = {
   summary: string;
   /** zusätzliche zeilen ohne summary-auszeichnung (launch-config-status). */
   lines: string[];
-  rows: { path: string; reason?: SkipReason }[];
-  warnings: { key: string; text: string }[];
+  rows: { path: string; reason?: SkipReason; details: string[] }[];
+  warnings: WarningGroupItem[];
 };
-
-function warningItems(prefix: string, warnings: ScanWarning[]): { key: string; text: string }[] {
-  return warnings.map((warning, index) => ({
-    key: `${prefix}-warning-${index}`,
-    text: formatWarning(warning),
-  }));
-}
 
 const coverageCards = computed<CoverageCard[]>(() => {
   const coverage = scan.coverage;
@@ -123,7 +145,7 @@ const coverageCards = computed<CoverageCard[]>(() => {
       }),
       lines: [],
       rows: libraryRows.value,
-      warnings: warningItems("library", libraryWarnings.value),
+      warnings: groupWarnings("library", libraryWarnings.value),
     },
     {
       key: "configuration",
@@ -140,7 +162,7 @@ const coverageCards = computed<CoverageCard[]>(() => {
         }),
       ],
       rows: [],
-      warnings: warningItems("config", configWarnings.value),
+      warnings: groupWarnings("config", configWarnings.value),
     },
     {
       key: "manifests",
@@ -152,7 +174,7 @@ const coverageCards = computed<CoverageCard[]>(() => {
       }),
       lines: [],
       rows: [],
-      warnings: warningItems("manifest", manifestWarnings.value),
+      warnings: groupWarnings("manifest", manifestWarnings.value),
     },
     {
       key: "tools",
@@ -164,7 +186,7 @@ const coverageCards = computed<CoverageCard[]>(() => {
       }),
       lines: [],
       rows: [],
-      warnings: warningItems("tool", toolWarnings.value),
+      warnings: groupWarnings("tool", toolWarnings.value),
     },
   ];
 });
@@ -226,8 +248,19 @@ const coverageCards = computed<CoverageCard[]>(() => {
                 </span>
                 <span v-else>{{ t("library.coverageLibraryRead", { path: row.path }) }}</span>
                 <span v-if="row.reason"> · {{ formatLibraryReason(row.reason) }}</span>
+                <span v-for="detail in row.details" :key="detail"> · {{ detail }}</span>
               </li>
-              <li v-for="warning in card.warnings" :key="warning.key">{{ warning.text }}</li>
+              <li v-for="warning in card.warnings" :key="warning.key">
+                <template v-if="warning.kind === 'single'">{{ warning.text }}</template>
+                <details v-else class="coverage-warning-group">
+                  <summary>{{ warning.summary }}</summary>
+                  <ul class="coverage-warning-items">
+                    <li v-for="(entry, idx) in warning.items" :key="`${warning.key}-${idx}`">
+                      {{ entry }}
+                    </li>
+                  </ul>
+                </details>
+              </li>
             </ul>
           </section>
         </div>
@@ -338,12 +371,27 @@ const coverageCards = computed<CoverageCard[]>(() => {
 .coverage-card--complete .coverage-card-summary { color: var(--success-text); }
 .coverage-group ul { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
 .coverage-group li { padding-top: var(--space-2); border-top: 1px solid var(--line); }
+.coverage-warning-group summary {
+  cursor: pointer;
+  border-radius: var(--r-sm);
+  color: var(--fg-0);
+  font-weight: 500;
+}
+.coverage-warning-group .coverage-warning-items {
+  margin-top: var(--space-2);
+  padding-left: var(--space-4);
+}
+.coverage-warning-group .coverage-warning-items li {
+  padding-top: var(--space-1);
+  border-top: none;
+  color: var(--fg-2);
+}
 
 @media (max-width: 899px) {
   .coverage-details { grid-template-columns: 1fr; }
   .coverage-toggle { align-items: flex-start; flex-direction: column; gap: var(--space-2); }
 }
 
-.fade-enter-active, .fade-leave-active { transition: opacity 0.15s; }
+.fade-enter-active, .fade-leave-active { transition: opacity var(--dur-2) var(--ease-std); }
 .fade-enter-from, .fade-leave-to { opacity: 0; }
 </style>

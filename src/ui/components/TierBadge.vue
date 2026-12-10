@@ -37,7 +37,7 @@ const confidenceText = computed(() =>
   background: rgba(8, 9, 14, 0.82);
   border: 1px solid color-mix(in srgb, var(--c) 65%, transparent);
   padding: var(--space-1) var(--space-2);
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   box-shadow:
     0 2px 8px rgba(0, 0, 0, 0.55),
     inset 0 0 0 1px rgba(0, 0, 0, 0.35);

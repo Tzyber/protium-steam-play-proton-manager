@@ -722,7 +722,7 @@ mod manifest_reader_tests {
             Ok(false)
         );
         fs::create_dir(root.join("steamapps")).unwrap();
-        let steamapps = open_dir_at(library.as_raw_fd(), OsStr::new("steamapps")).unwrap();
+        let steamapps = open_steamapps_fd(library.as_raw_fd()).unwrap();
         for (text, expected) in [
             ("\"AppState\" { \"appid\" \"620\" }", Ok(true)),
             ("\"AppState\" { \"appid\" \"570\" }", Err("blocked")),

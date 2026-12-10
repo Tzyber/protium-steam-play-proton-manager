@@ -605,3 +605,74 @@ fn snapshot_library_roots_sammelt_verfuegbare_und_unverfuegbare_libraries() {
         ]
     );
 }
+
+#[test]
+fn s13_media_segment_ohne_user_und_panic_hook_maskiert_benutzernamen() {
+    let redacted = redact_log_text(
+        "err /run/media/alice/Stick/file /media/bob/disk unter /run/media/carol.",
+        None,
+        None,
+        None,
+        &[],
+    );
+    assert_eq!(
+        redacted,
+        "err /run/media/~/Stick/file /media/~/disk unter /run/media/~."
+    );
+
+    // Bekannte Library-Wurzeln greifen VOR generischer Medien-Maskierung (Reihenfolge).
+    let with_root = redact_log_text(
+        "unreadable: /run/media/alice/SteamLibrary/steamapps/compatdata /media/bob/other",
+        None,
+        None,
+        None,
+        &["/run/media/alice/SteamLibrary"],
+    );
+    assert_eq!(
+        with_root,
+        "unreadable: <library>/steamapps/compatdata /media/~/other"
+    );
+
+    // Nicht-Segmente, Relativsegmente und bereits maskiertes `~` bleiben unangetastet.
+    let edge = redact_log_text(
+        "/foo/media/alice/x /media/./x /media/../x /media/~/x /run/media/",
+        None,
+        None,
+        None,
+        &[],
+    );
+    assert_eq!(
+        edge,
+        "/foo/media/alice/x /media/./x /media/../x /media/~/x /run/media/"
+    );
+
+    // Unmaskierbares USER fällt ebenfalls auf den generischen Fallback zurück.
+    let bad_user = redact_log_text("/run/media/alice/Stick", None, None, Some(".."), &[]);
+    assert_eq!(bad_user, "/run/media/~/Stick");
+
+    // Lockfreier Panic-Hook (`library_roots = &[]`): bei gesetztem `USER` maskiert
+    // Option A genau diesen Namen, ohne `USER` greift der generische Fallback.
+    let panic_no_user = clean_log_message(
+        "panic at /run/media/alice/Stick/file",
+        None,
+        None,
+        None,
+        &[],
+    );
+    assert_eq!(panic_no_user, "panic at /run/media/~/Stick/file");
+
+    let root = wsg_fixture("test_panic_media_redact");
+    let log_dir = root.join("logs");
+    let current_user = std::env::var("USER")
+        .ok()
+        .filter(|value| maskable_user(value));
+    let sample_name = current_user.as_deref().unwrap_or("alice");
+    append_panic_entry(
+        &log_dir,
+        &format!("panic at /run/media/{sample_name}/Stick/file"),
+    );
+    let content = fs::read_to_string(log_dir.join("protium.log")).unwrap();
+    assert!(!content.contains(sample_name), "{content}");
+    assert!(content.contains("/run/media/~/Stick/file"), "{content}");
+    let _ = fs::remove_dir_all(&root);
+}

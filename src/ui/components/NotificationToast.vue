@@ -127,6 +127,10 @@ onBeforeUnmount(() => {
 }
 .note-copy:hover, .note-close:hover { color: var(--fg-0); background: color-mix(in srgb, var(--fg-1) 10%, transparent); }
 
-.toast-enter-active, .toast-leave-active { transition: opacity 0.2s, transform 0.2s; }
+.toast-enter-active, .toast-leave-active {
+  transition:
+    opacity var(--dur-3) var(--ease-std),
+    transform var(--dur-3) var(--ease-std);
+}
 .toast-enter-from, .toast-leave-to { opacity: 0; transform: translateY(-6px); }
 </style>

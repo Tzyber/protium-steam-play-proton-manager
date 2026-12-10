@@ -337,14 +337,15 @@ const tabLabel = (id: Tab) =>
 }
 
 .scan-btn {
+  display: inline-flex; align-items: center; justify-content: center; min-height: var(--control-md);
   align-self: flex-start;
   background: var(--bg-2); color: var(--fg-1);
   border: 1px solid var(--line); border-radius: var(--r-sm);
-  padding: var(--space-3) var(--space-4); font-family: var(--font-body); font-size: var(--text-md); cursor: pointer;
+  padding: var(--space-2) var(--space-4); font-family: var(--font-body); font-size: var(--text-md); cursor: pointer;
 
 }
 .scan-btn:hover:not(:disabled) { color: var(--fg-0); border-color: var(--signal-dim); }
-.scan-btn:disabled { opacity: 0.55; cursor: default; }
+.scan-btn:disabled { opacity: 0.4; cursor: default; }
 .scan-btn:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
 
 
@@ -371,7 +372,7 @@ const tabLabel = (id: Tab) =>
 .tab-count {
   font-family: var(--font-mono); font-size: var(--text-sm); font-weight: 400;
   color: var(--fg-2); background: var(--bg-2);
-  border: 1px solid var(--line); border-radius: 999px; padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line); border-radius: var(--r-pill); padding: var(--space-1) var(--space-2);
 }
 .tab.on .tab-count { color: var(--fg-1); border-color: var(--signal-dim); }
 

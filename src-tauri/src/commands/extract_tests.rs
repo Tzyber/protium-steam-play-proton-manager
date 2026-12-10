@@ -1,6 +1,7 @@
 use super::{
-    check_unpack_fits, extract_archive_into_bound_parent, extract_blocking_with_tag,
-    extract_blocking_with_tag_with_hook, link_target, validate_archive_entries,
+    check_unpack_fits, extract_archive_into_bound_parent,
+    extract_archive_into_bound_parent_with_limits, extract_blocking_with_tag,
+    extract_blocking_with_tag_with_hook, free_bytes_at, link_target, validate_archive_entries,
     validate_entry_type,
 };
 use crate::commands::download::CancelSignal;
@@ -1162,6 +1163,327 @@ fn entpacken_lehnt_dangling_symlink_ab() {
     assert!(error.has_code(errcode::SYMLINK_REJECTED), "{error}");
     assert!(error.detail.contains("resolve symlink"), "{error}");
     assert!(!destination.join("GE-Proton11-5-x86_64").exists());
+    assert_no_extract_leftovers(&destination);
+    let _ = fs::remove_dir_all(source.parent().unwrap());
+}
+
+#[test]
+fn s13_fehlerdetails_enthalten_weder_temp_noch_zielpfad() {
+    let (source, destination) = fixture("symlink-redacted", |archive| {
+        archive
+            .append(&directory_header("GE-Proton11-5-x86_64"), std::io::empty())
+            .unwrap();
+        archive
+            .append(
+                &directory_header("GE-Proton11-5-x86_64/a"),
+                std::io::empty(),
+            )
+            .unwrap();
+        let mut link = tar::Header::new_gnu();
+        link.set_path("GE-Proton11-5-x86_64/a/l").unwrap();
+        link.set_entry_type(tar::EntryType::Symlink);
+        link.set_link_name("..").unwrap();
+        link.set_size(0);
+        link.set_cksum();
+        archive.append(&link, std::io::empty()).unwrap();
+        let mut out = tar::Header::new_gnu();
+        out.set_path("GE-Proton11-5-x86_64/m").unwrap();
+        out.set_entry_type(tar::EntryType::Symlink);
+        out.set_link_name("a/l/..").unwrap();
+        out.set_size(0);
+        out.set_cksum();
+        archive.append(&out, std::io::empty()).unwrap();
+    });
+
+    let mut handle = File::open(&source).unwrap();
+    let no_cancel = CancelSignal::new();
+    let dest_str = destination.to_str().unwrap();
+    let error = extract_blocking_with_tag(
+        &mut handle,
+        dest_str,
+        Some("GE-Proton11-5-x86_64"),
+        1024,
+        &|_| true,
+        &no_cancel,
+    )
+    .unwrap_err();
+    assert!(error.has_code(errcode::SYMLINK_REJECTED), "{error}");
+    assert!(
+        error.detail.contains("symlink target leaves archive"),
+        "{error}"
+    );
+    assert!(!error.detail.contains(dest_str), "{error}");
+    assert!(!error.detail.contains(".protium-extract"), "{error}");
+
+    let missing_stat = free_bytes_at(&destination.join("nicht-vorhanden")).unwrap_err();
+    assert!(missing_stat.has_code(errcode::UNREADABLE), "{missing_stat}");
+    assert!(!missing_stat.detail.contains(dest_str), "{missing_stat}");
+
+    let _ = fs::remove_dir_all(source.parent().unwrap());
+}
+
+fn raw_tar_gz_fixture(tag: &str, raw_tar: &[u8]) -> (PathBuf, PathBuf) {
+    use flate2::write::GzEncoder;
+    use flate2::Compression;
+
+    let root =
+        std::env::temp_dir().join(format!("protium-extract-raw-{tag}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let destination = root.join("compatibilitytools.d");
+    fs::create_dir_all(&destination).unwrap();
+    let source = root.join("archive.tar.gz");
+    let mut compressed = Vec::new();
+    {
+        let mut encoder = GzEncoder::new(&mut compressed, Compression::default());
+        encoder.write_all(raw_tar).unwrap();
+        encoder.finish().unwrap();
+    }
+    fs::write(&source, compressed).unwrap();
+    (source, destination)
+}
+
+fn append_tar_record(out: &mut Vec<u8>, header: &tar::Header, payload: &[u8]) {
+    out.extend_from_slice(header.as_bytes());
+    out.extend_from_slice(payload);
+    let rem = payload.len() % 512;
+    if rem != 0 {
+        out.extend(std::iter::repeat_n(0u8, 512 - rem));
+    }
+}
+
+#[test]
+fn s13_uebergrosse_pax_und_gnu_metadaten_header_werden_mit_size_limit_abgelehnt() {
+    let oversized_len = 64 * 1024 + 1;
+    let payload = vec![b'a'; oversized_len];
+    for (tag, entry_type) in [
+        ("pax-xheader-oom", tar::EntryType::XHeader),
+        ("pax-global-oom", tar::EntryType::XGlobalHeader),
+        ("gnu-longname-oom", tar::EntryType::GNULongName),
+        ("gnu-longlink-oom", tar::EntryType::GNULongLink),
+    ] {
+        let mut raw = Vec::new();
+        let mut ext = tar::Header::new_gnu();
+        ext.set_path("GE-Proton11-5-x86_64/meta").unwrap();
+        ext.set_entry_type(entry_type);
+        ext.set_size(oversized_len as u64);
+        ext.set_cksum();
+        append_tar_record(&mut raw, &ext, &payload);
+        raw.extend(std::iter::repeat_n(0u8, 1024));
+
+        let (source, _destination) = raw_tar_gz_fixture(tag, &raw);
+        let err = first_pass(&source, "GE-Proton11-5-x86_64", 1024 * 1024).unwrap_err();
+        assert!(
+            err.has_code(errcode::SIZE_LIMIT) && err.detail.contains("metadata"),
+            "{tag}: expected metadata size-limit-exceeded, got {err}"
+        );
+        let _ = fs::remove_dir_all(source.parent().unwrap());
+    }
+}
+
+#[test]
+fn s13_gnu_sparse_eintrag_wird_als_incomplete_abgelehnt() {
+    let mut raw = Vec::new();
+    append_tar_record(&mut raw, &directory_header("GE-Proton11-5-x86_64"), &[]);
+    let mut sparse = tar::Header::new_gnu();
+    sparse.set_path("GE-Proton11-5-x86_64/sparse.bin").unwrap();
+    sparse.set_entry_type(tar::EntryType::GNUSparse);
+    sparse.set_size(0);
+    // isextended = 1 ohne Extension-Block: ohne BoundedTarStream meldet tar-rs UNREADABLE.
+    sparse.as_mut_bytes()[482] = 1;
+    sparse.set_cksum();
+    append_tar_record(&mut raw, &sparse, &[]);
+    raw.extend(std::iter::repeat_n(0u8, 1024));
+
+    let (source, _destination) = raw_tar_gz_fixture("gnu-sparse", &raw);
+    let err = first_pass(&source, "GE-Proton11-5-x86_64", 1024 * 1024).unwrap_err();
+    assert!(
+        err.has_code(errcode::INCOMPLETE) && err.detail.contains("GNUSparse"),
+        "expected incomplete GNUSparse, got {err}"
+    );
+    let _ = fs::remove_dir_all(source.parent().unwrap());
+}
+
+#[test]
+fn s13_gzip_zero_block_bombe_bricht_am_stream_cap_ab() {
+    let mut raw = Vec::new();
+    append_tar_record(&mut raw, &directory_header("GE-Proton11-5-x86_64"), &[]);
+    // 4 * 48 KiB XGlobalHeader (jeweils <= 64 KiB) umgehen `entries` und `unpack_bytes`,
+    // übersteigen aber zusammen `max_decompressed_stream_bytes(1024, 4)` (= 148480).
+    let chunk = vec![0u8; 48 * 1024];
+    for index in 0..4 {
+        let mut global = tar::Header::new_gnu();
+        global
+            .set_path(format!("GE-Proton11-5-x86_64/global-{index}"))
+            .unwrap();
+        global.set_entry_type(tar::EntryType::XGlobalHeader);
+        global.set_size(chunk.len() as u64);
+        global.set_cksum();
+        append_tar_record(&mut raw, &global, &chunk);
+    }
+    raw.extend(std::iter::repeat_n(0u8, 1024));
+
+    let (source, destination) = raw_tar_gz_fixture("gzip-zero-bomb", &raw);
+    let mut handle = File::open(&source).unwrap();
+    let err = extract_blocking_with_tag_with_hook(
+        &mut handle,
+        destination.to_str().unwrap(),
+        Some("GE-Proton11-5-x86_64"),
+        1024,
+        4,
+        &|_| true,
+        &CancelSignal::new(),
+        &mut || {},
+        &mut |rename| rename(),
+    )
+    .unwrap_err();
+    assert!(
+        err.has_code(errcode::SIZE_LIMIT) && err.detail.contains("stream"),
+        "expected stream size-limit-exceeded, got {err}"
+    );
+    assert_no_extract_leftovers(&destination);
+    let _ = fs::remove_dir_all(source.parent().unwrap());
+}
+
+#[test]
+fn s13_pax_size_override_haelt_stream_fuer_zweiten_eintrag_synchron() {
+    let (source, destination) = fixture("pax-second-entry", |archive| {
+        archive
+            .append(&directory_header("GE-Proton11-5-x86_64"), std::io::empty())
+            .unwrap();
+        let pax: [(&str, &[u8]); 1] = [("size", b"4096")];
+        archive.append_pax_extensions(pax).unwrap();
+        let mut big = tar::Header::new_gnu();
+        big.set_path("GE-Proton11-5-x86_64/payload.bin").unwrap();
+        big.set_size(0);
+        big.set_cksum();
+        archive.append(&big, std::io::empty()).unwrap();
+        archive.get_mut().write_all(&[0x41u8; 4096]).unwrap();
+
+        let body = b"ok";
+        let mut second = tar::Header::new_gnu();
+        second.set_path("GE-Proton11-5-x86_64/second.txt").unwrap();
+        second.set_size(body.len() as u64);
+        second.set_cksum();
+        archive.append(&second, &body[..]).unwrap();
+    });
+
+    let mut handle = File::open(&source).unwrap();
+    extract_blocking_with_tag(
+        &mut handle,
+        destination.to_str().unwrap(),
+        Some("GE-Proton11-5-x86_64"),
+        8192,
+        &|_| true,
+        &CancelSignal::new(),
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read(destination.join("GE-Proton11-5-x86_64/second.txt")).unwrap(),
+        b"ok"
+    );
+    let _ = fs::remove_dir_all(source.parent().unwrap());
+}
+
+#[test]
+fn s13_pax_size_wird_bei_xglobal_und_old_format_verworfen() {
+    for (tag, use_old_format) in [("xglobal-desync", false), ("old-ext-desync", true)] {
+        let mut raw = Vec::new();
+        append_tar_record(&mut raw, &directory_header("GE-Proton11-5-x86_64"), &[]);
+
+        // 1. Gültiges PAX XHeader mit size=536870912 (exakt 18 Bytes: "18 size=536870912\n")
+        let pax_payload = b"18 size=536870912\n";
+        let mut pax = tar::Header::new_ustar();
+        pax.set_path("PaxHeader/f").unwrap();
+        pax.set_entry_type(tar::EntryType::XHeader);
+        pax.set_size(pax_payload.len() as u64);
+        pax.set_cksum();
+        append_tar_record(&mut raw, &pax, pax_payload);
+
+        // 2. Dazwischenliegender Header, bei dem tar-rs `pax_extensions` verwirft:
+        // entweder XGlobalHeader (`g`) oder Old-Format `'L'`.
+        if use_old_format {
+            let mut old = tar::Header::new_old();
+            old.set_path("GE-Proton11-5-x86_64/old-ext").unwrap();
+            old.set_entry_type(tar::EntryType::GNULongName);
+            old.set_size(0);
+            old.set_cksum();
+            append_tar_record(&mut raw, &old, &[]);
+        } else {
+            let mut global = tar::Header::new_ustar();
+            global.set_path("GE-Proton11-5-x86_64/global").unwrap();
+            global.set_entry_type(tar::EntryType::XGlobalHeader);
+            global.set_size(0);
+            global.set_cksum();
+            append_tar_record(&mut raw, &global, &[]);
+        }
+
+        // 3. Regular File mit size=0 (tar-rs erwartet danach den nächsten Header!)
+        let mut reg = tar::Header::new_gnu();
+        reg.set_path("GE-Proton11-5-x86_64/a").unwrap();
+        reg.set_size(0);
+        reg.set_cksum();
+        append_tar_record(&mut raw, &reg, &[]);
+
+        // 4. Direkt danach: übergroßes GNULongName (> 64 KiB).
+        let big_len = 64 * 1024 + 1;
+        let mut big_long = tar::Header::new_gnu();
+        big_long.set_path("GE-Proton11-5-x86_64/long").unwrap();
+        big_long.set_entry_type(tar::EntryType::GNULongName);
+        big_long.set_size(big_len as u64);
+        big_long.set_cksum();
+        append_tar_record(&mut raw, &big_long, &vec![b'a'; big_len]);
+        raw.extend(std::iter::repeat_n(0u8, 1024));
+
+        let (source, _destination) = raw_tar_gz_fixture(tag, &raw);
+        let err = first_pass(&source, "GE-Proton11-5-x86_64", 1024 * 1024).unwrap_err();
+        assert!(
+            err.has_code(errcode::SIZE_LIMIT) && err.detail.contains("metadata"),
+            "{tag}: expected metadata size-limit-exceeded, got {err}"
+        );
+        let _ = fs::remove_dir_all(source.parent().unwrap());
+    }
+}
+
+#[test]
+fn s13_zweiter_durchgang_unwrapped_tar_error_bei_stream_limit() {
+    // max_unpack_bytes = 512, max_entries = 1 => max_decompressed_stream_bytes = 135680.
+    // Vor dem payload-Read stehen 135680 Bytes im Stream, sodass erst `unpack_in` das Limit reißt.
+    let mut raw = Vec::new();
+    append_tar_record(&mut raw, &directory_header("GE-Proton11-5-x86_64"), &[]);
+    for (idx, len) in [(0usize, 65_536usize), (1, 65_536), (2, 2_048)] {
+        let mut g = tar::Header::new_gnu();
+        g.set_path(format!("GE-Proton11-5-x86_64/g-{idx}")).unwrap();
+        g.set_entry_type(tar::EntryType::XGlobalHeader);
+        g.set_size(len as u64);
+        g.set_cksum();
+        append_tar_record(&mut raw, &g, &vec![0u8; len]);
+    }
+    let body = vec![0x42u8; 400];
+    let mut file = tar::Header::new_gnu();
+    file.set_path("GE-Proton11-5-x86_64/file.bin").unwrap();
+    file.set_size(body.len() as u64);
+    file.set_cksum();
+    append_tar_record(&mut raw, &file, &body);
+    raw.extend(std::iter::repeat_n(0u8, 1024));
+
+    let (source, destination) = raw_tar_gz_fixture("second-pass-tar-error", &raw);
+    let mut handle = File::open(&source).unwrap();
+    let dest_canon = fs::canonicalize(&destination).unwrap();
+    let err = extract_archive_into_bound_parent_with_limits(
+        &mut handle,
+        &dest_canon,
+        "GE-Proton11-5-x86_64",
+        512,
+        1,
+        &CancelSignal::new(),
+        &mut || {},
+        &mut |rename| rename(),
+    )
+    .unwrap_err();
+    assert!(
+        err.has_code(errcode::SIZE_LIMIT) && err.detail.contains("stream"),
+        "expected unwrapped stream size-limit-exceeded in second pass, got {err}"
+    );
     assert_no_extract_leftovers(&destination);
     let _ = fs::remove_dir_all(source.parent().unwrap());
 }

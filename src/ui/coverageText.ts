@@ -143,3 +143,69 @@ export function formatWarning(warning: ScanWarning): string {
       return formatToolWarning(warning);
   }
 }
+
+export type WarningGroupItem =
+  | { kind: "single"; key: string; text: string }
+  | { kind: "group"; key: string; summary: string; items: string[] };
+
+function formatWarningGroupSummary(sample: ScanWarning, count: number): string {
+  let sourceKey: Key;
+  let reasonKey: Key;
+  switch (sample.type) {
+    case "library":
+      sourceKey = "library.coverageLibraries";
+      reasonKey = LIBRARY_REASON[sample.reason];
+      break;
+    case "compat-config":
+      sourceKey = "library.coverageCompatConfig";
+      reasonKey = CONFIG_REASON[sample.reason];
+      break;
+    case "launch-config":
+      sourceKey = "library.coverageLaunchConfig";
+      reasonKey = LAUNCH_REASON[sample.reason];
+      break;
+    case "manifest":
+      sourceKey = "library.coverageManifests";
+      reasonKey = MANIFEST_REASON[sample.reason];
+      break;
+    case "compat-tool":
+      sourceKey = "library.coverageTools";
+      reasonKey = TOOL_REASON[sample.reason];
+      break;
+  }
+  return t("library.coverageWarningGroup", {
+    source: t(sourceKey),
+    reason: t(reasonKey),
+    count,
+  });
+}
+
+export function groupWarnings(
+  prefix: string,
+  warnings: readonly ScanWarning[],
+): WarningGroupItem[] {
+  const buckets = new Map<string, ScanWarning[]>();
+  for (const warning of warnings) {
+    const groupKey = `${warning.type}\0${warning.reason}`;
+    const list = buckets.get(groupKey);
+    if (list) list.push(warning);
+    else buckets.set(groupKey, [warning]);
+  }
+  const result: WarningGroupItem[] = [];
+  for (const [, items] of buckets) {
+    const first = items[0];
+    if (!first) continue;
+    const key = `${prefix}-warning-${first.type}-${first.reason}`;
+    if (items.length === 1) {
+      result.push({ kind: "single", key, text: formatWarning(first) });
+    } else {
+      result.push({
+        kind: "group",
+        key,
+        summary: formatWarningGroupSummary(first, items.length),
+        items: items.map(formatWarning),
+      });
+    }
+  }
+  return result;
+}

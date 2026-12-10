@@ -72,14 +72,16 @@ describe("statisch belegter bypass-vertrag der tauri-konfiguration", () => {
     );
 
     // hier zählt die string-menge (objekt-permissions herausgefiltert).
-    // P12b2/FR-2: `core:path:default` und `core:event:default` stecken schon in
-    // `core:default`, `core:window:allow-show` hat keinen Webview-Nutzer (das
-    // Fenster wird nur aus Rust gezeigt). Die menge pinnt die wirksamen rechte.
+    // S-12: statt `core:default` (9 Sub-Sets inkl. path/window/webview/tray)
+    // sind ausschließlich die drei real von `src/core/adapters/tauri.ts`
+    // genutzten Core-Permissions (`getVersion`, `listen`, `unlisten`) aktiv.
     const stringPermissions = capability.permissions
       .filter((permission): permission is string => typeof permission === "string")
       .sort();
     expect(stringPermissions).toEqual([
-      "core:default",
+      "core:app:allow-version",
+      "core:event:allow-listen",
+      "core:event:allow-unlisten",
       "fs:allow-exists",
       "fs:allow-read-text-file",
     ]);
@@ -90,8 +92,11 @@ describe("statisch belegter bypass-vertrag der tauri-konfiguration", () => {
     const identifiers = capability.permissions
       .map((permission) => (typeof permission === "string" ? permission : permission.identifier))
       .sort();
+    expect(identifiers).not.toContain("core:default");
     expect(identifiers).toEqual([
-      "core:default",
+      "core:app:allow-version",
+      "core:event:allow-listen",
+      "core:event:allow-unlisten",
       "fs:allow-exists",
       "fs:allow-mkdir",
       "fs:allow-read-text-file",

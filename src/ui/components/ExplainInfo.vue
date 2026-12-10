@@ -157,10 +157,10 @@ watch(
 .explain-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 50;
+  z-index: var(--z-dialog);
   display: grid;
   place-items: center;
-  background: rgba(4, 5, 9, 0.6);
+  background: var(--overlay);
   backdrop-filter: blur(2px);
 }
 
@@ -174,7 +174,7 @@ watch(
   border-radius: var(--r-lg);
   background: var(--bg-1);
   color: var(--fg-0);
-  box-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.7);
+  box-shadow: var(--shadow-e3);
 }
 
 .explain-heading {

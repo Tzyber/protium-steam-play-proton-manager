@@ -4,6 +4,7 @@ import {
   formatConfigStatus,
   formatLibraryReason,
   formatWarning,
+  groupWarnings,
 } from "../../src/ui/coverageText.js";
 import { setLocale, t } from "../../src/ui/i18n/index.js";
 
@@ -143,6 +144,104 @@ describe.each(["de", "en"] as const)("coverageText, warnungsgründe (%s)", (loca
       expect(formatConfigStatus(status)).not.toBe("");
     },
   );
+
+  it("gruppiert gleichartige Warnungen nach (type, reason) und trennt Einzelwarnungen", () => {
+    const grouped = groupWarnings("manifest", [
+      {
+        type: "manifest",
+        library: "/lib",
+        manifestName: "appmanifest_1.acf",
+        reason: "invalid-content",
+      },
+      {
+        type: "manifest",
+        library: "/lib",
+        manifestName: "appmanifest_2.acf",
+        reason: "invalid-content",
+      },
+      {
+        type: "manifest",
+        library: "/lib",
+        manifestName: "appmanifest_3.acf",
+        reason: "unreadable",
+      },
+    ]);
+    expect(grouped).toHaveLength(2);
+    expect(grouped[0]?.kind).toBe("group");
+    if (grouped[0]?.kind === "group") {
+      expect(grouped[0].summary).toContain("(2)");
+      expect(grouped[0].summary).toContain(t("library.coverageManifests"));
+      expect(grouped[0].summary).toContain(t("library.coverageReasonInvalidContent"));
+      expect(grouped[0].items).toHaveLength(2);
+    }
+    expect(grouped[1]).toEqual({
+      kind: "single",
+      key: expect.any(String),
+      text: formatWarning({
+        type: "manifest",
+        library: "/lib",
+        manifestName: "appmanifest_3.acf",
+        reason: "unreadable",
+      }),
+    });
+    for (const item of grouped) {
+      expect(item.key).not.toContain("\0");
+    }
+  });
+
+  it("trennt compat-config und launch-config trotz identischem Grund und formatiert alle 5 Typ-Gruppen", () => {
+    const configGroups = groupWarnings("config", [
+      { type: "compat-config", reason: "unreadable" },
+      { type: "launch-config", reason: "unreadable", steamUserId: "1" },
+      { type: "compat-config", reason: "unreadable" },
+      { type: "launch-config", reason: "unreadable", steamUserId: "2" },
+    ]);
+    expect(configGroups).toHaveLength(2);
+    expect(configGroups.every((item) => item.kind === "group")).toBe(true);
+    if (configGroups[0]?.kind === "group" && configGroups[1]?.kind === "group") {
+      expect(configGroups[0].summary).toContain(t("library.coverageCompatConfig"));
+      expect(configGroups[1].summary).toContain(t("library.coverageLaunchConfig"));
+      expect(configGroups[0].key).not.toBe(configGroups[1].key);
+    }
+
+    const cases: [ScanWarning, ScanWarning, string][] = [
+      [
+        { type: "library", path: "/a", reason: "path-missing" },
+        { type: "library", path: "/b", reason: "path-missing" },
+        t("library.coverageLibraries"),
+      ],
+      [
+        { type: "compat-config", reason: "missing" },
+        { type: "compat-config", reason: "missing" },
+        t("library.coverageCompatConfig"),
+      ],
+      [
+        { type: "launch-config", reason: "missing" },
+        { type: "launch-config", reason: "missing" },
+        t("library.coverageLaunchConfig"),
+      ],
+      [
+        { type: "manifest", library: "/a", manifestName: "m1", reason: "duplicate" },
+        { type: "manifest", library: "/a", manifestName: "m2", reason: "duplicate" },
+        t("library.coverageManifests"),
+      ],
+      [
+        { type: "compat-tool", directory: "/d", toolName: "t1", reason: "symlink" },
+        { type: "compat-tool", directory: "/d", toolName: "t2", reason: "symlink" },
+        t("library.coverageTools"),
+      ],
+    ];
+    for (const [first, second, expectedSource] of cases) {
+      const result = groupWarnings("test", [first, second]);
+      expect(result).toHaveLength(1);
+      expect(result[0]?.kind).toBe("group");
+      if (result[0]?.kind === "group") {
+        expect(result[0].summary).toContain(expectedSource);
+        expect(result[0].summary).toContain("(2)");
+        expect(result[0].key).not.toContain("\0");
+      }
+    }
+  });
 });
 
 function formatLibraryReasonKey(reason: SkipReason) {

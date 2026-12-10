@@ -129,13 +129,12 @@ fn open_authorized_prefix(
     .map_err(|error| PrefixError::from_code(error.code))?;
     hook(PrefixReadStage::LibraryOpened);
     // Ohne steamapps ist das Spiel hier nicht installiert: Autoritätsfehler, kein fehlender Prefix.
-    let steamapps =
-        fd::open_dir_at(library_fd.as_raw_fd(), OsStr::new("steamapps")).map_err(|error| {
-            match PrefixError::from(error) {
-                PrefixError::NotFound => PrefixError::Blocked,
-                other => other,
-            }
-        })?;
+    let steamapps = fd::open_steamapps_fd(library_fd.as_raw_fd()).map_err(|error| {
+        match PrefixError::from(error) {
+            PrefixError::NotFound => PrefixError::Blocked,
+            other => other,
+        }
+    })?;
     hook(PrefixReadStage::SteamappsOpened);
     if !is_app_installed_in_steamapps_fd(steamapps.as_raw_fd(), app_id, &mut |_| {})? {
         return Err(PrefixError::Blocked);

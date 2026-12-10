@@ -73,7 +73,7 @@ onBeforeUnmount(() => {
           <button class="btn ghost" type="button" :disabled="busy" @click="cancel">
             {{ t("common.cancel") }}
           </button>
-          <button class="btn" type="button" :disabled="busy" @click="confirm">
+          <button class="btn danger" type="button" :disabled="busy" @click="confirm">
             {{ confirmLabel ?? t("common.confirm") }}
           </button>
         </div>
@@ -83,23 +83,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.backdrop {
-  position: fixed;
-  inset: 0;
-  background: var(--overlay);
-  backdrop-filter: blur(2px);
-  display: grid;
-  place-items: center;
-  z-index: 60;
-}
-.dialog {
-  width: min(var(--dialog-w), calc(100vw - 2 * var(--space-5)));
-  background: var(--bg-1);
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-  padding: var(--space-5);
-  box-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.7);
-}
+.backdrop { z-index: var(--z-confirm); }
 h3 {
   margin: 0 0 var(--space-3);
   font-family: var(--font-display);
@@ -108,25 +92,4 @@ h3 {
 }
 .content { color: var(--fg-1); font-size: var(--text-sm); margin-bottom: var(--space-4); }
 .actions { display: flex; justify-content: flex-end; gap: var(--space-3); }
-/* bestätigung ist immer destruktiv (INV-6): die rote variante ist der einzige
- * bestätigungsknopf, ein neutraler zweig existiert nicht mehr. */
-.btn {
-  border: 1px solid var(--danger);
-  background: var(--danger);
-  color: var(--on-danger);
-  border-radius: var(--r-sm);
-  padding: var(--space-2) var(--space-3);
-  font-family: var(--font-body);
-  font-weight: 600;
-  font-size: var(--text-sm);
-  cursor: pointer;
-}
-.btn.ghost { background: transparent; color: var(--fg-1); border-color: var(--line); }
-.btn.ghost:hover { color: var(--fg-0); border-color: var(--signal-dim); }
-.btn:hover { background: var(--danger-hover); border-color: var(--danger-hover); }
-.btn:focus-visible,
-.btn.ghost:focus-visible {
-  outline: 2px solid var(--signal);
-  outline-offset: 2px;
-}
 </style>

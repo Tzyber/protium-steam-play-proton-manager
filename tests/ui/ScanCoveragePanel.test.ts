@@ -103,4 +103,155 @@ describe("ScanCoveragePanel: Karten aus der Gruppenliste", () => {
     expect(wrapper.findAll(".coverage-card--complete")).toHaveLength(1);
     expect(wrapper.get(".coverage-card").classes()).toContain("coverage-card--attention");
   });
+
+  it("entfernt redundante library-Warnungen und behält kanonische Details an der Zeile", async () => {
+    const scan = useScanStore();
+    scan.result = scanResult({
+      libraries: ["/home/u/.steam"],
+      skippedLibraries: [{ path: "/mnt/games", reason: "scope-failed" }],
+      warnings: [
+        {
+          type: "library",
+          path: "/mnt/games",
+          reason: "scope-failed",
+          detail: "symlink-rejected",
+        },
+        {
+          type: "library",
+          path: "/mnt/unmapped",
+          reason: "unverified",
+        },
+      ],
+    });
+    const wrapper = await mountOpen();
+    const libraries = wrapper.findAll(".coverage-card")[0];
+    const items = libraries?.findAll("li").map((item) => item.text()) ?? [];
+
+    expect(items).toHaveLength(3);
+    expect(items[1]).toContain(t("library.coverageLibraryUnavailable", { path: "/mnt/games" }));
+    expect(items[1]).toContain(formatLibraryReason("scope-failed"));
+    expect(items[1]).toContain(t("errors.codes.symlinkRejected"));
+    expect(items.some((text) => text.includes("/mnt/games: library skipped"))).toBe(false);
+    expect(items[2]).toContain("/mnt/unmapped");
+  });
+
+  it("gruppiert mehrfache gleichartige Warnungen je (type, reason) mit Zähler und Details", async () => {
+    const scan = useScanStore();
+    scan.result = scanResult({
+      libraries: ["/home/u/.steam"],
+      compatConfigStatus: "unreadable",
+      launchConfigStatus: "unreadable",
+      manifestCounts: { read: 2, failed: 2 },
+      compatToolCounts: { read: 1, failed: 2 },
+      warnings: [
+        {
+          type: "compat-config",
+          reason: "unreadable",
+          detail: "permission-denied",
+        },
+        {
+          type: "launch-config",
+          reason: "unreadable",
+          steamUserId: "42",
+          detail: "symlink-rejected",
+        },
+        {
+          type: "manifest",
+          library: "/home/u/.steam",
+          manifestName: "appmanifest_10.acf",
+          reason: "invalid-content",
+          detail: "manifest-missing-appstate",
+        },
+        {
+          type: "manifest",
+          library: "/home/u/.steam",
+          manifestName: "appmanifest_20.acf",
+          reason: "invalid-content",
+          detail: "manifest-invalid-appid",
+        },
+        {
+          type: "compat-tool",
+          directory: "/home/u/.steam/compatibilitytools.d",
+          toolName: "GE-A",
+          reason: "vdf-invalid",
+        },
+        {
+          type: "compat-tool",
+          directory: "/home/u/.steam/compatibilitytools.d",
+          toolName: "GE-B",
+          reason: "vdf-invalid",
+        },
+      ],
+    });
+
+    const wrapper = await mountOpen();
+    const [, configuration, manifests, tools] = wrapper.findAll(".coverage-card");
+
+    expect(configuration?.findAll(".coverage-warning-group")).toHaveLength(0);
+    expect(configuration?.findAll("li")).toHaveLength(2);
+
+    const manifestGroup = manifests?.find(".coverage-warning-group");
+    expect(manifestGroup?.exists()).toBe(true);
+    expect(manifestGroup?.get("summary").text()).toContain("(2)");
+    expect(manifestGroup?.text()).toContain("appmanifest_10.acf");
+    expect(manifestGroup?.text()).toContain("appmanifest_20.acf");
+    expect(manifestGroup?.text()).toContain(t("errors.codes.manifestMissingAppstate"));
+    expect(manifestGroup?.text()).toContain(t("errors.codes.manifestInvalidAppid"));
+
+    const toolGroup = tools?.find(".coverage-warning-group");
+    expect(toolGroup?.exists()).toBe(true);
+    expect(toolGroup?.get("summary").text()).toContain("(2)");
+    expect(toolGroup?.text()).toContain("GE-A");
+    expect(toolGroup?.text()).toContain("GE-B");
+  });
+
+  it("behält abweichenden reason am selben library-Pfad und dedupliziert nur passende Details", async () => {
+    const scan = useScanStore();
+    scan.result = scanResult({
+      libraries: ["/home/u/.steam"],
+      skippedLibraries: [{ path: "/mnt/games", reason: "scope-failed" }],
+      warnings: [
+        {
+          type: "library",
+          path: "/mnt/games",
+          reason: "scope-failed",
+          detail: "symlink-rejected",
+        },
+        {
+          type: "library",
+          path: "/mnt/games",
+          reason: "scope-failed",
+          detail: "symlink-rejected",
+        },
+        {
+          type: "library",
+          path: "/mnt/games",
+          reason: "scope-failed",
+          detail: "blocked-location",
+        },
+        {
+          type: "library",
+          path: "/mnt/games",
+          reason: "scope-failed",
+          detail: "raw internal permission text",
+        },
+        {
+          type: "library",
+          path: "/mnt/games",
+          reason: "read-failed",
+          detail: "permission-denied",
+        },
+      ],
+    });
+    const wrapper = await mountOpen();
+    const libraries = wrapper.findAll(".coverage-card")[0];
+    const items = libraries?.findAll("li").map((item) => item.text()) ?? [];
+
+    expect(items).toHaveLength(3);
+    const row = items[1] ?? "";
+    expect(row.split(t("errors.codes.symlinkRejected"))).toHaveLength(2);
+    expect(row).toContain(t("errors.codes.blockedLocation"));
+    expect(row).not.toContain("raw internal permission text");
+    expect(items[2]).toContain(formatLibraryReason("read-failed"));
+  });
 });

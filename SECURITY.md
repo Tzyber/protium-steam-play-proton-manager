@@ -43,8 +43,12 @@ Die Webview erhält weder statische noch dynamische plugin-fs-Grants auf
 Steam-, Library- oder System-Compat-Pfade. Das lokale Steam-Cover-
 Asset-Protokoll ist deaktiviert. Cover werden über einen begrenzten,
 snapshotautorisierten Binary-Read als Blob-URL geladen und bei Spielwechsel,
-Unmount oder verspäteter Antwort widerrufen. Der plugin-fs-Scope der Webview
-endet bei `$APPCACHE/cache`. Die Config-Backups in `$APPCACHE/backups` tragen
+Unmount oder verspäteter Antwort widerrufen. Die Capability
+`src-tauri/capabilities/default.json` verzichtet auf `core:default` und gewährt
+ausschließlich `core:app:allow-version`, `core:event:allow-listen`,
+`core:event:allow-unlisten` sowie die Webview-Cache-Permissions (S-12). Der
+plugin-fs-Scope der Webview endet bei `$APPCACHE/cache`. Die Config-Backups in
+`$APPCACHE/backups` tragen
 vollständige `config.vdf`-Kopien und bleiben für die Webview als Rohdateien
 unlesbar (nur typisierte Werte ohne Tokens über `read_config_backup_values`,
 siehe unten).
@@ -390,9 +394,16 @@ ersetzter Snapshot lässt keine Mutation zu.
 Das Downloadziel entsteht unter Linux als namenloser `O_TMPFILE`-Descriptor über
 einen sicher geöffneten, kanonischen AppCache-Directory-FD mit Modus `0600`.
 Directory-Symlink und Device-/Inode-Identität werden geprüft. Es gibt keinen
-sichtbaren Pfad und keine Unlink-Naht. Streamwrite, SHA512-Hash, Seek und beide
-Tar-Pässe verwenden denselben Owned-Handle; zwischen Hash und Extraktion wird
-kein Pfad neu geöffnet. Ein fremder gleicher Pfad ist weder Quelle noch
+sichtbaren Pfad und keine Unlink-Naht. Streamwrite, SHA512-Hash, Seek und beide Tar-Pässe verwenden denselben
+Owned-Handle; zwischen Hash und Extraktion wird kein Pfad neu geöffnet. Ein
+vorgelagerter `BoundedTarStream` (`extract.rs`, S-13) begrenzt PAX-/GNU-Metadaten-Header
+vor jeder `tar-rs`-Allokation auf 64 KiB, deckelt den gesamten dekomprimierten
+Strom und weist `GNUSparse` sofort ab; `open_bound_root_fd` (`fd.rs`) öffnet
+kanonisierte Zielverzeichnisse komponentenweise ab `/` mit
+`O_PATH | O_DIRECTORY | O_NOFOLLOW` für Zwischenkomponenten und
+`O_RDONLY | O_DIRECTORY | O_NOFOLLOW` für das Ziel. Download- und
+Entpack-Fehlerdetails in `download.rs`, `extract.rs` und `fd.rs` enthalten weder
+Signed-URLs (`without_url()`) noch absolute Host-Pfade. Ein fremder gleicher Pfad ist weder Quelle noch
 Löschziel. Die SHA512-URL leitet Rust aus Tag und autorisiertem Asset ab und ruft sie
 noch vor `open_downloads_directory` und dem Download-Stream ab. Nur ein echter
 HTTP-404 dieses Ziels erlaubt vorab nach nativer `Warning`-/`OkCancel`-Bestätigung
@@ -626,6 +637,6 @@ Prüfwege gelten ab dem ersten Release mit `SHA256SUMS`; die Releases bis
   - *Wirkung:* Betrifft ausschließlich lokale Testläufe und Build-Pipelines zur Entwicklungszeit, hat keinen Einfluss auf das kompilierte Protium-Binary oder die Laufzeitumgebung der Endanwender.
 - **Lokales Diagnoseprotokoll:**
   - *Trigger:* Fehlertexte des Backends werden in `$APPLOCALDATA/logs` protokolliert; der Nutzer kann den Ordner über die Oberfläche öffnen und die Datei weitergeben.
-  - *Wirkung:* Das Protokoll ist lokal und enthält bewusst die rohe Backend-Meldung samt Fehlercode (die Oberfläche zeigt nur übersetzten Text). Das Backend ersetzt darin alle Steuerzeichen (`char::is_control()`) durch Leerzeichen und maskiert Home-Pfade (auch kanonisch) sowie Benutzernamen in `/media/$USER` und `/run/media/$USER` durch `~`, bekannte externe Library-Wurzeln des aktuellen `EnvironmentState`-Snapshots (verfügbare und unverfügbare, an Segmentgrenzen) durch `<library>` sowie Steam-Account-IDs in `userdata/<id>` durch `<redacted>`. Der Panic-Hook bleibt bewusst lockfrei (ohne Zugriff auf `EnvironmentState`), und weitere unbekannte absolute Pfade außerhalb von Home und bekannten Libraries können dennoch vorkommen. Wer das Protokoll weitergibt, sollte den Inhalt vorher prüfen.
+  - *Wirkung:* Das Protokoll ist lokal und enthält bewusst die rohe Backend-Meldung samt Fehlercode (die Oberfläche zeigt nur übersetzten Text). Das Backend ersetzt darin alle Steuerzeichen (`char::is_control()`) durch Leerzeichen und maskiert Home-Pfade (auch kanonisch), bekannte externe Library-Wurzeln des aktuellen `EnvironmentState`-Snapshots (verfügbare und unverfügbare, an Segmentgrenzen vor der Medien-Maske) durch `<library>`, Benutzernamen in `/media/$USER` und `/run/media/$USER` (bei fehlendem/unmaskierbarem `USER` inkl. Panic-Hook generisch das erste Segment nach `/run/media/` und `/media/`) durch `~` sowie Steam-Account-IDs in `userdata/<id>` durch `<redacted>`. Der Panic-Hook bleibt bewusst lockfrei (ohne Zugriff auf `EnvironmentState`), und weitere unbekannte absolute Pfade außerhalb von Home und bekannten Libraries können dennoch vorkommen. Wer das Protokoll weitergibt, sollte den Inhalt vorher prüfen.
 
 Fixes und private reproduzierbare Nachweise zu diesen Punkten sind willkommen.

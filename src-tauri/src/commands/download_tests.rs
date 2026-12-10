@@ -1007,3 +1007,70 @@ fn download_fehler_tragen_ihren_code() {
         "download-fehler tragen ihren code, kein rohtext"
     );
 }
+
+#[tokio::test]
+async fn s13_redirect_fehler_verraet_keine_signed_url() {
+    let dest = tmp("redirect-redacted");
+    let secret_query = "token=secret-signed-url-parameter";
+    let base_url = serve_redirect_chain(move |_| {
+        vec![(
+            302,
+            Some(format!("https://evil.example/payload?{secret_query}")),
+            None,
+        )]
+    });
+    let signed_url = format!("{base_url}?{secret_query}");
+    let cancel = CancelSignal::new();
+    let err = download_stream(
+        &signed_url,
+        dest.to_str().unwrap(),
+        |u| u.starts_with("http://127.0.0.1:"),
+        &cancel,
+        |_, _| {},
+        MAX_DOWNLOAD_BYTES,
+    )
+    .await
+    .unwrap_err();
+
+    assert!(err.has_code(errcode::UNAVAILABLE), "{err}");
+    assert!(err.detail.contains("redirect"), "{err}");
+    assert!(!err.detail.contains(secret_query), "{err}");
+    assert!(!err.detail.contains("evil.example"), "{err}");
+    let _ = std::fs::remove_dir_all(dest.parent().unwrap());
+}
+
+#[tokio::test]
+async fn s13_body_stream_fehler_verraet_keine_signed_url() {
+    let dest = tmp("body-redacted");
+    let secret_query = "token=secret-body-stream-token";
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let mut buf = [0u8; 512];
+            let _ = stream.read(&mut buf);
+            let _ = stream.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 1024\r\nConnection: close\r\n\r\nabcd",
+            );
+            let _ = stream.flush();
+        }
+    });
+    let signed_url = format!("http://{addr}/payload.tar.gz?{secret_query}");
+    let cancel = CancelSignal::new();
+    let err = download_stream(
+        &signed_url,
+        dest.to_str().unwrap(),
+        |_| true,
+        &cancel,
+        |_, _| {},
+        MAX_DOWNLOAD_BYTES,
+    )
+    .await
+    .unwrap_err();
+
+    assert!(err.has_code(errcode::UNAVAILABLE), "{err}");
+    assert!(!err.detail.contains(secret_query), "{err}");
+    assert!(!err.detail.contains(&addr.to_string()), "{err}");
+    assert!(!dest.exists());
+    let _ = std::fs::remove_dir_all(dest.parent().unwrap());
+}

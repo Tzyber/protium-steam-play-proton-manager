@@ -150,7 +150,7 @@ h3 {
   background: color-mix(in srgb, var(--signal) 12%, transparent);
   border: 1px solid var(--signal-dim);
   padding: var(--space-1) var(--space-2);
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   max-width: 62%;
   white-space: nowrap;
   overflow: hidden;

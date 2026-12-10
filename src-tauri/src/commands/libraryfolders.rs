@@ -11,7 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 #[cfg(target_os = "linux")]
-use crate::commands::fd::{open_bound_root_fd, open_dir_at, open_file_at};
+use crate::commands::fd::{open_bound_root_fd, open_dir_at, open_file_at, open_steamapps_fd};
 use crate::commands::scope::{
     reject_symlink_components, LibraryUnavailable, LibraryUnavailableReason, MAX_VDF_READ_BYTES,
 };
@@ -136,7 +136,7 @@ pub(super) fn libraryfolders_contents_from_root_fd(
         let content = crate::commands::fd::read_fd_text(&mut file, LABEL, MAX_VDF_READ_BYTES)?;
         return Ok(Some(content));
     }
-    if open_dir_at(root_fd.as_raw_fd(), OsStr::new("steamapps")).is_err() {
+    if open_steamapps_fd(root_fd.as_raw_fd()).is_err() {
         return Err(errcode::AppError::with_detail(
             errcode::UNREADABLE,
             format!("{LABEL}: no config or steamapps directory"),

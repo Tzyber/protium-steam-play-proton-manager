@@ -264,6 +264,10 @@ onMounted(() => {
 }
 
 .action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--control-sm);
   padding: var(--space-1) var(--space-2);
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
@@ -272,6 +276,11 @@ onMounted(() => {
   font-family: var(--font-body);
   font-size: var(--text-xs);
   cursor: pointer;
+}
+
+.action:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .action:hover:not(:disabled),

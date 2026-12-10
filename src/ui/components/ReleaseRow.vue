@@ -92,20 +92,20 @@ function speedLabel(tag: string): string {
 .rname { font-family: var(--font-display); font-weight: 600; font-size: var(--text-md); display: flex; align-items: center; gap: var(--space-2); }
 .rsub { color: var(--fg-2); font-size: var(--text-sm); font-weight: 400; margin-top: var(--space-1); }
 
-.tag { font-family: var(--font-body); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: var(--tracking-label); padding: var(--space-1) var(--space-2); border-radius: 999px; }
 .tag.ok { color: var(--success-text); background: var(--success-surface); border: 1px solid var(--success-border); }
 
-.used { background: none; border: 1px solid var(--signal-dim); color: var(--signal-bright); border-radius: var(--r-sm); padding: var(--space-1) var(--space-2); font-family: var(--font-body); font-size: var(--text-md); cursor: pointer; white-space: nowrap; }
-.used.muted { color: var(--fg-2); border-color: var(--line); cursor: default; }
-
-.install { background: var(--signal); color: var(--on-signal); border: none; border-radius: var(--r-sm); padding: var(--space-2) var(--space-3); font-family: var(--font-body); font-weight: 600; font-size: var(--text-sm); cursor: pointer; }
+.install { display: inline-flex; align-items: center; justify-content: center; min-height: var(--control-sm); background: var(--signal); color: var(--on-signal); border: none; border-radius: var(--r-sm); padding: var(--space-1) var(--space-3); font-family: var(--font-body); font-weight: 600; font-size: var(--text-sm); cursor: pointer; }
 .install:hover:not(:disabled) { background: var(--signal-bright); }
 .cancel {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--control-sm);
   background: none;
   border: 1px solid var(--error-border);
   color: var(--danger-fg);
   border-radius: var(--r-sm);
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-1) var(--space-3);
   font-family: var(--font-body);
   font-size: var(--text-sm);
   cursor: pointer;
@@ -114,8 +114,8 @@ function speedLabel(tag: string): string {
 .cancel:hover { background: var(--error-surface); }
 
 .progress { display: flex; align-items: center; gap: var(--space-3); margin-top: var(--space-2); }
-.track { flex: 1; max-width: 320px; height: 5px; background: var(--bg-0); border-radius: 999px; overflow: hidden; }
-.fill { width: 100%; height: 100%; background: var(--signal); transform-origin: left; transition: transform 0.2s; }
+.track { flex: 1; max-width: 320px; height: 5px; background: var(--bg-0); border-radius: var(--r-pill); overflow: hidden; }
+.fill { width: 100%; height: 100%; background: var(--signal); transform-origin: left; transition: transform var(--dur-3) var(--ease-std); }
 /* unbekannte gesamtgröße: ein durchlaufender Balken statt eines erfundenen
    Prozentwerts (aria-valuenow fehlt, also indeterminierte progressbar). */
 .fill--indeterminate { width: 40%; transform: none; animation: fill-indeterminate 1.2s ease-in-out infinite; }
