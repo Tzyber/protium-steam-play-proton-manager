@@ -36,9 +36,9 @@
     "@biomejs/biome": "^2.6.9",
     "@stryker-mutator/core": "10.1.1",
     "@stryker-mutator/vitest-runner": "10.1.1",
-    "@tauri-apps/cli": "^2.12.6",
+    "@tauri-apps/cli": "^2.13.0",
     "@types/node": "^26.6.11",
-    "@vitejs/plugin-vue": "^6.0.11",
+    "@vitejs/plugin-vue": "^6.1.1",
     "@vue/test-utils": "^2.6.0",
     "happy-dom": "^21.0.1",
     "typescript": "^5.7.3",
@@ -47,10 +47,10 @@
     "vue-tsc": "^3.3.14"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.12.5",
-    "@tauri-apps/plugin-fs": "^2.7.1",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-fs": "^2.8.0",
     "pinia": "^4.1.0",
-    "vue": "^3.5.46"
+    "vue": "^3.5.47"
   },
   "overrides": {
     "glob": "14.0.7",
