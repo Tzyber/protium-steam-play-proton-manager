@@ -1011,18 +1011,18 @@ fn download_fehler_tragen_ihren_code() {
 #[tokio::test]
 async fn s13_redirect_fehler_verraet_keine_signed_url() {
     let dest = tmp("redirect-redacted");
-    let secret_query = "token=secret-signed-url-parameter";
+    let query_marker = "marker=redacted-url-param";
     let base_url = serve_redirect_chain(move |_| {
         vec![(
             302,
-            Some(format!("https://evil.example/payload?{secret_query}")),
+            Some(format!("https://evil.example/payload?{query_marker}")),
             None,
         )]
     });
-    let signed_url = format!("{base_url}?{secret_query}");
+    let request_url = format!("{base_url}?{query_marker}");
     let cancel = CancelSignal::new();
     let err = download_stream(
-        &signed_url,
+        &request_url,
         dest.to_str().unwrap(),
         |u| u.starts_with("http://127.0.0.1:"),
         &cancel,
@@ -1034,7 +1034,7 @@ async fn s13_redirect_fehler_verraet_keine_signed_url() {
 
     assert!(err.has_code(errcode::UNAVAILABLE), "{err}");
     assert!(err.detail.contains("redirect"), "{err}");
-    assert!(!err.detail.contains(secret_query), "{err}");
+    assert!(!err.detail.contains(query_marker), "{err}");
     assert!(!err.detail.contains("evil.example"), "{err}");
     let _ = std::fs::remove_dir_all(dest.parent().unwrap());
 }
@@ -1042,7 +1042,7 @@ async fn s13_redirect_fehler_verraet_keine_signed_url() {
 #[tokio::test]
 async fn s13_body_stream_fehler_verraet_keine_signed_url() {
     let dest = tmp("body-redacted");
-    let secret_query = "token=secret-body-stream-token";
+    let query_marker = "marker=redacted-body-param";
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
     thread::spawn(move || {
@@ -1055,10 +1055,10 @@ async fn s13_body_stream_fehler_verraet_keine_signed_url() {
             let _ = stream.flush();
         }
     });
-    let signed_url = format!("http://{addr}/payload.tar.gz?{secret_query}");
+    let request_url = format!("http://{addr}/payload.tar.gz?{query_marker}");
     let cancel = CancelSignal::new();
     let err = download_stream(
-        &signed_url,
+        &request_url,
         dest.to_str().unwrap(),
         |_| true,
         &cancel,
@@ -1069,7 +1069,7 @@ async fn s13_body_stream_fehler_verraet_keine_signed_url() {
     .unwrap_err();
 
     assert!(err.has_code(errcode::UNAVAILABLE), "{err}");
-    assert!(!err.detail.contains(secret_query), "{err}");
+    assert!(!err.detail.contains(query_marker), "{err}");
     assert!(!err.detail.contains(&addr.to_string()), "{err}");
     assert!(!dest.exists());
     let _ = std::fs::remove_dir_all(dest.parent().unwrap());
