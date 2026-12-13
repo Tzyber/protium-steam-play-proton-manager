@@ -44,7 +44,7 @@
     "typescript": "^5.7.3",
     "vite": "^8.4.0",
     "vitest": "^4.1.12",
-    "vue-tsc": "^3.3.14"
+    "vue-tsc": "^3.4.1"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
