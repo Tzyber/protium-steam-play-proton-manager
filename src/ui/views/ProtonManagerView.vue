@@ -1,91 +1,60 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { isManagedGeName } from "../../core/geprotonNames";
 import { countPrefixesForTool } from "../../core/prefixDrift";
 import type { CompatTool } from "../../core/types";
+import { nextTabIndex } from "../a11y";
 import BuiltinToolsPanel from "../components/BuiltinToolsPanel.vue";
-import CollapsibleSection from "../components/CollapsibleSection.vue";
 import ExplainInfo from "../components/ExplainInfo.vue";
+import GlobalDefaultPanel from "../components/GlobalDefaultPanel.vue";
 import ReleaseRow from "../components/ReleaseRow.vue";
-import SelectBox from "../components/SelectBox.vue";
 import { relativeTime } from "../dateTime";
 import { formatKnownBytes, sizeText } from "../format";
-import { formatError } from "../formatError";
-import { compatOptions as buildCompatOptions } from "../gameConfig";
 import { t } from "../i18n";
 import { formatSizeSummary } from "../sizeSummary";
-import { useConfigStore } from "../stores/configStore";
 import { useConfirmStore } from "../stores/confirmStore";
 import { useProtonStore } from "../stores/protonStore";
 import { useScanStore } from "../stores/scanStore";
-import { useUiStore } from "../stores/uiStore";
+import { type ProtonTabId, useUiStore } from "../stores/uiStore";
 
 const proton = useProtonStore();
 const scan = useScanStore();
 const confirm = useConfirmStore();
 const ui = useUiStore();
-const config = useConfigStore();
 
 onMounted(() => proton.init());
 
-// F3 Teil 2: globaler Proton-Standard (CompatToolMapping["0"]).
-const defaultSelection = ref("__default__");
-const defaultSaving = ref(false);
-const defaultError = ref<string | null>(null);
+const TABS: ProtonTabId[] = ["installed", "releases", "builtin"];
+const tabEls = ref<(HTMLButtonElement | null)[]>([]);
 
-const currentDefault = computed(() => scan.result?.defaultCompatTool ?? null);
-const defaultOptions = computed(() => {
-  const options = buildCompatOptions(scan.result, null);
-  const current = currentDefault.value;
-  if (current !== null && !options.some((option) => option.value === current)) {
-    options.push({ value: current, label: t("drawer.notRecognized", { name: current }) });
-  }
-  return options;
-});
-watch(
-  currentDefault,
-  (value) => {
-    defaultSelection.value = value ?? "__default__";
-  },
-  { immediate: true },
-);
-const defaultDirty = computed(
-  () =>
-    (defaultSelection.value === "__default__" ? null : defaultSelection.value) !==
-    currentDefault.value,
-);
-
-async function saveDefault() {
-  if (defaultSaving.value || !defaultDirty.value || confirm.busy || confirm.reserved) return;
-  const reservation = confirm.reserve();
-  if (reservation === null) return;
-  const next = defaultSelection.value === "__default__" ? null : defaultSelection.value;
-  defaultError.value = null;
-  const accepted = confirm.ask(
-    {
-      title: t("proton.defaultConfirmTitle"),
-      message: t("proton.defaultConfirmMessage", {
-        tool: next ?? t("drawer.compatDefault"),
-      }),
-      confirmLabel: t("proton.defaultConfirmAction"),
-    },
-    {
-      onSuccess: async () => {
-        defaultSaving.value = true;
-        try {
-          await config.saveGlobalDefaultCompatTool(next);
-          ui.showNotification(t("proton.defaultSaved"));
-        } catch (e: unknown) {
-          defaultError.value = formatError(e);
-        } finally {
-          defaultSaving.value = false;
-        }
-      },
-    },
-    reservation,
-  );
-  if (!accepted) confirm.release(reservation);
+function setTabRef(el: unknown, i: number) {
+  tabEls.value[i] = el instanceof HTMLButtonElement ? el : null;
 }
+
+/** pfeiltasten-navigation nach WAI-ARIA tabs-pattern */
+function onTabKeydown(e: KeyboardEvent, i: number) {
+  const next = nextTabIndex(e.key, i, TABS.length);
+  if (next === null) return;
+  const target = TABS[next];
+  if (!target) return;
+  e.preventDefault();
+  ui.setProtonTab(target);
+  nextTick(() => tabEls.value[next]?.focus());
+}
+
+const tabCount = (id: ProtonTabId) =>
+  id === "installed"
+    ? proton.installedTools.length
+    : id === "releases"
+      ? proton.releases.length
+      : (scan.builtinProtons?.length ?? 0) + (scan.runtimes?.length ?? 0);
+
+const tabLabel = (id: ProtonTabId) =>
+  id === "installed"
+    ? t("proton.installed")
+    : id === "releases"
+      ? t("proton.geReleases")
+      : t("proton.steamBuiltinTitle");
 
 /** Blockiert eine laufende oder reservierte Aktion das Entfernen? */
 const removeBlocked = computed(
@@ -124,7 +93,7 @@ let flashTimer: ReturnType<typeof setTimeout> | null = null;
  *  kurz genug, um nicht als dauerzustand zu wirken. */
 const STATUS_FLASH_MS = 1400;
 async function refreshReleases() {
-  await proton.loadReleases(true); // expliziter klick → cache umgehen
+  await proton.loadReleases(true); // expliziter klick -> cache umgehen
   statusFlash.value = true;
   if (flashTimer) clearTimeout(flashTimer);
   flashTimer = setTimeout(() => {
@@ -183,6 +152,14 @@ const statusLine = computed(() => {
         <h1>{{ t("proton.versions") }}</h1>
       </div>
       <div class="update">
+        <div
+          v-if="statusLine"
+          class="statusline"
+          role="status"
+          :class="{ warn: !statusLine.ok, flash: statusFlash }"
+        >
+          <span class="ic" aria-hidden="true">{{ statusLine.icon }}</span> {{ statusLine.text }}
+        </div>
         <button
           class="rescan"
           type="button"
@@ -195,139 +172,123 @@ const statusLine = computed(() => {
         <span v-if="proton.loading" id="proton-rescan-reason" class="sr-only">
           {{ t("proton.rescanBlocked") }}
         </span>
-        <div
-          v-if="statusLine"
-          class="statusline"
-          role="status"
-          :class="{ warn: !statusLine.ok, flash: statusFlash }"
-        >
-          <span class="ic" aria-hidden="true">{{ statusLine.icon }}</span> {{ statusLine.text }}
-        </div>
       </div>
     </header>
 
-    <!-- globaler standard (F3): gilt für alle spiele ohne eigene zuordnung -->
-    <div class="default-panel" data-testid="global-default">
-      <div class="default-head">
-        <h3 class="section">{{ t("proton.defaultTitle") }}</h3>
-        <ExplainInfo :label="t('proton.defaultTitle')" :topics="['global-default']" />
-      </div>
-      <div class="default-row">
-        <SelectBox
-          id="global-default-tool"
-          v-model="defaultSelection"
-          :options="defaultOptions"
-          :disabled="defaultSaving"
-          :aria-label="t('proton.defaultTitle')"
-        />
-        <button
-          class="rescan"
-          type="button"
-          data-testid="global-default-save"
-          :disabled="!defaultDirty || defaultSaving || confirm.busy || confirm.reserved"
-          @click="saveDefault"
-        >
-          {{ defaultSaving ? t("proton.defaultSaving") : t("proton.defaultApply") }}
-        </button>
-      </div>
-      <p class="rsub">{{ t("proton.defaultHint") }}</p>
-      <p v-if="defaultError" class="hint" role="alert" data-testid="global-default-error">
-        {{ defaultError }}
-      </p>
+    <GlobalDefaultPanel />
+
+    <div class="tabs" role="tablist" :aria-label="t('proton.tabsLabel')">
+      <button
+        v-for="(id, i) in TABS"
+        :key="id"
+        :ref="(el) => setTabRef(el, i)"
+        type="button"
+        class="tab"
+        :class="{ on: ui.protonTab === id }"
+        role="tab"
+        :id="`pm-tab-${id}`"
+        :aria-selected="ui.protonTab === id"
+        :aria-controls="`pm-panel-${id}`"
+        :tabindex="ui.protonTab === id ? 0 : -1"
+        @click="ui.setProtonTab(id)"
+        @keydown="onTabKeydown($event, i)"
+      >
+        {{ tabLabel(id) }}
+        <span class="tab-count">{{ tabCount(id) }}</span>
+      </button>
     </div>
 
-    <!-- installiert -->
-    <CollapsibleSection
-      id="proton-installed"
-      :title="t('proton.installed')"
-      :count="proton.installedTools.length"
-      heading-class="installed-heading"
-      toggle-test-id="toggle-section-installed"
-      :open="ui.protonSections.installed"
-      @update:open="ui.setProtonSection('installed', $event)"
-    >
-      <template #actions>
-        <ExplainInfo :label="t('proton.installed')" :topics="['explicit-mapping-count', 'prefix-format-state', 'ge-delete-scope']" />
-      </template>
-      <!-- A-05: der löschfehler gehört zum installiert-abschnitt; vorher lag er in
-           `loadError` und erschien damit unter der release-überschrift. -->
-      <template #notice>
-        <div v-if="proton.removeError" class="hint" role="alert" data-testid="remove-error">
+    <div class="pm-scroller">
+      <!-- installiert -->
+      <div
+        v-show="ui.protonTab === 'installed'"
+        id="pm-panel-installed"
+        class="panel"
+        role="tabpanel"
+        aria-labelledby="pm-tab-installed"
+        tabindex="0"
+      >
+        <div class="panel-head installed-heading">
+          <p class="rsub mapping-summary" data-testid="mapping-summary">
+            {{ t("proton.mappingSummary", { n: mappedTools.length, size: mappedSize }) }}
+          </p>
+          <ExplainInfo
+            :label="t('proton.installed')"
+            :topics="['explicit-mapping-count', 'prefix-format-state', 'ge-delete-scope']"
+          />
+        </div>
+        <div v-if="proton.removeError" class="hint panel-notice" role="alert" data-testid="remove-error">
           {{ proton.removeError }}
         </div>
-      </template>
-      <p class="rsub mapping-summary" data-testid="mapping-summary">{{ t("proton.mappingSummary", { n: mappedTools.length, size: mappedSize }) }}</p>
-      <ul class="list" :aria-busy="proton.loading">
-        <li v-for="tt in proton.installedTools" :key="tt.name">
-          <div class="row">
-            <div class="rmain">
-              <div class="rname">{{ tt.displayName }}</div>
-              <div class="rsub mono">
-                {{ tt.internalName }} · {{ sizeText(tt.sizeBytes) }}
-                <span v-if="tt.source === 'system'" class="tag distro">{{ t("proton.distroReadonly") }}</span>
+        <ul v-if="proton.installedTools.length" class="list" :aria-busy="proton.loading">
+          <li v-for="tt in proton.installedTools" :key="tt.name">
+            <div class="row">
+              <div class="rmain">
+                <div class="rname">
+                  {{ tt.displayName }}
+                  <span v-if="tt.source === 'system'" class="tag distro">{{ t("proton.distroReadonly") }}</span>
+                </div>
+                <div class="rsub mono">
+                  <template v-if="tt.internalName !== tt.displayName">{{ tt.internalName }} · </template>{{ sizeText(tt.sizeBytes) }} · <span data-testid="tool-prefix-count">{{ prefixCountText(tt) }}</span>
+                </div>
               </div>
-              <div class="rsub" data-testid="tool-prefix-count">{{ prefixCountText(tt) }}</div>
+              <button
+                v-if="tt.usedBy.length"
+                class="used"
+                type="button"
+                @click="ui.showLibraryForTool(tt.internalName)"
+              >
+                {{ t("proton.usedBy", { n: tt.usedBy.length }) }}
+              </button>
+              <span v-else class="used muted">{{ t("proton.unused") }}</span>
+              <button
+                v-if="removable(tt)"
+                class="rm"
+                type="button"
+                :disabled="removeBlocked"
+                :aria-describedby="removeBlocked ? `proton-remove-reason-${tt.name}` : undefined"
+                :aria-label="t('proton.deleteToolLabel', { name: tt.name })"
+                :aria-busy="proton.busyRemove === tt.name"
+                @click="proton.remove(tt)"
+              >
+                {{ proton.busyRemove === tt.name ? "…" : t("common.delete") }}
+              </button>
+              <!-- Sperrgrund bzw. Schloss gehören zum selben Zustand: an `removable`,
+                   nicht aneinander. Sonst zeigt ein nicht entfernbares Tool bei
+                   globaler Sperre die Begründung ohne Knopf, und bei aufgehobener
+                   Sperre erscheint das Schloss ohne Aussage. -->
+              <span
+                v-if="removable(tt) && removeBlocked"
+                :id="`proton-remove-reason-${tt.name}`"
+                class="sr-only"
+              >
+                {{ t("proton.removeBlocked") }}
+              </span>
+              <span v-else-if="!removable(tt)" class="rm-lock" :title="t('proton.notManageable')">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <rect x="3" y="7" width="10" height="7" rx="1.5" stroke="currentColor" stroke-width="1.5" />
+                  <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                </svg>
+                <span class="sr-only">{{ t("proton.notManageable") }}</span>
+              </span>
             </div>
-            <button
-              v-if="tt.usedBy.length"
-              class="used"
-              type="button"
-              @click="ui.showLibraryForTool(tt.internalName)"
-            >
-              {{ t("proton.usedBy", { n: tt.usedBy.length }) }}
-            </button>
-            <span v-else class="used muted">{{ t("proton.unused") }}</span>
-            <button
-              v-if="removable(tt)"
-              class="rm"
-              type="button"
-              :disabled="removeBlocked"
-              :aria-describedby="removeBlocked ? `proton-remove-reason-${tt.name}` : undefined"
-              :aria-label="t('proton.deleteToolLabel', { name: tt.name })"
-              :aria-busy="proton.busyRemove === tt.name"
-              @click="proton.remove(tt)"
-            >
-              {{ proton.busyRemove === tt.name ? "…" : t("common.delete") }}
-            </button>
-            <!-- Sperrgrund bzw. Schloss gehören zum selben Zustand: an `removable`,
-                 nicht aneinander. Sonst zeigt ein nicht entfernbares Tool bei
-                 globaler Sperre die Begründung ohne Knopf, und bei aufgehobener
-                 Sperre erscheint das Schloss ohne Aussage. -->
-            <span
-              v-if="removable(tt) && removeBlocked"
-              :id="`proton-remove-reason-${tt.name}`"
-              class="sr-only"
-            >
-              {{ t("proton.removeBlocked") }}
-            </span>
-            <span v-else-if="!removable(tt)" class="rm-lock" :title="t('proton.notManageable')"
-              ><span aria-hidden="true">🔒</span
-              ><span class="sr-only">{{ t("proton.notManageable") }}</span></span
-            >
-          </div>
-        </li>
-      </ul>
-    </CollapsibleSection>
+          </li>
+        </ul>
+        <p v-else class="empty-tab">{{ t("proton.installedEmpty") }}</p>
+      </div>
 
-    <BuiltinToolsPanel
-      :builtin-protons="scan.builtinProtons ?? []"
-      :runtimes="scan.runtimes ?? []"
-      :open="ui.protonSections.builtin"
-      @update:open="ui.setProtonSection('builtin', $event)"
-      @select-tool="ui.showLibraryForTool"
-    />
-
-    <!-- verfügbar -->
-    <CollapsibleSection
-      id="proton-releases"
-      :title="t('proton.geReleases')"
-      :count="proton.releases.length"
-      toggle-test-id="toggle-section-releases"
-      :open="ui.protonSections.releases"
-      @update:open="ui.setProtonSection('releases', $event)"
-    >
-      <template #notice>
-        <div v-if="proton.loadError" class="hint" role="alert" data-testid="releases-error">{{ proton.loadError }}</div>
+      <!-- verfügbar -->
+      <div
+        v-show="ui.protonTab === 'releases'"
+        id="pm-panel-releases"
+        class="panel"
+        role="tabpanel"
+        aria-labelledby="pm-tab-releases"
+        tabindex="0"
+      >
+        <div v-if="proton.loadError" class="hint panel-notice" role="alert" data-testid="releases-error">
+          {{ proton.loadError }}
+        </div>
         <div v-if="proton.extractLeftovers.length" class="leftovers">
           <button
             v-for="name in proton.extractLeftovers"
@@ -342,48 +303,55 @@ const statusLine = computed(() => {
             {{ proton.busyRemove === name ? "…" : t("proton.removeLeftover", { name }) }}
           </button>
         </div>
-        <div v-if="proton.warning" class="hint hint--warning" role="status">
+        <div v-if="proton.warning" class="hint hint--warning panel-notice" role="status">
           {{ proton.warning.msg }}
           <button type="button" class="hint-close" :aria-label="t('drawer.close')" @click="proton.clearWarning()">×</button>
         </div>
-      </template>
-      <ul class="list" :aria-busy="proton.loading">
-        <li v-for="r in proton.releases" :key="r.tag">
-          <ReleaseRow :release="r" :installed="installedNames.has(r.installName)" />
-        </li>
-      </ul>
-    </CollapsibleSection>
+        <ul v-if="proton.releases.length" class="list" :aria-busy="proton.loading">
+          <li v-for="r in proton.releases" :key="r.tag">
+            <ReleaseRow :release="r" :installed="installedNames.has(r.installName)" />
+          </li>
+        </ul>
+        <p v-else-if="!proton.loading" class="empty-tab">{{ t("proton.noReleases") }}</p>
+      </div>
 
+      <!-- Steam-intern -->
+      <div
+        v-show="ui.protonTab === 'builtin'"
+        id="pm-panel-builtin"
+        class="panel"
+        role="tabpanel"
+        aria-labelledby="pm-tab-builtin"
+        tabindex="0"
+      >
+        <BuiltinToolsPanel
+          :builtin-protons="scan.builtinProtons ?? []"
+          :runtimes="scan.runtimes ?? []"
+          @select-tool="ui.showLibraryForTool"
+        />
+      </div>
+    </div>
   </section>
 </template>
 
 <style scoped>
 .pm {
+  display: flex;
+  flex-direction: column;
   height: 100%;
   min-height: 0;
-  overflow-y: auto;
+  min-width: 0;
   overflow-x: hidden;
-  scrollbar-gutter: stable;
-  padding: var(--view-pad);
+  padding: var(--view-pad) 0 0;
 }
-.default-panel {
-  margin-bottom: var(--space-5);
-  padding: var(--space-3);
-  border: 1px solid var(--line-soft);
-  border-radius: var(--r-sm);
-  background: var(--bg-1);
+.bar {
+  flex: 0 0 auto;
+  padding: 0 var(--view-pad);
+  flex-wrap: wrap;
+  gap: var(--space-3);
 }
-.default-head { display: flex; align-items: center; gap: var(--space-2); }
-.default-head .section {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: var(--text-md);
-  font-weight: 600;
-  color: var(--fg-1);
-}
-.default-row { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
-.default-row .rescan { flex-shrink: 0; }
-.update { position: relative; display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-2); }
+
+.update { position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); }
 .statusline {
   font-family: var(--font-body);
   font-size: var(--text-sm);
@@ -418,10 +386,23 @@ const statusLine = computed(() => {
 .rescan:hover:not(:disabled) { color: var(--fg-0); border-color: var(--signal-dim); }
 .rescan:disabled { opacity: 0.4; cursor: default; }
 
+.pm-scroller {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
+  padding: 0 var(--view-pad) var(--view-pad);
+}
+.panel {
+  padding-top: var(--space-4);
+}
+.panel:focus-visible { outline: 2px solid var(--signal); outline-offset: 4px; border-radius: var(--r-sm); }
+
 .rmain { flex: 1; min-width: 0; }
 .rname { font-family: var(--font-display); font-weight: 600; font-size: var(--text-md); display: flex; align-items: center; gap: var(--space-2); }
 .rsub { color: var(--fg-2); font-size: var(--text-sm); font-weight: 400; margin-top: var(--space-1); }
-.mapping-summary { margin: 0 0 var(--space-3); }
+.mapping-summary { margin: 0; }
 
 .tag.distro { color: var(--fg-2); border: 1px solid var(--line); margin-left: var(--space-2); }
 
@@ -431,7 +412,16 @@ const statusLine = computed(() => {
 }
 .rm:hover:not(:disabled) { background: var(--error-surface); }
 .rm:disabled { opacity: 0.4; cursor: default; }
-.rm-lock { position: relative; color: var(--fg-2); font-size: var(--text-sm); }
+.rm-lock {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-xs);
+  height: var(--control-xs);
+  color: var(--fg-2);
+  font-size: var(--text-sm);
+}
 
 .list { display: grid; gap: var(--space-2); list-style: none; padding: 0; margin: 0; }
 .row {
@@ -442,7 +432,8 @@ const statusLine = computed(() => {
 }
 
 .hint { color: var(--danger-fg); font-family: var(--font-body); font-size: var(--text-xs); margin: var(--space-2) 0 0; }
-.leftovers { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-2) 0 0; }
+.panel-notice { margin-bottom: var(--space-3); }
+.leftovers { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0 0 var(--space-3); }
 .hint--warning { color: var(--warning-text); display: flex; align-items: center; gap: var(--space-2); }
 .hint-close {
   flex: 0 0 32px;

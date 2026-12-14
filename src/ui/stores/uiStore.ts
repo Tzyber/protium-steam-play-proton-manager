@@ -2,7 +2,7 @@ import { defineStore } from "pinia";
 import { useLibraryStore } from "./libraryStore";
 
 export type ViewId = "library" | "proton" | "cleanup" | "history";
-export type ProtonSectionId = "installed" | "builtin" | "releases";
+export type ProtonTabId = "installed" | "releases" | "builtin";
 
 // Timer-handle lebt bewusst außerhalb des reaktiven Zustands (U-16): ein
 // Timer-Objekt gehört nicht in den Snapshot, und nur eine Stelle schreibt ihn.
@@ -32,12 +32,8 @@ export const useUiStore = defineStore("ui", {
     inertMain: false,
     /** globale notification-toast. neueste überschreibt, auto-dismiss als fallback. */
     notification: null as { message: string } | null,
-    /** einklapp-zustand der drei proton-hauptkategorien innerhalb der session. */
-    protonSections: {
-      installed: true,
-      builtin: true,
-      releases: true,
-    } as Record<ProtonSectionId, boolean>,
+    /** aktiver tab im proton-manager innerhalb der session. */
+    protonTab: "installed" as ProtonTabId,
   }),
   actions: {
     go(view: ViewId) {
@@ -89,8 +85,8 @@ export const useUiStore = defineStore("ui", {
       }
       this.notification = null;
     },
-    setProtonSection(section: ProtonSectionId, open: boolean) {
-      this.protonSections[section] = open;
+    setProtonTab(tab: ProtonTabId) {
+      this.protonTab = tab;
     },
   },
 });

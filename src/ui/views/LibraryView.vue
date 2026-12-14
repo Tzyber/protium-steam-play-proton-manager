@@ -50,6 +50,22 @@ const selectedGames = computed<Game[]>(() => selection.selectedEntries.map((entr
 const hasSteamAccount = computed(() => Boolean(scan.result?.steamUserId));
 const bulkCompatOptions = computed(() => buildCompatOptions(scan.result, null));
 const bulkDialogMode = ref<"compat" | "launch" | null>(null);
+const selectionMode = ref(false);
+
+function toggleSelectionMode() {
+  selectionMode.value = !selectionMode.value;
+  if (!selectionMode.value) selection.selected.clear();
+}
+
+watch(
+  () => visible.value.length === 0,
+  (empty) => {
+    if (empty && selectionMode.value) {
+      selectionMode.value = false;
+      selection.selected.clear();
+    }
+  },
+);
 /** "checking": erster/laufender Check; "unavailable": Check fehlgeschlagen (fail-closed). */
 type SteamStatus = "checking" | "running" | "stopped" | "unavailable";
 const steamStatus = ref<SteamStatus>("checking");
@@ -102,6 +118,7 @@ watch(
 function onBulkApplied() {
   bulkDialogMode.value = null;
   selection.selected.clear();
+  selectionMode.value = false;
 }
 
 // t() übersetzt beim rendern, der store hält keinen text. status und phase sind
@@ -153,9 +170,22 @@ const visibleStatusText = computed(() =>
 
     <ScanCoveragePanel />
 
-    <FilterBar v-if="scan.games.length" />
+    <FilterBar v-if="scan.games.length">
+      <template v-if="visible.length" #actions>
+        <button
+          class="select-mode-btn"
+          :class="{ on: selectionMode }"
+          type="button"
+          data-testid="bulk-mode-toggle"
+          :aria-pressed="selectionMode"
+          @click="toggleSelectionMode"
+        >
+          {{ selectionMode ? t("bulk.exitMode") : t("bulk.enterMode") }}
+        </button>
+      </template>
+    </FilterBar>
 
-    <div v-if="visible.length" class="bulk-bar" data-testid="bulk-action-bar">
+    <div v-if="selectionMode && visible.length" class="bulk-bar" data-testid="bulk-action-bar">
       <div class="bulk-left">
         <button
           class="bulk-btn ghost"
@@ -217,7 +247,7 @@ const visibleStatusText = computed(() =>
         class="grid-item"
         :class="{ selected: selection.selected.has(String(g.appId)) }"
       >
-        <label class="card-select">
+        <label v-if="selectionMode" class="card-select">
           <input
             class="card-select-input"
             data-testid="game-select-checkbox"
@@ -295,6 +325,27 @@ const visibleStatusText = computed(() =>
 }
 .rescan:hover:not(:disabled) { background: var(--signal-bright); box-shadow: 0 0 20px -4px var(--signal-glow); }
 .rescan:disabled { opacity: 0.4; cursor: default; }
+
+.select-mode-btn {
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  color: var(--fg-1);
+  border-radius: var(--r-sm);
+  padding: var(--space-2) var(--space-3);
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition:
+    border-color var(--dur-1) var(--ease-std),
+    color var(--dur-1) var(--ease-std),
+    background var(--dur-1) var(--ease-std);
+}
+.select-mode-btn:hover { color: var(--fg-0); border-color: var(--signal-dim); }
+.select-mode-btn.on {
+  color: var(--signal-bright);
+  border-color: var(--signal);
+  background: color-mix(in srgb, var(--signal) 14%, transparent);
+}
 
 .bulk-bar {
   display: flex;

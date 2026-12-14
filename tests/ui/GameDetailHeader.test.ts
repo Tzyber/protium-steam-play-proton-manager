@@ -31,8 +31,6 @@ function mountHeader(protonDb: ReturnType<typeof makeGame>["protonDb"], protonDb
       titleId: "drawer-title",
       cover: null,
       protonDbLoading,
-      supportCopyState: "idle",
-      canCopySupport: true,
     },
   });
 }
@@ -43,7 +41,7 @@ afterEach(() => {
 });
 
 describe("GameDetailHeader ProtonDB-Berichtszahl und Trend", () => {
-  it("zeigt Berichtszahl (Plural/Singular) und Trend direkt sichtbar im DOM auf DE und EN", () => {
+  it("zeigt Berichtszahl (Plural/Singular) und abweichenden Trend ohne doppeltes Tier im DOM auf DE und EN", () => {
     setLocale("de");
     const dePlural = mountHeader({
       tier: "gold",
@@ -51,8 +49,9 @@ describe("GameDetailHeader ProtonDB-Berichtszahl und Trend", () => {
       total: 1240,
       trendingTier: "platinum",
     });
+    expect(dePlural.get(".tier").text()).toContain("Gold");
     const deText = dePlural.get(".meta-tier").text();
-    expect(deText).toContain("Gold");
+    expect(deText).not.toContain("Gold");
     expect(deText).toContain("1.240 Berichte");
     expect(deText).toContain("Trend: Platin");
     expect(dePlural.get('[data-testid="protondb-total"]').attributes("title")).toBeUndefined();
@@ -73,8 +72,9 @@ describe("GameDetailHeader ProtonDB-Berichtszahl und Trend", () => {
       total: 1240,
       trendingTier: "platinum",
     });
+    expect(enPlural.get(".tier").text()).toContain("Gold");
     const enText = enPlural.get(".meta-tier").text();
-    expect(enText).toContain("Gold");
+    expect(enText).not.toContain("Gold");
     expect(enText).toContain("1,240 reports");
     expect(enText).toContain("trend: Platinum");
 
@@ -86,24 +86,40 @@ describe("GameDetailHeader ProtonDB-Berichtszahl und Trend", () => {
     expect(enSingle.get(".meta-tier").text()).toContain("1 report");
   });
 
-  it("zeigt bei fehlendem total keine 0 und bei fehlendem oder unbekanntem Trend kein Trend-Label", () => {
+  it("zeigt bei fehlendem total keine 0 und bei fehlendem, unbekanntem oder identischem Trend kein Trend-Label", () => {
     setLocale("de");
     const wrapper = mountHeader({
       tier: "gold",
       confidence: "strong",
       trendingTier: "unknown",
     });
+    expect(wrapper.get(".tier").text()).toContain("Gold");
     const text = wrapper.get(".meta-tier").text();
-    expect(text).toContain("Gold");
+    expect(text).toContain("ProtonDB");
+    expect(text).not.toContain("Gold");
     expect(text).not.toContain("0");
     expect(text).not.toContain("Bericht");
     expect(text).not.toContain("Trend");
     expect(wrapper.find('[data-testid="protondb-total"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="protondb-trend"]').exists()).toBe(false);
+
+    const sameTrend = mountHeader({
+      tier: "platinum",
+      confidence: "strong",
+      total: 353,
+      trendingTier: "platinum",
+    });
+    expect(sameTrend.find('[data-testid="protondb-trend"]').exists()).toBe(false);
+    expect(sameTrend.get(".meta-tier").text()).toContain("353 Berichte");
+    expect(sameTrend.get(".meta-tier").text()).not.toContain("Trend");
   });
 
-  it("zeigt explizites total: 0 an und blendet Details während protonDbLoading aus", () => {
+  it("zeigt bei fehlendem protonDb Unknown, explizites total: 0 und blendet Details während protonDbLoading aus", () => {
     setLocale("de");
+    const missing = mountHeader(null);
+    expect(missing.find(".tier").exists()).toBe(false);
+    expect(missing.get(".meta-tier").text()).toContain("Unbekannt");
+
     const zero = mountHeader({ tier: "unknown", confidence: "unknown", total: 0 });
     expect(zero.get('[data-testid="protondb-total"]').text()).toContain("0 Berichte");
 
@@ -114,5 +130,10 @@ describe("GameDetailHeader ProtonDB-Berichtszahl und Trend", () => {
     expect(loading.get(".meta-tier").text()).toContain("ProtonDB lädt…");
     expect(loading.find('[data-testid="protondb-total"]').exists()).toBe(false);
     expect(loading.find('[data-testid="protondb-trend"]').exists()).toBe(false);
+  });
+
+  it("rendert keinen Support-Copy-Button mehr im Header", () => {
+    const wrapper = mountHeader({ tier: "gold", confidence: "strong" });
+    expect(wrapper.find('[data-testid="support-copy"]').exists()).toBe(false);
   });
 });

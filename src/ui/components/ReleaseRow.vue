@@ -47,10 +47,7 @@ function speedLabel(tag: string): string {
 <template>
   <div class="row">
           <div class="rmain">
-            <div class="rname">
-              {{ props.release.tag }}
-              <span v-if="props.installed" class="tag ok">{{ t("proton.installed") }}</span>
-            </div>
+            <div class="rname">{{ props.release.tag }}</div>
             <div class="rsub mono">{{ formatBytes(props.release.tarball.size) }}</div>
             <div v-if="proton.jobs[props.release.tag]" class="progress" role="progressbar" :aria-valuemin="0" :aria-valuemax="100" :aria-valuenow="pct(props.release.tag) ?? undefined" :aria-label="phaseLabel(props.release.tag)">
               <template v-if="proton.jobs[props.release.tag]?.phase === 'downloading'">
@@ -77,7 +74,7 @@ function speedLabel(tag: string): string {
           >
             <span aria-hidden="true">✕</span> {{ t("common.cancel") }}
           </button>
-          <span v-else class="used muted">{{ t("proton.installed") }}</span>
+          <span v-else class="tag ok">{{ t("proton.installed") }}</span>
         </div>
 </template>
 

@@ -109,7 +109,9 @@ describe("GameDetailDrawer Prefix-Reset UI (F6)", () => {
     routeQueriesToBody(drawer);
     await flushPromises();
 
-    // Gesperrt bei externem Compatdata-Pfad
+    // Gesperrt bei externem Compatdata-Pfad + klare Button-Gewichtung
+    expect(drawer.get('[data-testid="prefix-open"]').classes()).toContain("save--ghost");
+    expect(drawer.get('[data-testid="prefix-reset"]').classes()).toContain("save--danger");
     expect(drawer.get('[data-testid="prefix-reset"]').attributes("disabled")).toBe("");
     await drawer.get('[data-testid="prefix-reset"]').trigger("click");
     expect(prepareDeleteMock).not.toHaveBeenCalled();

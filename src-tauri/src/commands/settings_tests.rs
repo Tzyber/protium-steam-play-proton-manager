@@ -112,6 +112,45 @@ fn clamp_window_size_monitor_kleiner_als_min_panikt_nicht() {
     );
 }
 
+#[test]
+fn initial_window_size_berechnet_erststart_und_wahrt_gespeicherte_groesse() {
+    assert_eq!(DEFAULT_WINDOW_SIZE, (1480, 920));
+    assert_eq!(MAX_INITIAL_WINDOW_SIZE, (1600, 980));
+
+    // Erststart auf 1920x1080 -> ~85 % gedeckelt auf max_w=1600 -> (1600, 918)
+    assert_eq!(initial_window_size(None, Some((1920, 1080))), (1600, 918));
+    // Erststart auf 2560x1440 -> gedeckelt auf MAX_INITIAL_WINDOW_SIZE
+    assert_eq!(initial_window_size(None, Some((2560, 1440))), (1600, 980));
+    // Erststart auf 1280x800 -> 85 % = (1088, 680)
+    assert_eq!(initial_window_size(None, Some((1280, 800))), (1088, 680));
+    // Steam Deck 1280x800 @ 1.5x -> kein Panic, Mindestgroesse (960, 600)
+    assert_eq!(initial_window_size(None, Some((853, 533))), MIN_WINDOW_SIZE);
+    // Ohne Monitorinfo oder bei 0-Monitor -> DEFAULT_WINDOW_SIZE
+    assert_eq!(initial_window_size(None, None), DEFAULT_WINDOW_SIZE);
+    assert_eq!(initial_window_size(None, Some((0, 0))), DEFAULT_WINDOW_SIZE);
+    // Extreme Monitoraufloesung ohne u32-Overflow -> MAX_INITIAL_WINDOW_SIZE
+    assert_eq!(
+        initial_window_size(None, Some((u32::MAX, u32::MAX))),
+        MAX_INITIAL_WINDOW_SIZE
+    );
+
+    // Gespeicherte Nutzergroesse ueberschreibt Erststart-Formel
+    assert_eq!(
+        initial_window_size(Some((1300, 820)), Some((1920, 1080))),
+        (1300, 820)
+    );
+    assert_eq!(initial_window_size(Some((1920, 1080)), None), (1920, 1080));
+    assert_eq!(
+        initial_window_size(Some((600, 400)), Some((1920, 1080))),
+        MIN_WINDOW_SIZE
+    );
+    // Gespeicherte Groesse wird an zu kleinem Monitor geclampt
+    assert_eq!(
+        initial_window_size(Some((1800, 1000)), Some((1200, 700))),
+        (1200, 700)
+    );
+}
+
 // ---- Fensterdatei-I/O ----
 
 #[test]
@@ -121,7 +160,7 @@ fn window_setting_roundtrip_und_modus_0600() {
     let dir = settings_fixture("window_roundtrip");
     save_window_setting_at(&dir, (2560, 1600), 2.0).unwrap();
 
-    assert_eq!(read_window_setting_at(&dir), (1280, 800));
+    assert_eq!(read_window_setting_at(&dir), Some((1280, 800)));
     let file = dir.join("protium-window");
     let mode = fs::metadata(&file).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o600);
@@ -137,7 +176,11 @@ fn save_window_setting_bei_null_ist_noop_ohne_ueberschreiben() {
 
     for zero in [(0, 0), (0, 800), (1280, 0)] {
         save_window_setting_at(&dir, zero, 1.0).unwrap();
-        assert_eq!(read_window_setting_at(&dir), (1440, 900), "zero={zero:?}");
+        assert_eq!(
+            read_window_setting_at(&dir),
+            Some((1440, 900)),
+            "zero={zero:?}"
+        );
     }
 
     let empty_dir = settings_fixture("window_zero_no_create");
@@ -149,44 +192,37 @@ fn save_window_setting_bei_null_ist_noop_ohne_ueberschreiben() {
 }
 
 #[test]
-fn read_window_setting_negativfaelle_liefern_default() {
+fn read_window_setting_negativfaelle_liefern_none() {
     let dir = settings_fixture("window_negatives");
 
     // Fehlende Datei
-    assert_eq!(read_window_setting_at(&dir), DEFAULT_WINDOW_SIZE);
+    assert_eq!(read_window_setting_at(&dir), None);
 
     // Fehlendes Verzeichnis
-    assert_eq!(
-        read_window_setting_at(&dir.join("does-not-exist")),
-        DEFAULT_WINDOW_SIZE
-    );
+    assert_eq!(read_window_setting_at(&dir.join("does-not-exist")), None);
 
-    // Defekte / leere / 0x0 Inhalte -> Default (1280, 800), kein Clamp auf (960, 600)
+    // Defekte / leere / 0x0 Inhalte -> None
     let file = dir.join("protium-window");
     for content in ["", "garbage", "0x0", "0x800", "1280x0", "1280"] {
         fs::write(&file, content).unwrap();
-        assert_eq!(
-            read_window_setting_at(&dir),
-            DEFAULT_WINDOW_SIZE,
-            "content={content:?}"
-        );
+        assert_eq!(read_window_setting_at(&dir), None, "content={content:?}");
     }
 
     // Ueber 64 Byte Cap
     fs::write(&file, format!("1440x900{}", " ".repeat(65))).unwrap();
-    assert_eq!(read_window_setting_at(&dir), DEFAULT_WINDOW_SIZE);
+    assert_eq!(read_window_setting_at(&dir), None);
 
     // Symlink statt regulaerer Datei
     let target = dir.join("real-window");
     fs::write(&target, "1440x900").unwrap();
     fs::remove_file(&file).unwrap();
     std::os::unix::fs::symlink(&target, &file).unwrap();
-    assert_eq!(read_window_setting_at(&dir), DEFAULT_WINDOW_SIZE);
+    assert_eq!(read_window_setting_at(&dir), None);
 
     // Nicht-regulaerer Eintrag (Verzeichnis)
     fs::remove_file(&file).unwrap();
     fs::create_dir(&file).unwrap();
-    assert_eq!(read_window_setting_at(&dir), DEFAULT_WINDOW_SIZE);
+    assert_eq!(read_window_setting_at(&dir), None);
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -327,7 +363,7 @@ fn save_window_setting_ersetzt_symlink_ohne_zu_folgen() {
         0o600
     );
     assert_eq!(fs::read_to_string(&target).unwrap(), "1024x768");
-    assert_eq!(read_window_setting_at(&dir), (1440, 900));
+    assert_eq!(read_window_setting_at(&dir), Some((1440, 900)));
 
     let _ = fs::remove_dir_all(&dir);
 }

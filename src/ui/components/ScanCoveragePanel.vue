@@ -338,6 +338,22 @@ const coverageCards = computed<CoverageCard[]>(() => {
 }
 .coverage-chevron { font-size: var(--icon-md); line-height: 1; }
 
+.coverage--complete {
+  background: transparent;
+  border-color: var(--line-soft);
+}
+.coverage--complete .coverage-toggle {
+  padding: var(--space-2) var(--space-3);
+}
+.coverage--complete .coverage-summary {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--fg-2);
+}
+.coverage--complete .coverage-action {
+  font-weight: 500;
+}
+
 .coverage-details {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

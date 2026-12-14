@@ -70,18 +70,8 @@ const emit = defineEmits<{
     </p>
   </div>
 
-  <div class="field prefix-format">
-    <div class="prefix-format-row">
-      <span class="k prefix-format-label">{{ t("drawer.prefixFormatLabel") }}</span>
-      <span class="prefix-format-value mono" data-testid="prefix-format-value">{{ prefixFormat.value }}</span>
-    </div>
-    <p v-if="prefixFormat.differs" class="prefix-differs-notice" role="status" data-testid="prefix-format-differs">
-      {{ t("drawer.prefixFormatDiffers") }}
-    </p>
-  </div>
-
   <div class="field">
-    <label class="k" for="launch-options">{{ t("drawer.launchOptionsLabel") }}</label>
+    <label class="k" for="launch-options" :title="t('drawer.launchOptionsHint')">{{ t("drawer.launchOptionsLabel") }}</label>
     <div class="field-row">
       <input
         id="launch-options"
@@ -101,7 +91,6 @@ const emit = defineEmits<{
         {{ saveLabel(launchState) }}
       </button>
     </div>
-    <p class="hint">{{ t("drawer.launchOptionsHint") }}</p>
     <p v-if="launchConfigUnavailable" class="hint" data-testid="launch-config-unavailable">
       {{ t("drawer.launchOptionsUnavailable") }}
     </p>
@@ -117,39 +106,52 @@ const emit = defineEmits<{
     </ul>
   </div>
 
-  <div class="prefix-actions" :aria-busy="prefixState === 'opening' || prefixResetState === 'resetting'">
-    <div class="prefix-action-row">
-      <button
-        class="save"
-        data-testid="prefix-open"
-        type="button"
-        :disabled="prefixDisabledReason !== null || prefixState === 'opening'"
-        :aria-describedby="prefixDisabledReason ? 'prefix-disabled-reason' : undefined"
-        @click="emit('open-prefix')"
-      >
-        {{ t(prefixState === 'opening' ? 'drawer.prefixOpening' : 'drawer.prefixOpen') }}
-      </button>
-      <button
-        class="save"
-        data-testid="prefix-reset"
-        type="button"
-        :disabled="prefixDisabledReason !== null || prefixResetState === 'resetting' || prefixResetBusy"
-        :aria-describedby="prefixDisabledReason ? 'prefix-disabled-reason' : undefined"
-        @click="emit('reset-prefix')"
-      >
-        {{ t(prefixResetState === 'resetting' ? 'drawer.prefixResetting' : 'drawer.prefixReset') }}
-      </button>
+  <div class="prefix-block">
+    <span class="prefix-block-title">{{ t("drawer.prefixSection") }}</span>
+    <div class="field prefix-format">
+      <div class="prefix-format-row">
+        <span class="k prefix-format-label">{{ t("drawer.prefixFormatLabel") }}</span>
+        <span class="prefix-format-value mono" data-testid="prefix-format-value">{{ prefixFormat.value }}</span>
+      </div>
+      <p v-if="prefixFormat.differs" class="prefix-differs-notice" role="status" data-testid="prefix-format-differs">
+        {{ t("drawer.prefixFormatDiffers") }}
+      </p>
     </div>
-    <p v-if="prefixDisabledReason" id="prefix-disabled-reason" class="hint" data-testid="prefix-reason" role="status">{{ t(prefixDisabledReason) }}</p>
-    <p v-if="prefixState === 'opened' || prefixState === 'failed'" class="hint" data-testid="prefix-status" :role="prefixState === 'failed' ? 'alert' : 'status'">{{ t(prefixState === 'opened' ? 'drawer.prefixOpened' : prefixErrorKey) }}</p>
-    <p
-      v-if="prefixResetState === 'done' || (prefixResetState === 'failed' && prefixResetError)"
-      class="hint"
-      data-testid="prefix-reset-status"
-      :role="prefixResetState === 'failed' ? 'alert' : 'status'"
-    >
-      {{ prefixResetState === 'done' ? t('drawer.prefixResetDone') : prefixResetError }}
-    </p>
+
+    <div class="prefix-actions" :aria-busy="prefixState === 'opening' || prefixResetState === 'resetting'">
+      <div class="prefix-action-row">
+        <button
+          class="save save--ghost save--sm"
+          data-testid="prefix-open"
+          type="button"
+          :disabled="prefixDisabledReason !== null || prefixState === 'opening'"
+          :aria-describedby="prefixDisabledReason ? 'prefix-disabled-reason' : undefined"
+          @click="emit('open-prefix')"
+        >
+          {{ t(prefixState === 'opening' ? 'drawer.prefixOpening' : 'drawer.prefixOpen') }}
+        </button>
+        <button
+          class="save save--danger save--sm"
+          data-testid="prefix-reset"
+          type="button"
+          :disabled="prefixDisabledReason !== null || prefixResetState === 'resetting' || prefixResetBusy"
+          :aria-describedby="prefixDisabledReason ? 'prefix-disabled-reason' : undefined"
+          @click="emit('reset-prefix')"
+        >
+          {{ t(prefixResetState === 'resetting' ? 'drawer.prefixResetting' : 'drawer.prefixReset') }}
+        </button>
+      </div>
+      <p v-if="prefixDisabledReason" id="prefix-disabled-reason" class="hint" data-testid="prefix-reason" role="status">{{ t(prefixDisabledReason) }}</p>
+      <p v-if="prefixState === 'opened' || prefixState === 'failed'" class="hint" data-testid="prefix-status" :role="prefixState === 'failed' ? 'alert' : 'status'">{{ t(prefixState === 'opened' ? 'drawer.prefixOpened' : prefixErrorKey) }}</p>
+      <p
+        v-if="prefixResetState === 'done' || (prefixResetState === 'failed' && prefixResetError)"
+        class="hint"
+        data-testid="prefix-reset-status"
+        :role="prefixResetState === 'failed' ? 'alert' : 'status'"
+      >
+        {{ prefixResetState === 'done' ? t('drawer.prefixResetDone') : prefixResetError }}
+      </p>
+    </div>
   </div>
 </template>
 
@@ -169,7 +171,23 @@ const emit = defineEmits<{
   line-height: var(--leading-prose);
 }
 
-.prefix-actions { margin-top: var(--space-3); }
+.prefix-block {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line-soft);
+}
+.prefix-block-title {
+  display: block;
+  margin-bottom: var(--space-2);
+  font-family: var(--font-body);
+  font-weight: 600;
+  font-size: var(--text-xs);
+  letter-spacing: var(--tracking-label);
+  color: var(--fg-2);
+  text-transform: uppercase;
+}
+.prefix-format { margin-bottom: var(--space-3); }
+.prefix-actions { margin-top: var(--space-2); }
 .prefix-action-row { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .prefix-format-row {
   display: flex;

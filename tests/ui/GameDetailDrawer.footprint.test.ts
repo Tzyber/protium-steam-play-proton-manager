@@ -27,7 +27,7 @@ describe("GameDetailDrawer Speicherbedarf", () => {
     setLocale("en");
   });
 
-  it("zeigt den Messbutton nach den Metadaten und vor der Konfiguration", () => {
+  it("zeigt die Footprint-Sektion nach der Konfiguration und vor dem Footer", () => {
     const wrapper = mountDrawer(result("available", "default", "default", null));
 
     const section = wrapper.find("[data-testid='footprint-section']");
@@ -36,14 +36,15 @@ describe("GameDetailDrawer Speicherbedarf", () => {
     expect(section.find("[data-testid='footprint-measure']").text()).toBe(
       t("drawer.footprintMeasure"),
     );
-    expect(wrapper.find(".meta-tier").element.compareDocumentPosition(section.element)).toBe(
+    expect(section.find(".hint").exists()).toBe(false);
+    expect(
+      wrapper
+        .find("[data-testid='compat-provenance']")
+        .element.compareDocumentPosition(section.element),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(section.element.compareDocumentPosition(wrapper.find(".drawer-footer").element)).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
-    expect(
-      section.element.compareDocumentPosition(
-        wrapper.find("[data-testid='compat-provenance']").element,
-      ),
-    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it("ruft beim Button exakt die Messung mit tauriPorts.system und Launch-Status auf", async () => {

@@ -123,30 +123,18 @@ describe("uiStore ansichtswechsel und auswahl (Review V2)", () => {
   });
 });
 
-describe("uiStore proton-sektionen", () => {
+describe("uiStore proton-tabs", () => {
   beforeEach(() => setActivePinia(createPinia()));
 
-  it("startet mit allen drei Sektionen offen und behält Änderungen über View-Wechsel bei", () => {
+  it("startet auf installed und behält Tab-Wechsel über View-Wechsel bei", () => {
     const ui = useUiStore();
-    expect(ui.protonSections).toEqual({
-      installed: true,
-      builtin: true,
-      releases: true,
-    });
+    expect(ui.protonTab).toBe("installed");
 
-    ui.setProtonSection("builtin", false);
-    expect(ui.protonSections).toEqual({
-      installed: true,
-      builtin: false,
-      releases: true,
-    });
+    ui.setProtonTab("builtin");
+    expect(ui.protonTab).toBe("builtin");
 
     ui.go("library");
     ui.go("proton");
-    expect(ui.protonSections).toEqual({
-      installed: true,
-      builtin: false,
-      releases: true,
-    });
+    expect(ui.protonTab).toBe("builtin");
   });
 });

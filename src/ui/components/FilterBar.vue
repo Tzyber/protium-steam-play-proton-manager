@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useId } from "vue";
+import { computed, nextTick, ref, useId, watch } from "vue";
 import { type SortKey, TIER_ORDER } from "../../core/filter";
 import { pathBasename } from "../format";
 import { t } from "../i18n";
@@ -9,6 +9,14 @@ import { tierName, tierTone } from "../tier";
 
 const scan = useScanStore();
 const lib = useLibraryStore();
+
+const filtersOpen = ref(lib.activeFilterCount > 0);
+watch(
+  () => lib.activeFilterCount,
+  (next, prev) => {
+    if (next > 0 && prev === 0) filtersOpen.value = true;
+  },
+);
 
 // labels via t(), bei locale-wechsel bleibt die sort-auswahl dieselbe
 // (key-basiert), nur das label ändert sich.
@@ -67,134 +75,172 @@ const arrow = computed(() => (lib.sortDir === "asc" ? "↑" : "↓"));
 
 <template>
   <div class="filterbar">
-    <div class="search">
-      <label class="sr-only" for="library-search">{{ t("filter.search") }}</label>
-      <span class="ico" aria-hidden="true">⌕</span>
-      <input id="library-search" v-model="lib.search" type="text" :placeholder="t('filter.searchPlaceholder')" spellcheck="false" />
-      <button v-if="lib.search" class="clear" type="button" :aria-label="t('filter.searchClear')" @click="lib.search = ''">
-        <span aria-hidden="true">✕</span>
-      </button>
-    </div>
+    <div class="filter-main">
+      <div class="search">
+        <label class="sr-only" for="library-search">{{ t("filter.search") }}</label>
+        <span class="ico" aria-hidden="true">⌕</span>
+        <input id="library-search" v-model="lib.search" type="text" :placeholder="t('filter.searchPlaceholder')" spellcheck="false" />
+        <button v-if="lib.search" class="clear" type="button" :aria-label="t('filter.searchClear')" @click="lib.search = ''">
+          <span aria-hidden="true">✕</span>
+        </button>
+      </div>
 
-    <div ref="sortGroupRef" class="group" role="radiogroup" :aria-labelledby="sortLabelId">
-      <span :id="sortLabelId" class="label">{{ t("filter.sort") }}</span>
+      <div ref="sortGroupRef" class="group" role="radiogroup" :aria-labelledby="sortLabelId">
+        <span :id="sortLabelId" class="label">{{ t("filter.sort") }}</span>
+        <button
+          v-for="(s, index) in SORTS"
+          :key="s.key"
+          class="seg"
+          :class="{ on: lib.sortKey === s.key }"
+          type="button"
+          role="radio"
+          :aria-checked="lib.sortKey === s.key"
+          :tabindex="lib.sortKey === s.key ? 0 : -1"
+          @click="lib.setSort(s.key)"
+          @keydown="onSortKeydown($event, index)"
+        >
+          {{ s.label }}<span v-if="lib.sortKey === s.key" class="arr" aria-hidden="true">{{ arrow }}</span><span v-if="lib.sortKey === s.key" class="sr-only">{{ lib.sortDir === "asc" ? t("filter.sortAsc") : t("filter.sortDesc") }}</span>
+        </button>
+      </div>
+
       <button
-        v-for="(s, index) in SORTS"
-        :key="s.key"
-        class="seg"
-        :class="{ on: lib.sortKey === s.key }"
+        class="seg filter-toggle"
+        :class="{ on: lib.activeFilterCount > 0 }"
         type="button"
-        role="radio"
-        :aria-checked="lib.sortKey === s.key"
-        :tabindex="lib.sortKey === s.key ? 0 : -1"
-        @click="lib.setSort(s.key)"
-        @keydown="onSortKeydown($event, index)"
+        data-testid="filter-toggle"
+        :aria-expanded="filtersOpen"
+        aria-controls="library-filter-panel"
+        @click="filtersOpen = !filtersOpen"
       >
-        {{ s.label }}<span v-if="lib.sortKey === s.key" class="arr" aria-hidden="true">{{ arrow }}</span><span v-if="lib.sortKey === s.key" class="sr-only">{{ lib.sortDir === "asc" ? t("filter.sortAsc") : t("filter.sortDesc") }}</span>
+        {{ lib.activeFilterCount > 0 ? t("filter.filtersActive", { n: lib.activeFilterCount }) : t("filter.filters") }}
+      </button>
+
+      <slot name="actions" />
+
+      <button v-if="lib.activeFilterCount || lib.search" class="reset" type="button" @click="lib.reset()">
+        {{ t("filter.reset") }}
       </button>
     </div>
 
-    <button
-      v-if="scan.protonChecks.length"
-      class="seg proton-check"
-      :class="{ on: lib.protonCheck }"
-      type="button"
-      :aria-label="t('filter.protonCheckAria')"
-      :aria-pressed="lib.protonCheck"
-      @click="lib.protonCheck = !lib.protonCheck"
-    >
-      {{ t("filter.protonCheck") }}
-    </button>
-
-    <button
-      v-if="scan.prefixDiffersAppIds.size || lib.prefixDiffers"
-      class="seg prefix-differs"
-      :class="{ on: lib.prefixDiffers }"
-      type="button"
-      :aria-label="t('filter.prefixDiffersAria')"
-      :aria-pressed="lib.prefixDiffers"
-      @click="lib.prefixDiffers = !lib.prefixDiffers"
-    >
-      {{ t("filter.prefixDiffers") }}
-    </button>
-
-    <div class="group">
-      <button
-        v-for="tier in tiersPresent"
-        :key="tier"
-        class="tier-pill"
-        :class="{ on: lib.tiers.includes(tier) }"
-        :style="{ '--c': tierTone(tier) }"
-        type="button"
-        :aria-pressed="lib.tiers.includes(tier)"
-        @click="lib.toggle('tiers', tier)"
+    <div v-show="filtersOpen" id="library-filter-panel" class="filter-panel">
+      <div
+        v-if="scan.protonChecks.length || scan.prefixDiffersAppIds.size || lib.prefixDiffers"
+        class="group"
       >
-        {{ tierName(tier) }}
-      </button>
-    </div>
+        <button
+          v-if="scan.protonChecks.length"
+          class="seg proton-check"
+          :class="{ on: lib.protonCheck }"
+          type="button"
+          :aria-label="t('filter.protonCheckAria')"
+          :aria-pressed="lib.protonCheck"
+          @click="lib.protonCheck = !lib.protonCheck"
+        >
+          {{ t("filter.protonCheck") }}
+        </button>
 
-    <div class="group">
-      <span class="label">{{ t("filter.compatSource") }}</span>
-      <button
-        class="seg compat-source"
-        :class="{ on: lib.compatSource !== null }"
-        type="button"
-        :aria-pressed="lib.compatSource !== null"
-        @click="lib.cycleCompatSource()"
-      >
-        {{ compatSourceLabel }}<span class="sr-only">{{ t("filter.compatSource") }}</span>
-      </button>
-    </div>
+        <button
+          v-if="scan.prefixDiffersAppIds.size || lib.prefixDiffers"
+          class="seg prefix-differs"
+          :class="{ on: lib.prefixDiffers }"
+          type="button"
+          :aria-label="t('filter.prefixDiffersAria')"
+          :aria-pressed="lib.prefixDiffers"
+          @click="lib.prefixDiffers = !lib.prefixDiffers"
+        >
+          {{ t("filter.prefixDiffers") }}
+        </button>
+      </div>
 
-    <div v-if="compatToolsPresent.length > 1" class="group">
-      <span class="label">{{ t("filter.proton") }}</span>
-      <button
-        v-for="c in compatToolsPresent"
-        :key="c"
-        class="seg small"
-        :class="{ on: lib.compatTools.includes(c) }"
-        type="button"
-        :aria-pressed="lib.compatTools.includes(c)"
-        :title="c"
-        @click="lib.toggle('compatTools', c)"
-      >
-        {{ c }}
-      </button>
-    </div>
+      <div class="group">
+        <button
+          v-for="tier in tiersPresent"
+          :key="tier"
+          class="tier-pill"
+          :class="{ on: lib.tiers.includes(tier) }"
+          :style="{ '--c': tierTone(tier) }"
+          type="button"
+          :aria-pressed="lib.tiers.includes(tier)"
+          @click="lib.toggle('tiers', tier)"
+        >
+          {{ tierName(tier) }}
+        </button>
+      </div>
 
-    <div v-if="librariesPresent.length > 1" class="group">
-      <span class="label">{{ t("filter.disk") }}</span>
-      <button
-        v-for="library in librariesPresent"
-        :key="library"
-        class="seg small"
-        :class="{ on: lib.libraries.includes(library) }"
-        type="button"
-        :aria-pressed="lib.libraries.includes(library)"
-        :title="library"
-        @click="lib.toggle('libraries', library)"
-      >
-        {{ pathBasename(library) }}
-      </button>
-    </div>
+      <div class="group">
+        <span class="label">{{ t("filter.compatSource") }}</span>
+        <button
+          class="seg compat-source"
+          :class="{ on: lib.compatSource !== null }"
+          type="button"
+          :aria-pressed="lib.compatSource !== null"
+          @click="lib.cycleCompatSource()"
+        >
+          {{ compatSourceLabel }}<span class="sr-only">{{ t("filter.compatSource") }}</span>
+        </button>
+      </div>
 
-    <button v-if="lib.activeFilterCount || lib.search" class="reset" type="button" @click="lib.reset()">
-      {{ t("filter.reset") }}
-    </button>
+      <div v-if="compatToolsPresent.length > 1" class="group">
+        <span class="label">{{ t("filter.proton") }}</span>
+        <button
+          v-for="c in compatToolsPresent"
+          :key="c"
+          class="seg small"
+          :class="{ on: lib.compatTools.includes(c) }"
+          type="button"
+          :aria-pressed="lib.compatTools.includes(c)"
+          :title="c"
+          @click="lib.toggle('compatTools', c)"
+        >
+          {{ c }}
+        </button>
+      </div>
+
+      <div v-if="librariesPresent.length > 1" class="group">
+        <span class="label">{{ t("filter.disk") }}</span>
+        <button
+          v-for="library in librariesPresent"
+          :key="library"
+          class="seg small"
+          :class="{ on: lib.libraries.includes(library) }"
+          type="button"
+          :aria-pressed="lib.libraries.includes(library)"
+          :title="library"
+          @click="lib.toggle('libraries', library)"
+        >
+          {{ pathBasename(library) }}
+        </button>
+      </div>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .filterbar {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  flex-direction: column;
   gap: var(--space-3);
   padding: var(--space-3);
   margin-bottom: var(--space-4);
   background: var(--bg-1);
   border: 1px solid var(--line);
   border-radius: var(--r-md);
+}
+
+.filter-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.filter-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line-soft);
 }
 
 .search {
@@ -222,7 +268,7 @@ const arrow = computed(() => (lib.sortDir === "asc" ? "↑" : "↓"));
 }
 /* das eingabefeld bleibt ohne outline: der container zeigt den fokus über
    :focus-within. der clear-knopf liegt in demselben container und braucht
-   deshalb einen eigenen ring, sonst wäre er nicht als fokussiert erkennbar. */
+   deshalb einen eigenen ring, sonst wäre er nicht als fokussiert erkenbar. */
 .search input:focus-visible { outline: none; }
 .search .clear:focus-visible {
   outline: 2px solid var(--signal);

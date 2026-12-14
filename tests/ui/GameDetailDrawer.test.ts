@@ -36,10 +36,9 @@ describe("GameDetailDrawer Config-Provenienz", () => {
     expect(wrapper.get(".meta").text()).toBe("100 B · appid - 620");
   });
 
-  it("zeigt den lokalisierten stufennamen statt der langbeschreibung", () => {
-    // die kurznamen kommen aus der gemeinsamen tier-darstellung (tierName);
-    // die früheren langbeschreibungen (toter `tier.*`-block, U-07) sind hier
-    // bewusst nicht sichtbar.
+  it("zeigt den stufenwert am TierBadge ohne doppelte Langbeschreibung im meta-tier", () => {
+    // das tier steht im TierBadge; .meta-tier wiederholt es nicht noch einmal
+    // (auch keine toten `tier.*`-langbeschreibungen).
     const withTier = (tier: "platinum" | "borked") =>
       scanResult({
         games: [
@@ -50,7 +49,8 @@ describe("GameDetailDrawer Config-Provenienz", () => {
 
     setLocale("de");
     const de = mountDrawer(withTier("platinum"));
-    expect(de.get(".meta-tier").text()).toContain("Platin");
+    expect(de.get("[data-testid='tier-badge']").attributes("data-tier")).toBe("platinum");
+    expect(de.get(".meta-tier").text()).not.toContain("Platin");
     expect(de.get(".meta-tier").text()).not.toContain("läuft perfekt, out of the box");
 
     setLocale("en");
@@ -59,7 +59,15 @@ describe("GameDetailDrawer Config-Provenienz", () => {
     de.unmount();
     document.body.innerHTML = "";
     const en = mountDrawer(withTier("borked"));
-    expect(en.get(".meta-tier").text()).toContain("Borked");
+    expect(en.get("[data-testid='tier-badge']").attributes("data-tier")).toBe("borked");
+    expect(en.get(".meta-tier").text()).not.toContain("Borked");
+  });
+
+  it("zeigt im Drawer keine dauerhafte Prosa unter Startoptionen, Footprint und ProtonDB-Link", () => {
+    const wrapper = mountDrawer(result("available", "default", "default", null));
+    expect(wrapper.text()).not.toContain(t("drawer.launchOptionsHint"));
+    expect(wrapper.get("[data-testid='footprint-section']").find(".hint").exists()).toBe(false);
+    expect(wrapper.get(".drawer-footer").find(".hint").exists()).toBe(false);
   });
 
   it("zeigt ladehinweis für ProtonDB solange protonDb null und nachlauf aktiv ist", () => {
@@ -353,11 +361,11 @@ describe("GameDetailDrawer Erklärungen", () => {
       expect(triggers).toHaveLength(3);
       expect(triggers.map((trigger) => trigger.attributes("aria-label"))).toEqual([
         t("explain.open", { topic: t("explain.topics.protondb.title") }),
-        t("explain.open", { topic: t("drawer.footprintTitle") }),
         t("explain.open", { topic: t("drawer.configuration") }),
+        t("explain.open", { topic: t("drawer.footprintTitle") }),
       ]);
 
-      const configTrigger = triggers[2];
+      const configTrigger = triggers[1];
       if (!configTrigger) throw new Error("erklärungs-trigger für config fehlt");
       await configTrigger.trigger("click");
       await nextTick();

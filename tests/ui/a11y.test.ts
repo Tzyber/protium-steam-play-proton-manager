@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { focusFirstFocusable, restoreFocus, trapFocus } from "../../src/ui/a11y";
+import { focusFirstFocusable, nextTabIndex, restoreFocus, trapFocus } from "../../src/ui/a11y";
 import BlockedExplanation from "../../src/ui/components/BlockedExplanation.vue";
 import ConfirmDialog from "../../src/ui/components/ConfirmDialog.vue";
 import { ruleBlock } from "../support/cssRules";
@@ -182,6 +182,19 @@ describe("restoreFocus", () => {
   it("letzter fallback: body", () => {
     restoreFocus(null);
     expect(document.activeElement).toBe(document.body);
+  });
+});
+
+describe("nextTabIndex", () => {
+  it("navigiert zyklisch über ArrowRight/ArrowLeft sowie Home/End", () => {
+    expect(nextTabIndex("ArrowRight", 0, 3)).toBe(1);
+    expect(nextTabIndex("ArrowRight", 2, 3)).toBe(0);
+    expect(nextTabIndex("ArrowLeft", 0, 3)).toBe(2);
+    expect(nextTabIndex("ArrowLeft", 2, 3)).toBe(1);
+    expect(nextTabIndex("Home", 2, 3)).toBe(0);
+    expect(nextTabIndex("End", 0, 3)).toBe(2);
+    expect(nextTabIndex("Enter", 0, 3)).toBeNull();
+    expect(nextTabIndex("ArrowRight", 0, 0)).toBeNull();
   });
 });
 

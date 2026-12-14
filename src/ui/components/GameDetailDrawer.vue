@@ -235,13 +235,8 @@ function dismissError() {
           :title-id="titleId"
           :cover="cover"
           :proton-db-loading="game.protonDb === null && scan.protonDbRemaining > 0"
-          :support-copy-state="supportCopyState"
-          :can-copy-support="canCopySupport"
           @cover-error="onError"
-          @copy-support="copySupport"
         />
-
-        <GameFootprintSection :footprint="footprint" :app-id="game.appId" />
 
         <GameConfigSection
           v-model:compat-selected="compatSelected"
@@ -270,12 +265,49 @@ function dismissError() {
           @reset-prefix="resetPrefix"
         />
 
+        <GameFootprintSection :footprint="footprint" :app-id="game.appId" />
+
         <div class="divider" />
 
-        <a class="pdb-link mono" :href="game ? protonDbAppUrl(game.appId) : '#'" @click.prevent="openProtonDb">
-          {{ game?.protonDb?.tier === "unknown" ? t("drawer.protondbLookup") : t("drawer.protondbLink") }}
-        </a>
-        <p class="hint">{{ t("drawer.protondbHint") }}</p>
+        <footer class="drawer-footer">
+          <div class="drawer-footer-row">
+            <a class="pdb-link mono" :href="game ? protonDbAppUrl(game.appId) : '#'" @click.prevent="openProtonDb">
+              {{ game?.protonDb?.tier === "unknown" ? t("drawer.protondbLookup") : t("drawer.protondbLink") }}
+            </a>
+            <button
+              class="save save--ghost save--sm"
+              data-testid="support-copy"
+              type="button"
+              :disabled="!canCopySupport"
+              @click="copySupport"
+            >
+              {{
+                supportCopyState === "copying"
+                  ? t("drawer.supportCopying")
+                  : supportCopyState === "copied"
+                    ? t("drawer.supportCopied")
+                    : t("drawer.supportCopy")
+              }}
+            </button>
+          </div>
+          <p
+            v-if="supportCopyState === 'copied'"
+            class="hint support-copy-status"
+            data-testid="support-copy-status"
+            role="status"
+            aria-live="polite"
+          >
+            {{ t("drawer.supportCopied") }}
+          </p>
+          <p
+            v-else-if="supportCopyState === 'failed'"
+            class="hint support-copy-status"
+            data-testid="support-copy-error"
+            role="alert"
+          >
+            {{ t("drawer.supportCopyError") }}
+          </p>
+        </footer>
 
         <!-- Ablehnung im B2-Muster: Titel, Pruefbericht, Garantiesatz -->
         <div v-if="errorItems.length" class="drawer-error">
@@ -335,6 +367,17 @@ function dismissError() {
   outline-offset: 2px;
 }
 
+.drawer-footer {
+  display: grid;
+  gap: var(--space-2);
+}
+.drawer-footer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
 .pdb-link {
   display: inline-block;
   color: var(--signal-bright);
@@ -344,6 +387,7 @@ function dismissError() {
   transition: color var(--dur-2) var(--ease-std);
 }
 .pdb-link:hover { color: var(--signal); text-decoration: underline; }
+.support-copy-status { margin-bottom: 0; }
 
 .drawer-error {
   position: relative;

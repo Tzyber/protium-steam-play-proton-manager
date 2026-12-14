@@ -112,11 +112,8 @@ pub fn run() {
                     )
                 });
                 let saved_size = commands::settings::read_window_setting(app.handle());
-                let (width, height) = commands::settings::clamp_window_size(
-                    saved_size,
-                    commands::settings::MIN_WINDOW_SIZE,
-                    monitor_logical,
-                );
+                let (width, height) =
+                    commands::settings::initial_window_size(saved_size, monitor_logical);
                 let (min_width, min_height) = commands::settings::MIN_WINDOW_SIZE;
                 // fenster wird hier statt in tauri.conf gebaut, weil nur der
                 // builder einen navigation-handler setzen kann: eigener origin

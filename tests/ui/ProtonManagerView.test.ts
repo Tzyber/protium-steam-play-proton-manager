@@ -101,8 +101,37 @@ describe("ProtonManagerView release install status", () => {
     const releaseRow = releaseList.find("li");
 
     expect(releaseRow.text()).toContain(tag);
-    expect(releaseRow.find(".tag.ok").exists()).toBe(true);
+    expect(releaseRow.findAll(".tag.ok")).toHaveLength(1);
+    expect(releaseRow.find(".used.muted").exists()).toBe(false);
     expect(releaseRow.find(".install").exists()).toBe(false);
+  });
+
+  it("wiederholt identische displayName und internalName nicht und nutzt SVG-Schloss statt Emoji", () => {
+    const scan = useScanStore();
+    scan.result = scanResult({
+      compatToolsInstalled: [
+        makeInstalledTool("GE-Proton11-16"),
+        {
+          ...makeInstalledTool("proton-cachyos-slr"),
+          displayName: "proton-cachyos-11.0",
+          internalName: "proton-cachyos-slr",
+          source: "system",
+        },
+      ],
+    });
+
+    const wrapper = mountView();
+    const rows = wrapper.findAll("ul.list")[0]?.findAll("li") ?? [];
+    expect(rows).toHaveLength(2);
+
+    expect(rows[0]?.get(".rname").text()).toBe("GE-Proton11-16");
+    expect(rows[0]?.get(".rsub").text()).not.toContain("GE-Proton11-16");
+
+    expect(rows[1]?.get(".rname").text()).toContain("proton-cachyos-11.0");
+    expect(rows[1]?.get(".rsub").text()).toContain("proton-cachyos-slr");
+    const lock = rows[1]?.get(".rm-lock");
+    expect(lock?.find("svg").exists()).toBe(true);
+    expect(lock?.text()).not.toContain("🔒");
   });
 
   it("gibt jedem Sperrgrund eine eigene id und zeigt ihn nur am entfernbaren Knopf", () => {
@@ -200,7 +229,7 @@ describe("bekannte explizite Zuordnungen", () => {
     expect(wrapper.get('[data-testid="mapping-summary"]').text()).toContain("1 · 1 B");
   });
 
-  it("erklärt Quelle und Löschumfang neben der unveränderten Überschrift", async () => {
+  it("erklärt Quelle und Löschumfang im Installiert-Tab", async () => {
     setLocale("de");
     const scan = useScanStore();
     scan.result = scanResult({
@@ -209,9 +238,9 @@ describe("bekannte explizite Zuordnungen", () => {
       ],
     });
     const wrapper = mountView({ attachTo: document.body });
+    expect(wrapper.get("#pm-tab-installed").text()).toContain("installiert");
+    expect(wrapper.get("#pm-tab-installed").text()).toContain("1");
     const installedHeading = wrapper.get(".installed-heading");
-    expect(installedHeading.get("h3").text()).toBe("installiert 1");
-    expect(installedHeading.get("h3").find("button").exists()).toBe(false);
     expect(wrapper.get(".used").attributes("title")).toBeUndefined();
     expect(wrapper.find("button.rm").exists()).toBe(false);
     const trigger = installedHeading.get('[data-testid="explain-trigger"]');
@@ -577,8 +606,8 @@ describe("ProtonManagerView globaler Standard (F3 Teil 2)", () => {
   });
 });
 
-describe("ProtonManagerView einklappbare Hauptkategorien", () => {
-  function setupThreeSections() {
+describe("ProtonManagerView Tab-Navigation", () => {
+  function setupThreeTabs() {
     const scan = useScanStore();
     const proton = useProtonStore();
     scan.result = scanResult({
@@ -596,77 +625,108 @@ describe("ProtonManagerView einklappbare Hauptkategorien", () => {
     proton.releases = [makeRelease("GE-Proton11-5", "GE-Proton11-5-x86_64")];
   }
 
-  it("klappt installiert, Valve-Protons und GE-Releases unabhängig ein und behält den Zustand über Remount", async () => {
+  it("wechselt zwischen installiert, GE-Releases und Valve-Protons per Klick und Tastatur und behält den Tab über Remount", async () => {
     setLocale("de");
-    setupThreeSections();
+    setupThreeTabs();
 
-    const wrapper = mountView();
-    const installedToggle = wrapper.get('[data-testid="toggle-section-installed"]');
-    const builtinToggle = wrapper.get('[data-testid="toggle-section-builtin"]');
-    const releasesToggle = wrapper.get('[data-testid="toggle-section-releases"]');
+    const wrapper = mountView({ attachTo: document.body });
+    const tablist = wrapper.get('[role="tablist"]');
+    const installedTab = wrapper.get("#pm-tab-installed");
+    const releasesTab = wrapper.get("#pm-tab-releases");
+    const builtinTab = wrapper.get("#pm-tab-builtin");
+    const installedPanel = wrapper.get("#pm-panel-installed");
+    const releasesPanel = wrapper.get("#pm-panel-releases");
+    const builtinPanel = wrapper.get("#pm-panel-builtin");
 
-    expect(installedToggle.attributes("aria-expanded")).toBe("true");
-    expect(builtinToggle.attributes("aria-expanded")).toBe("true");
-    expect(releasesToggle.attributes("aria-expanded")).toBe("true");
-    expect(installedToggle.attributes("aria-controls")).toBe("proton-installed-panel");
-    expect(builtinToggle.attributes("aria-controls")).toBe("proton-builtin-panel");
-    expect(releasesToggle.attributes("aria-controls")).toBe("proton-releases-panel");
+    expect(tablist.attributes("aria-label")).toBe(t("proton.tabsLabel"));
+    expect(installedTab.attributes("role")).toBe("tab");
+    expect(releasesTab.attributes("role")).toBe("tab");
+    expect(builtinTab.attributes("role")).toBe("tab");
+    expect(installedTab.attributes("aria-selected")).toBe("true");
+    expect(releasesTab.attributes("aria-selected")).toBe("false");
+    expect(builtinTab.attributes("aria-selected")).toBe("false");
+    expect(installedTab.attributes("tabindex")).toBe("0");
+    expect(releasesTab.attributes("tabindex")).toBe("-1");
+    expect(builtinTab.attributes("tabindex")).toBe("-1");
+    expect(installedTab.attributes("aria-controls")).toBe("pm-panel-installed");
+    expect(releasesTab.attributes("aria-controls")).toBe("pm-panel-releases");
+    expect(builtinTab.attributes("aria-controls")).toBe("pm-panel-builtin");
+    expect(installedPanel.attributes("role")).toBe("tabpanel");
+    expect(installedPanel.attributes("aria-labelledby")).toBe("pm-tab-installed");
+    expect(releasesPanel.attributes("aria-labelledby")).toBe("pm-tab-releases");
+    expect(builtinPanel.attributes("aria-labelledby")).toBe("pm-tab-builtin");
 
-    expect(wrapper.get("#proton-installed-panel").attributes("style")).toBeUndefined();
-    expect(wrapper.get("#proton-builtin-panel").attributes("style")).toBeUndefined();
-    expect(wrapper.get("#proton-releases-panel").attributes("style")).toBeUndefined();
-    expect(wrapper.get("#proton-releases-heading").text()).toContain("1");
+    expect(installedPanel.attributes("style")).toBeUndefined();
+    expect(releasesPanel.attributes("style")).toContain("display: none");
+    expect(builtinPanel.attributes("style")).toContain("display: none");
+    expect(releasesTab.text()).toContain("1");
 
-    await installedToggle.trigger("click");
-    expect(installedToggle.attributes("aria-expanded")).toBe("false");
-    expect(wrapper.get("#proton-installed-panel").attributes("style")).toContain("display: none");
-    expect(wrapper.get("#proton-builtin-panel").attributes("style")).toBeUndefined();
-    expect(wrapper.get("#proton-releases-panel").attributes("style")).toBeUndefined();
+    await releasesTab.trigger("click");
+    expect(releasesTab.attributes("aria-selected")).toBe("true");
+    expect(releasesTab.attributes("tabindex")).toBe("0");
+    expect(installedTab.attributes("tabindex")).toBe("-1");
+    expect(releasesPanel.attributes("style")).toBeUndefined();
+    expect(installedPanel.attributes("style")).toContain("display: none");
 
-    await builtinToggle.trigger("click");
-    expect(builtinToggle.attributes("aria-expanded")).toBe("false");
-    expect(wrapper.get("#proton-builtin-panel").attributes("style")).toContain("display: none");
-    expect(wrapper.get("#proton-releases-panel").attributes("style")).toBeUndefined();
+    await releasesTab.trigger("keydown", { key: "ArrowRight" });
+    await wrapper.vm.$nextTick();
+    expect(builtinTab.attributes("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(builtinTab.element);
+    expect(builtinPanel.attributes("style")).toBeUndefined();
 
-    await releasesToggle.trigger("click");
-    expect(releasesToggle.attributes("aria-expanded")).toBe("false");
-    expect(wrapper.get("#proton-releases-panel").attributes("style")).toContain("display: none");
+    // Wrap-Around über ArrowLeft von installed -> builtin
+    await builtinTab.trigger("keydown", { key: "Home" });
+    await wrapper.vm.$nextTick();
+    expect(installedTab.attributes("aria-selected")).toBe("true");
+    await installedTab.trigger("keydown", { key: "ArrowLeft" });
+    await wrapper.vm.$nextTick();
+    expect(builtinTab.attributes("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(builtinTab.element);
+
+    await builtinTab.trigger("keydown", { key: "Home" });
+    await wrapper.vm.$nextTick();
+    expect(installedTab.attributes("aria-selected")).toBe("true");
+
+    await installedTab.trigger("keydown", { key: "End" });
+    await wrapper.vm.$nextTick();
+    expect(builtinTab.attributes("aria-selected")).toBe("true");
 
     wrapper.unmount();
     const remounted = mountView();
-    expect(
-      remounted.get('[data-testid="toggle-section-installed"]').attributes("aria-expanded"),
-    ).toBe("false");
-    expect(
-      remounted.get('[data-testid="toggle-section-builtin"]').attributes("aria-expanded"),
-    ).toBe("false");
-    expect(
-      remounted.get('[data-testid="toggle-section-releases"]').attributes("aria-expanded"),
-    ).toBe("false");
-    expect(remounted.get("#proton-installed-panel").attributes("style")).toContain("display: none");
-    expect(remounted.get("#proton-builtin-panel").attributes("style")).toContain("display: none");
-    expect(remounted.get("#proton-releases-panel").attributes("style")).toContain("display: none");
+    expect(remounted.get("#pm-tab-builtin").attributes("aria-selected")).toBe("true");
+    expect(remounted.get("#pm-panel-builtin").attributes("style")).toBeUndefined();
+    expect(remounted.get("#pm-panel-installed").attributes("style")).toContain("display: none");
   });
 
-  it("lässt aktive Fehlermeldungen auch bei eingeklappter Kategorie sichtbar", async () => {
+  it("zeigt verständliche Leerzustände für leere Installiert- und Builtin-Tabs", () => {
     setLocale("de");
-    setupThreeSections();
+    useScanStore().result = scanResult({
+      compatToolsInstalled: [],
+      builtinProtonsInstalled: [],
+      runtimesInstalled: [],
+    });
+
+    const wrapper = mountView();
+    expect(wrapper.get("#pm-panel-installed").text()).toContain(t("proton.installedEmpty"));
+    expect(wrapper.get("#pm-panel-builtin").text()).toContain(t("proton.builtinEmpty"));
+  });
+
+  it("trennt aktive Fehlermeldungen sauber nach ihrem jeweiligen Tab-Panel", async () => {
+    setLocale("de");
+    setupThreeTabs();
     const proton = useProtonStore();
     proton.removeError = "GE-Proton9-27: unlesbar";
     proton.loadError = "keine releases erreichbar";
 
     const wrapper = mountView();
-    await wrapper.get('[data-testid="toggle-section-installed"]').trigger("click");
-    await wrapper.get('[data-testid="toggle-section-releases"]').trigger("click");
-
-    const installedPanel = wrapper.get("#proton-installed-panel");
-    const releasesPanel = wrapper.get("#proton-releases-panel");
+    const installedPanel = wrapper.get("#pm-panel-installed");
+    const releasesPanel = wrapper.get("#pm-panel-releases");
     const removeError = wrapper.get('[data-testid="remove-error"]');
     const releasesError = wrapper.get('[data-testid="releases-error"]');
 
-    expect(installedPanel.element.contains(removeError.element)).toBe(false);
-    expect(releasesPanel.element.contains(releasesError.element)).toBe(false);
-    expect(removeError.text()).toContain("GE-Proton9-27: unlesbar");
-    expect(releasesError.text()).toContain("keine releases erreichbar");
+    expect(installedPanel.element.contains(removeError.element)).toBe(true);
+    expect(releasesPanel.element.contains(releasesError.element)).toBe(true);
+    expect(installedPanel.element.contains(releasesError.element)).toBe(false);
+    expect(releasesPanel.element.contains(removeError.element)).toBe(false);
   });
 });

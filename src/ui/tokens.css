@@ -116,7 +116,7 @@
   --sidebar-w-compact: 200px;
   --view-pad: var(--space-5);
   --content-max: 1600px;
-  --drawer-w: 420px;
+  --drawer-w: 500px;
   --dialog-w: 480px;
   --scrollbar-w: 10px;
   --z-scrim: 30;
@@ -315,6 +315,21 @@ body {
     background var(--dur-2) var(--ease-std),
     border-color var(--dur-2) var(--ease-std);
 }
+.save--ghost {
+  background: transparent;
+  border-color: var(--line);
+  color: var(--fg-1);
+}
+.save--danger {
+  background: transparent;
+  border-color: var(--error-border);
+  color: var(--danger-fg);
+}
+.save--sm {
+  min-height: var(--control-sm);
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--text-sm);
+}
 .save:disabled {
   opacity: 0.4;
   cursor: default;
@@ -326,6 +341,15 @@ body {
 .save:hover:not(:disabled) {
   background: var(--bg-3);
   border-color: var(--signal);
+}
+.save--ghost:hover:not(:disabled) {
+  background: var(--bg-2);
+  border-color: var(--signal-dim);
+  color: var(--fg-0);
+}
+.save--danger:hover:not(:disabled) {
+  background: var(--error-surface);
+  border-color: var(--error-border);
 }
 
 /* GameConfigSection, BulkConfigDialog, SelectBox (FR-4) */
@@ -388,7 +412,10 @@ body {
 }
 .used.muted {
   color: var(--fg-2);
-  border-color: var(--line);
+  border-color: transparent;
+  padding-left: 0;
+  padding-right: 0;
+  font-size: var(--text-xs);
   cursor: default;
 }
 
@@ -459,4 +486,68 @@ body {
   color: var(--fg-2);
   font-size: var(--text-sm);
   line-height: var(--leading-prose);
+}
+
+/* CleanupView, ProtonManagerView, BuiltinToolsPanel */
+.tabs {
+  display: flex;
+  gap: var(--space-2);
+  padding: 0 var(--view-pad);
+  border-bottom: 1px solid var(--line);
+  margin-bottom: var(--space-1);
+  flex: 0 0 auto;
+}
+.tab {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--fg-2);
+  cursor: pointer;
+  padding: var(--space-3) var(--space-4);
+  font-family: var(--font-body);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  margin-bottom: -1px;
+}
+.tab-count {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-weight: 400;
+  color: var(--fg-2);
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  padding: var(--space-1) var(--space-2);
+}
+.tab:hover {
+  color: var(--fg-1);
+}
+.tab:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: -2px;
+  border-radius: var(--r-sm);
+}
+.tab.on {
+  color: var(--fg-0);
+  border-bottom-color: var(--signal);
+}
+.tab.on .tab-count {
+  color: var(--fg-1);
+  border-color: var(--signal-dim);
+}
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+.empty-tab {
+  color: var(--fg-2);
+  font-size: var(--text-md);
+  padding: var(--space-5) 0;
+  margin: 0;
 }

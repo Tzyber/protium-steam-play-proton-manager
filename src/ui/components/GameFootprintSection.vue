@@ -29,30 +29,29 @@ const footprintTopics = computed<ExplainTopic[]>(() =>
 
 <template>
   <section class="footprint" data-testid="footprint-section" :aria-busy="footprintState === 'measuring'">
-    <div class="section-label-explained">
-      <h3 class="section-label">{{ t("drawer.footprintTitle") }}</h3>
-      <ExplainInfo
-        :label="t('drawer.footprintTitle')"
-        :topics="footprintTopics"
-        :context-key="appId"
-      />
+    <div class="footprint-head">
+      <div class="section-label-explained footprint-title-wrap">
+        <h3 class="section-label">{{ t("drawer.footprintTitle") }}</h3>
+        <ExplainInfo
+          :label="t('drawer.footprintTitle')"
+          :topics="footprintTopics"
+          :context-key="appId"
+        />
+      </div>
+      <button
+        class="save save--ghost save--sm"
+        data-testid="footprint-measure"
+        type="button"
+        :disabled="footprintState === 'measuring'"
+        @click="measureFootprint"
+      >
+        {{
+          footprintState === "measuring"
+            ? t("drawer.footprintMeasuring")
+            : t("drawer.footprintMeasure")
+        }}
+      </button>
     </div>
-    <p v-if="footprintState === 'idle'" class="hint">
-      {{ t("drawer.footprintExplanation") }}
-    </p>
-    <button
-      class="save footprint-measure"
-      data-testid="footprint-measure"
-      type="button"
-      :disabled="footprintState === 'measuring'"
-      @click="measureFootprint"
-    >
-      {{
-        footprintState === "measuring"
-          ? t("drawer.footprintMeasuring")
-          : t("drawer.footprintMeasure")
-      }}
-    </button>
 
     <div v-if="footprintState !== 'idle'" class="footprint-values">
       <div class="footprint-row" data-testid="footprint-game-install">
@@ -113,10 +112,20 @@ const footprintTopics = computed<ExplainTopic[]>(() =>
 </template>
 
 <style scoped>
-.footprint { margin-top: var(--space-5); }
-.footprint .section-label { margin-bottom: var(--space-3); }
-.footprint .section-label-explained .section-label { margin-bottom: 0; }
-.footprint-measure { margin-top: var(--space-3); }
+.footprint {
+  margin-top: var(--space-5);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line-soft);
+}
+.footprint-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.footprint-title-wrap { margin-bottom: 0; }
+.footprint-title-wrap .section-label { margin-bottom: 0; }
 .footprint-values { margin-top: var(--space-4); }
 .footprint-row {
   display: flex;

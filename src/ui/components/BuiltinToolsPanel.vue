@@ -3,15 +3,12 @@ import { computed } from "vue";
 import type { BuiltinProton, InstalledRuntime } from "../../core/types";
 import { sizeText } from "../format";
 import { t } from "../i18n";
-import CollapsibleSection from "./CollapsibleSection.vue";
 import ExplainInfo from "./ExplainInfo.vue";
 
 const props = defineProps<{
   builtinProtons: readonly BuiltinProton[];
   runtimes: readonly InstalledRuntime[];
 }>();
-
-const open = defineModel<boolean>("open", { default: true });
 
 const emit = defineEmits<{
   "select-tool": [internalName: string];
@@ -47,30 +44,21 @@ const entries = computed<DisplayEntry[]>(() => [
 </script>
 
 <template>
-  <CollapsibleSection
-    v-if="entries.length"
-    id="proton-builtin"
-    v-model:open="open"
-    class="builtin-panel"
-    data-testid="builtin-tools-panel"
-    :title="t('proton.steamBuiltinTitle')"
-    :count="entries.length"
-    heading-class="builtin-heading"
-    toggle-test-id="toggle-section-builtin"
-  >
-    <template #actions>
+  <div class="builtin-panel" data-testid="builtin-tools-panel">
+    <div class="panel-head">
+      <span class="panel-note">{{ t("proton.steamBuiltinTitle") }}</span>
       <ExplainInfo
         :label="t('proton.steamBuiltinTitle')"
         :topics="['explicit-mapping-count', 'steam-owned']"
       />
-    </template>
-    <ul class="builtin-list">
+    </div>
+    <ul v-if="entries.length" class="builtin-list">
       <li v-for="entry in entries" :key="entry.key">
         <div class="row">
           <div class="rmain">
             <div class="rname">{{ entry.displayName }}</div>
             <div class="rsub mono">
-              <template v-if="entry.internalName">{{ entry.internalName }} · </template>
+              <template v-if="entry.internalName && entry.internalName !== entry.displayName">{{ entry.internalName }} · </template>
               {{ sizeText(entry.sizeBytes, { missing: t("common.notMeasured"), measured: true }) }}
               <span class="tag steam">{{ t("proton.steamReadonly") }}</span>
             </div>
@@ -90,10 +78,12 @@ const entries = computed<DisplayEntry[]>(() => [
         </div>
       </li>
     </ul>
-  </CollapsibleSection>
+    <p v-else class="empty-tab">{{ t("proton.builtinEmpty") }}</p>
+  </div>
 </template>
 
 <style scoped>
+.panel-note { margin: 0; color: var(--fg-2); font-size: var(--text-sm); }
 .builtin-list { display: grid; gap: var(--space-2); list-style: none; padding: 0; margin: 0; }
 .row {
   position: relative;

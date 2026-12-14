@@ -179,6 +179,49 @@ describe("FilterBar proton-check", () => {
     await wrapper.get("button.reset").trigger("click");
     expect(lib.prefixDiffers).toBe(false);
   });
+
+  it("klappt das Filter-Panel erst auf Klick auf, zeigt aktive Filteranzahl und startet bei gesetztem Filter offen", async () => {
+    const lib = useLibraryStore();
+    const wrapper = mount(FilterBar);
+
+    const toggle = wrapper.get('[data-testid="filter-toggle"]');
+    const panel = wrapper.get("#library-filter-panel");
+    expect(toggle.attributes("aria-expanded")).toBe("false");
+    expect(toggle.attributes("aria-controls")).toBe("library-filter-panel");
+    expect(toggle.text()).toBe(t("filter.filters"));
+    expect(panel.attributes("style")).toContain("display: none");
+
+    await toggle.trigger("click");
+    expect(toggle.attributes("aria-expanded")).toBe("true");
+    expect(panel.attributes("style")).toBeUndefined();
+
+    await wrapper.get("button.tier-pill").trigger("click");
+    expect(toggle.classes()).toContain("on");
+    expect(toggle.text()).toBe(t("filter.filtersActive", { n: 1 }));
+
+    await toggle.trigger("click");
+    expect(toggle.attributes("aria-expanded")).toBe("false");
+    expect(panel.attributes("style")).toContain("display: none");
+
+    // Sprung mit bereits aktivem Filter (z. B. aus ProtonManagerView) startet offen
+    const prefiltered = mount(FilterBar);
+    expect(prefiltered.get('[data-testid="filter-toggle"]').attributes("aria-expanded")).toBe(
+      "true",
+    );
+    expect(prefiltered.get("#library-filter-panel").attributes("style")).toBeUndefined();
+
+    // Filter von außen von 0 auf > 0 gesetzt öffnet ebenfalls
+    lib.reset();
+    const reactiveWrapper = mount(FilterBar);
+    expect(reactiveWrapper.get('[data-testid="filter-toggle"]').attributes("aria-expanded")).toBe(
+      "false",
+    );
+    lib.compatTools = ["proton_9"];
+    await nextTick();
+    expect(reactiveWrapper.get('[data-testid="filter-toggle"]').attributes("aria-expanded")).toBe(
+      "true",
+    );
+  });
 });
 
 describe("FilterBar sortierung", () => {

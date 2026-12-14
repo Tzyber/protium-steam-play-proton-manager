@@ -9,7 +9,8 @@ export const playButtonStub = {
 };
 
 export const tierBadgeStub = {
-  template: '<span data-testid="tier-badge" />',
+  props: ["tier", "confidence"],
+  template: '<span data-testid="tier-badge" :data-tier="tier" />',
 };
 
 /** liste mit klick-auswahl: auch tests ohne interaktion rendern sie, tests mit

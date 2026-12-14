@@ -23,7 +23,8 @@ use crate::commands::spawn_blocking_io;
 #[cfg(target_os = "linux")]
 use crate::commands::write_gate::ensure_size;
 
-pub(crate) const DEFAULT_WINDOW_SIZE: (u32, u32) = (1280, 800);
+pub(crate) const DEFAULT_WINDOW_SIZE: (u32, u32) = (1480, 920);
+pub(crate) const MAX_INITIAL_WINDOW_SIZE: (u32, u32) = (1600, 980);
 pub(crate) const MIN_WINDOW_SIZE: (u32, u32) = (960, 600);
 
 #[cfg(target_os = "linux")]
@@ -81,6 +82,24 @@ pub(crate) fn clamp_window_size(
     (capped.0.max(min.0), capped.1.max(min.1))
 }
 
+pub(crate) fn initial_window_size(
+    saved: Option<(u32, u32)>,
+    monitor: Option<(u32, u32)>,
+) -> (u32, u32) {
+    let valid_monitor = monitor.filter(|&(w, h)| w > 0 && h > 0);
+    if let Some(size) = saved {
+        return clamp_window_size(size, MIN_WINDOW_SIZE, valid_monitor);
+    }
+    if let Some((mon_w, mon_h)) = valid_monitor {
+        let target = (
+            (mon_w.saturating_mul(85) / 100).min(MAX_INITIAL_WINDOW_SIZE.0),
+            (mon_h.saturating_mul(85) / 100).min(MAX_INITIAL_WINDOW_SIZE.1),
+        );
+        return clamp_window_size(target, MIN_WINDOW_SIZE, Some((mon_w, mon_h)));
+    }
+    clamp_window_size(DEFAULT_WINDOW_SIZE, MIN_WINDOW_SIZE, None)
+}
+
 #[cfg(target_os = "linux")]
 fn write_atomic_at(
     dir: &Path,
@@ -116,24 +135,16 @@ fn write_atomic_at(
     Ok(())
 }
 
-pub(crate) fn read_window_setting_at(dir: &Path) -> (u32, u32) {
-    let Ok(dir_fd) = fd::open_absolute_dir(dir) else {
-        return DEFAULT_WINDOW_SIZE;
-    };
-    let Ok(mut file) = fd::open_file_at(dir_fd.as_raw_fd(), OsStr::new(WINDOW_FILE_NAME)) else {
-        return DEFAULT_WINDOW_SIZE;
-    };
-    let Ok(raw) = fd::read_fd_text(&mut file, "window size", MAX_WINDOW_BYTES) else {
-        return DEFAULT_WINDOW_SIZE;
-    };
-    parse_window_size(&raw).unwrap_or(DEFAULT_WINDOW_SIZE)
+pub(crate) fn read_window_setting_at(dir: &Path) -> Option<(u32, u32)> {
+    let dir_fd = fd::open_absolute_dir(dir).ok()?;
+    let mut file = fd::open_file_at(dir_fd.as_raw_fd(), OsStr::new(WINDOW_FILE_NAME)).ok()?;
+    let raw = fd::read_fd_text(&mut file, "window size", MAX_WINDOW_BYTES).ok()?;
+    parse_window_size(&raw)
 }
 
-pub(crate) fn read_window_setting(app: &tauri::AppHandle) -> (u32, u32) {
-    match app.path().app_config_dir() {
-        Ok(dir) => read_window_setting_at(&dir),
-        Err(_) => DEFAULT_WINDOW_SIZE,
-    }
+pub(crate) fn read_window_setting(app: &tauri::AppHandle) -> Option<(u32, u32)> {
+    let dir = app.path().app_config_dir().ok()?;
+    read_window_setting_at(&dir)
 }
 
 pub(crate) fn save_window_setting_at(

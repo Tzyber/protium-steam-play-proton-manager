@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, watch } from "vue";
+import { nextTabIndex } from "../a11y";
 import CleanupActionBar from "../components/CleanupActionBar.vue";
 import CleanupNotices from "../components/CleanupNotices.vue";
 import OrphanPanel from "../components/OrphanPanel.vue";
@@ -28,15 +29,11 @@ function setTabRef(el: unknown, i: number) {
 
 /** pfeiltasten-navigation nach WAI-ARIA tabs-pattern */
 function onTabKeydown(e: KeyboardEvent, i: number) {
-  let next: number;
-  if (e.key === "ArrowRight") next = (i + 1) % TABS.length;
-  else if (e.key === "ArrowLeft") next = (i - 1 + TABS.length) % TABS.length;
-  else if (e.key === "Home") next = 0;
-  else if (e.key === "End") next = TABS.length - 1;
-  else return;
-  e.preventDefault();
+  const next = nextTabIndex(e.key, i, TABS.length);
+  if (next === null) return;
   const target = TABS[next];
   if (!target) return;
+  e.preventDefault();
   tab.value = target;
   nextTick(() => tabEls.value[next]?.focus());
 }
@@ -348,33 +345,6 @@ const tabLabel = (id: Tab) =>
 .scan-btn:disabled { opacity: 0.4; cursor: default; }
 .scan-btn:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
 
-
-/* ---- tabs ---- */
-.tabs {
-  display: flex; gap: var(--space-2);
-  padding: 0 var(--view-pad);
-  border-bottom: 1px solid var(--line);
-  margin-bottom: var(--space-1);
-  flex: 0 0 auto;
-}
-.tab {
-  display: flex; align-items: center; gap: var(--space-2);
-  background: none; border: none; border-bottom: 2px solid transparent;
-  color: var(--fg-2); cursor: pointer;
-  /* großzügige trefferfläche statt kompakter reiter (a11y) */
-  padding: var(--space-3) var(--space-4);
-  font-family: var(--font-body); font-size: var(--text-lg); font-weight: 600;
-  margin-bottom: -1px;
-}
-.tab:hover { color: var(--fg-1); }
-.tab:focus-visible { outline: 2px solid var(--signal); outline-offset: -2px; border-radius: var(--r-sm); }
-.tab.on { color: var(--fg-0); border-bottom-color: var(--signal); }
-.tab-count {
-  font-family: var(--font-mono); font-size: var(--text-sm); font-weight: 400;
-  color: var(--fg-2); background: var(--bg-2);
-  border: 1px solid var(--line); border-radius: var(--r-pill); padding: var(--space-1) var(--space-2);
-}
-.tab.on .tab-count { color: var(--fg-1); border-color: var(--signal-dim); }
 
 .panel { padding-top: var(--space-3); }
 .panel:focus-visible { outline: 2px solid var(--signal); outline-offset: 4px; border-radius: var(--r-sm); }

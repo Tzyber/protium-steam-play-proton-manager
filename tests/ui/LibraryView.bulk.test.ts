@@ -49,7 +49,7 @@ vi.mock("../../src/core/adapters/tauri", () => ({
   },
 }));
 vi.mock("../../src/ui/components/FilterBar.vue", () => ({
-  default: { template: '<div data-testid="filter-bar" />' },
+  default: { template: '<div data-testid="filter-bar"><slot name="actions" /></div>' },
 }));
 vi.mock("../../src/ui/components/GameDetailDrawer.vue", () => ({
   default: { template: '<div data-testid="game-drawer" />' },
@@ -63,6 +63,7 @@ vi.mock("../../src/ui/components/GameCard.vue", () => ({
 
 import { setLocale, t } from "../../src/ui/i18n";
 import { useConfigStore } from "../../src/ui/stores/configStore";
+import { useLibraryStore } from "../../src/ui/stores/libraryStore";
 import { useScanStore } from "../../src/ui/stores/scanStore";
 import LibraryView from "../../src/ui/views/LibraryView.vue";
 
@@ -97,6 +98,10 @@ function mountView() {
   return wrapper;
 }
 
+async function enterSelectionMode(wrapper: ReturnType<typeof mountView>) {
+  await wrapper.get('[data-testid="bulk-mode-toggle"]').trigger("click");
+}
+
 beforeEach(() => {
   setActivePinia(createPinia());
   setLocale("de");
@@ -120,8 +125,66 @@ afterEach(() => {
 });
 
 describe("LibraryView Mehrfachauswahl und Bulk-Aktionen (F3)", () => {
+  it("blendet Bulk-Leiste und Cover-Checkboxen standardmäßig aus und zeigt sie erst im Auswahlmodus", async () => {
+    const wrapper = mountView();
+
+    const modeBtn = wrapper.get('[data-testid="bulk-mode-toggle"]');
+    expect(modeBtn.attributes("aria-pressed")).toBe("false");
+    expect(modeBtn.text()).toBe(t("bulk.enterMode"));
+    expect(wrapper.find('[data-testid="bulk-action-bar"]').exists()).toBe(false);
+    expect(wrapper.findAll('[data-testid="game-select-checkbox"]')).toHaveLength(0);
+
+    await enterSelectionMode(wrapper);
+    expect(modeBtn.attributes("aria-pressed")).toBe("true");
+    expect(modeBtn.text()).toBe(t("bulk.exitMode"));
+    expect(wrapper.find('[data-testid="bulk-action-bar"]').exists()).toBe(true);
+    expect(wrapper.findAll('[data-testid="game-select-checkbox"]')).toHaveLength(2);
+
+    await wrapper.findAll('[data-testid="game-select-checkbox"]')[0]?.trigger("change");
+    await flushPromises();
+    expect(wrapper.get('[data-testid="bulk-selected-count"]').text()).toBe(
+      t("bulk.selectedCount", { n: 1 }),
+    );
+
+    await modeBtn.trigger("click");
+    expect(modeBtn.attributes("aria-pressed")).toBe("false");
+    expect(wrapper.find('[data-testid="bulk-action-bar"]').exists()).toBe(false);
+    expect(wrapper.findAll('[data-testid="game-select-checkbox"]')).toHaveLength(0);
+
+    // Beim erneuten Aktivieren ist die frühere Auswahl geleert
+    await enterSelectionMode(wrapper);
+    expect(wrapper.get('[data-testid="bulk-selected-count"]').text()).toBe(
+      t("bulk.selectedCount", { n: 0 }),
+    );
+  });
+
+  it("beendet den Auswahlmodus automatisch und leert die Auswahl, wenn Filter 0 Treffer liefern", async () => {
+    const wrapper = mountView();
+    const lib = useLibraryStore();
+
+    await enterSelectionMode(wrapper);
+    await wrapper.findAll('[data-testid="game-select-checkbox"]')[0]?.trigger("change");
+    await flushPromises();
+    expect(wrapper.get('[data-testid="bulk-selected-count"]').text()).toBe(
+      t("bulk.selectedCount", { n: 1 }),
+    );
+
+    lib.search = "nicht-vorhandenes-spiel-xyz";
+    await nextTick();
+    expect(wrapper.find('[data-testid="bulk-action-bar"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="bulk-mode-toggle"]').exists()).toBe(false);
+
+    lib.search = "";
+    await nextTick();
+    await enterSelectionMode(wrapper);
+    expect(wrapper.get('[data-testid="bulk-selected-count"]').text()).toBe(
+      t("bulk.selectedCount", { n: 0 }),
+    );
+  });
+
   it("wählt Spiele einzeln oder komplett aus und aktiviert die Aktionsleiste entsprechend", async () => {
     const wrapper = mountView();
+    await enterSelectionMode(wrapper);
 
     expect(wrapper.get('[data-testid="bulk-compat-btn"]').attributes("disabled")).toBeDefined();
     expect(wrapper.get('[data-testid="bulk-launch-btn"]').attributes("disabled")).toBeDefined();
@@ -157,6 +220,7 @@ describe("LibraryView Mehrfachauswahl und Bulk-Aktionen (F3)", () => {
   it("sperrt Startoptionen ohne steamUserId, aber lässt Proton-Bulk aktiv", async () => {
     useScanStore().result = bulkScanResult({ steamUserId: null });
     const wrapper = mountView();
+    await enterSelectionMode(wrapper);
 
     await wrapper.get('[data-testid="bulk-select-all"]').trigger("click");
     await flushPromises();
@@ -171,6 +235,7 @@ describe("LibraryView Mehrfachauswahl und Bulk-Aktionen (F3)", () => {
   it("sperrt beide Bulk-Aktionen, wenn Steam läuft oder ein Schreibvorgang aktiv ist", async () => {
     mockIsSteamRunning.mockResolvedValue(true);
     const wrapper = mountView();
+    await enterSelectionMode(wrapper);
 
     await wrapper.get('[data-testid="bulk-select-all"]').trigger("click");
     await flushPromises();
@@ -201,6 +266,7 @@ describe("LibraryView Mehrfachauswahl und Bulk-Aktionen (F3)", () => {
       .mockReturnValueOnce(firstCheck.promise)
       .mockReturnValueOnce(secondCheck.promise);
     const wrapper = mountView();
+    await enterSelectionMode(wrapper);
 
     await wrapper.get('[data-testid="bulk-select-all"]').trigger("click");
     await nextTick();
@@ -232,6 +298,7 @@ describe("LibraryView Mehrfachauswahl und Bulk-Aktionen (F3)", () => {
   it("sperrt Bulk-Aktionen fail-closed, wenn der Steam-Status nicht prüfbar ist", async () => {
     mockIsSteamRunning.mockRejectedValue(new Error("proc unreadable"));
     const wrapper = mountView();
+    await enterSelectionMode(wrapper);
 
     await wrapper.get('[data-testid="bulk-select-all"]').trigger("click");
     await flushPromises();
@@ -247,6 +314,7 @@ describe("LibraryView Mehrfachauswahl und Bulk-Aktionen (F3)", () => {
   it("führt Bulk-Compat-Änderung nach Vorschau-Bestätigung aus und räumt die Auswahl auf", async () => {
     const wrapper = mountView();
     const scan = useScanStore();
+    await enterSelectionMode(wrapper);
 
     await wrapper.get('[data-testid="bulk-select-all"]').trigger("click");
     await flushPromises();
@@ -276,14 +344,16 @@ describe("LibraryView Mehrfachauswahl und Bulk-Aktionen (F3)", () => {
       { appId: 620, toolName: "GE-Proton9-27" },
     ]);
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
-    expect(wrapper.get('[data-testid="bulk-selected-count"]').text()).toBe(
-      t("bulk.selectedCount", { n: 0 }),
+    expect(wrapper.find('[data-testid="bulk-action-bar"]').exists()).toBe(false);
+    expect(wrapper.get('[data-testid="bulk-mode-toggle"]').attributes("aria-pressed")).toBe(
+      "false",
     );
     expect(scan.result?.games.every((entry) => entry.compatTool === "GE-Proton9-27")).toBe(true);
   });
 
   it("führt Bulk-Startoptionen im append-Modus nach Vorschau-Bestätigung aus", async () => {
     const wrapper = mountView();
+    await enterSelectionMode(wrapper);
 
     await wrapper.get('[data-testid="bulk-select-all"]').trigger("click");
     await flushPromises();
@@ -317,6 +387,7 @@ describe("LibraryView Mehrfachauswahl und Bulk-Aktionen (F3)", () => {
 
   it("rendert eine zugängliche SVG-Checkbox je Karte mit ausgewähltem Status am Listenelement", async () => {
     const wrapper = mountView();
+    await enterSelectionMode(wrapper);
     const items = wrapper.findAll("li.grid-item");
     expect(items).toHaveLength(2);
 
