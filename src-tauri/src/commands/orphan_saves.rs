@@ -213,6 +213,12 @@ fn inspect_orphan_app(
                 .is_err()
                 || walk_optional_subtree(appdata_fd.as_raw_fd(), OsStr::new("Local"), &mut budget)
                     .is_err()
+                || walk_optional_subtree(
+                    appdata_fd.as_raw_fd(),
+                    OsStr::new("LocalLow"),
+                    &mut budget,
+                )
+                .is_err()
             {
                 return OrphanSaveHint::unknown(app_id, library);
             }

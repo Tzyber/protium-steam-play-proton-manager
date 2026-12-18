@@ -183,4 +183,37 @@ describe("formatError (B1)", () => {
     expect(formatError({ code: "constructor" })).toBe("unbekannt");
     expect(formatError({ code: "unknown-future-code", detail: "foo" })).toBe("unbekannt");
   });
+
+  it("formatiert spezifische write- und rename-fehlercodes verständlich in DE und EN (R1)", () => {
+    for (const loc of ["de", "en"] as const) {
+      setLocale(loc);
+      for (const code of [
+        "cross-device",
+        "no-space",
+        "permission-denied",
+        "read-only-fs",
+        "rename-unsupported",
+      ]) {
+        const msg = formatError(code);
+        expect(msg).not.toBe(t("errors.kinds.blocked"));
+        expect(msg).not.toBe(t("errors.kinds.unavailable"));
+        expect(msg).not.toBe(t("errors.kinds.unknown"));
+      }
+    }
+  });
+
+  it("löst TS-only-Fehlercodes vdf-limit, invalid-environment-snapshot und manifest-invalid-vdf spezifisch auf (C1)", () => {
+    for (const loc of ["de", "en"] as const) {
+      setLocale(loc);
+      for (const sample of [
+        "vdf-limit: too deep",
+        "invalid-environment-snapshot",
+        "manifest-invalid-vdf: unterminierter string",
+      ]) {
+        const msg = formatError(sample);
+        expect(msg).not.toBe(t("errors.kinds.unreadable"));
+        expect(msg).not.toBe(t("errors.kinds.unknown"));
+      }
+    }
+  });
 });

@@ -195,24 +195,28 @@ oberfläche auf deutsch und englisch, key-parität durch einen test abgesichert.
   übrigen festen Kandidaten unter `$HOME` zeigt; zeigt er auf ein fremdes
   Ziel und fehlt ein gültiger fester Kandidat, bricht Discovery mit
   `steam-root-symlink-unsupported` ab.
-- **Symlinks**: Root-Symlinks sind auf feste Kandidaten unter `$HOME`
-  beschränkt; Library-Pfade aus `libraryfolders.vdf` werden backendseitig
-  kanonisiert und bei jeder Environment-Leseoperation erneut gegen den
-  aktuellen Snapshot geprüft.
+- **Symlinks**:
+  - **Steam-Root:** Root-Symlinks sind auf feste Kandidaten unter `$HOME`
+    beschränkt; zeigt ein Link woandershin und fehlt ein gültiger Kandidat,
+    bricht Discovery mit `steam-root-symlink-unsupported` ab.
+  - **`steamapps`:** Ein Symlink als `<root>/steamapps` wird übersprungen
+    (ohne anderen gültigen Kandidaten: Abbruch mit `steamapps-symlink-unsupported`);
+    dasselbe gilt beim Öffnen von Library-`steamapps` und Trash-Pfaden (`O_NOFOLLOW`).
+  - **`compatibilitytools.d`:** Weder User-`compatibilitytools.d` noch
+    System-Compat-Wurzeln dürfen als Symlink oder hinter einer Symlink-Komponente
+    liegen; betroffene System-Wurzeln werden übersprungen und in der Scan-Abdeckung
+    gemeldet. Library-Pfade aus `libraryfolders.vdf` werden backendseitig
+    kanonisiert und bei jeder Environment-Leseoperation erneut gegen den
+    aktuellen Snapshot geprüft.
 
 snap (`~/snap/steam/`) ist ab 0.1.7 enthalten, aber nur gegen fixtures
 getestet. auf einem echten snap-system hat das noch niemand verifiziert.
 
 ### prefix aus dem papierkorb zurückholen
 
-protium hat bewusst **keine** wiederherstellungs-funktion. sobald ein spiel neu
-installiert ist, existiert `compatdata/<appId>` wieder, und ein automatisches
-zurückschieben müsste entscheiden, welcher stand gilt. dazu kommt, dass ein
-prefix von einer anderen proton-version stammen kann als die aktuell
-eingestellte. das sind entscheidungen für den menschen, nicht für ein tool.
+protium kann gelöschte einträge aus dem papierkorb atomar über `renameat2(RENAME_NOREPLACE)` zurück nach `compatdata/<appId>` schieben, solange das ziel noch nicht existiert (details in [SECURITY.md](SECURITY.md#papierkorb-wiederherstellung-f5-restore_trash_entry)). existiert `compatdata/<appId>` bereits (etwa nach neuinstallation), verweigert protium die wiederherstellung, damit keine zwei stände still kollidieren; ein prefix kann zudem von einer anderen proton-version stammen als aktuell gewählt.
 
-von hand ist es ein `mv`. der papierkorb liegt in derselben library, der eintrag
-heißt `compatdata_<appId>_<zeitstempel>`:
+falls nötig bleibt von hand der fallback per `mv` in derselben library (eintrag `compatdata_<appId>_<zeitstempel>`):
 
 ```sh
 cd /pfad/zur/SteamLibrary/steamapps
@@ -220,10 +224,7 @@ ls .protium-trash                       # eintrag finden
 mv .protium-trash/compatdata_1477940_1785071505657 compatdata/1477940
 ```
 
-wichtig: das ziel `compatdata/<appId>` darf nicht schon existieren. tut es das,
-hast du zwei stände. dann erst den vorhandenen wegsichern und danach
-entscheiden. steam legt einen fehlenden prefix beim nächsten spielstart selbst
-neu an, dann ohne die alten spielstände.
+wichtig: auch von hand darf das ziel `compatdata/<appId>` nicht schon existieren; sonst zuerst den vorhandenen stand wegsichern und danach entscheiden. steam legt einen fehlenden prefix beim nächsten spielstart selbst neu an, dann ohne die alten spielstände.
 
 ## stack
 
@@ -378,9 +379,7 @@ zuerst:
 
 danach, wenn es sich lohnt:
 
-- sprache und fenstergröße merken, dazu ein Sprachumschalter
 - Updates aus der Anwendung heraus
-- eine Änderung auf mehrere Spiele gleichzeitig anwenden
 - die AppImage verkleinern oder beim System-WebKit bleiben
 
 ganz zum schluss, und nur wenn überhaupt: ein Paket im AUR, damit Arch-Nutzer

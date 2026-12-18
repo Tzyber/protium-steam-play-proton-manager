@@ -84,8 +84,8 @@ const ENV_ALWAYS_DROP: [&str; 2] = ["LD_PRELOAD", "LD_LIBRARY_PATH"];
 /// GIO_MODULE_DIR, GSETTINGS_SCHEMA_DIR, GI_TYPELIB_PATH und PATH auf das
 /// mount-verzeichnis. ein browser oder steam, der das erbt, lädt die
 /// gebündelten libs/module statt der systemeigenen und stirbt lautlos, der
-/// klick tut dann scheinbar "nichts". gleiche fehlerklasse wie der
-/// LD_PRELOAD-fix in lib.rs, nur für alle übrigen vars.
+/// klick tut dann scheinbar "nichts" (gleiche fehlerklasse wie bei
+/// `LD_PRELOAD`/`LD_LIBRARY_PATH` in `ENV_ALWAYS_DROP`).
 ///
 /// pfad-LISTEN werden eintragsweise gefiltert (PATH behält /usr/bin),
 /// einzelwerte komplett entfernt. leere liste → var löschen.

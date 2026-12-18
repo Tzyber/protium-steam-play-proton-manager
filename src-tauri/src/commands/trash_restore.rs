@@ -27,16 +27,22 @@ pub struct RestoreTrashResult {
 }
 
 #[cfg(target_os = "linux")]
-fn map_dir_open_error(label: &str, error: io::Error) -> errcode::AppError {
+fn map_dir_io_error(
+    label: &str,
+    error: io::Error,
+    io_code: fn(&io::Error) -> &'static str,
+) -> errcode::AppError {
     match error.raw_os_error() {
         Some(libc::ELOOP) => errcode::AppError::new(errcode::SYMLINK_REJECTED),
         Some(libc::ENOTDIR) => errcode::AppError::new(errcode::NOT_A_DIRECTORY),
         Some(libc::ENOENT) => errcode::AppError::new(errcode::NOT_FOUND),
-        _ => errcode::AppError::with_detail(
-            errcode::code_for_io(&error),
-            format!("{label}: {error}"),
-        ),
+        _ => errcode::AppError::with_detail(io_code(&error), format!("{label}: {error}")),
     }
+}
+
+#[cfg(target_os = "linux")]
+fn map_dir_open_error(label: &str, error: io::Error) -> errcode::AppError {
+    map_dir_io_error(label, error, errcode::code_for_io)
 }
 
 #[cfg(target_os = "linux")]
@@ -248,13 +254,13 @@ fn restore_trash_entry_inner_with_hooks(
 
     let library_fd = crate::commands::fd::open_bound_root_fd(&canonical_lib, &mut || {})?;
     let steamapps_fd = crate::commands::fd::open_steamapps_fd(library_fd.as_raw_fd())
-        .map_err(|error| map_dir_open_error("cannot open steamapps", error))?;
+        .map_err(|error| map_dir_io_error("cannot open steamapps", error, errcode::code_for_io))?;
 
     // D-2: .protium-trash niemals anlegen; Quelle vor compatdata-Anlage als reales Verzeichnis belegen.
     let trash_name = OsStr::new(TRASH_DIR_NAME);
     ensure_existing_dir_entry(steamapps_fd.as_raw_fd(), trash_name, "trash dir")?;
     let trash_fd = crate::commands::fd::open_dir_at(steamapps_fd.as_raw_fd(), trash_name)
-        .map_err(|error| map_dir_open_error("cannot open trash dir", error))?;
+        .map_err(|error| map_dir_io_error("cannot open trash dir", error, errcode::code_for_io))?;
     let trash_dir = fs::File::from(trash_fd);
 
     ensure_existing_dir_entry(trash_dir.as_raw_fd(), OsStr::new(entry_name), "trash entry")?;
@@ -264,7 +270,13 @@ fn restore_trash_entry_inner_with_hooks(
     ensure_target_parent_not_symlink(steamapps_fd.as_raw_fd(), compatdata_os, "compatdata dir")?;
     let compatdata_fd =
         crate::commands::fd::open_or_create_dir_at(steamapps_fd.as_raw_fd(), compatdata_os)
-            .map_err(|error| map_dir_open_error("cannot open compatdata dir", error))?;
+            .map_err(|error| {
+                map_dir_io_error(
+                    "cannot open compatdata dir",
+                    error,
+                    errcode::code_for_write_io,
+                )
+            })?;
     let compatdata_dir = fs::File::from(compatdata_fd);
 
     before_second_steam_check();
@@ -287,7 +299,7 @@ fn restore_trash_entry_inner_with_hooks(
         Some(libc::ENOENT) => errcode::AppError::new(errcode::NOT_FOUND),
         Some(libc::ELOOP) => errcode::AppError::new(errcode::SYMLINK_REJECTED),
         _ => errcode::AppError::with_detail(
-            errcode::code_for_io(&error),
+            errcode::code_for_rename_io(&error),
             format!("cannot restore trash entry: {error}"),
         ),
     })?;

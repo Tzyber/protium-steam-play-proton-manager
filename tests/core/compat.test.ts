@@ -490,6 +490,90 @@ describe("listCompatTools", () => {
     ]);
   });
 
+  it("meldet Ordner ohne compatibilitytool.vdf oder ohne compat_tools-Eintrag als vdf-missing und steamUsable: false", async () => {
+    const entries: DirEntry[] = [
+      { name: "no-vdf", isDirectory: true, isSymlink: false },
+      { name: "empty-vdf", isDirectory: true, isSymlink: false },
+    ];
+    const fs: FileSystem = {
+      exists: vi.fn(
+        async (path: string) => !path.startsWith("/steam/compatibilitytools.d/no-vdf/"),
+      ),
+      readFile: vi.fn(async () => new Uint8Array()),
+      readDir: vi.fn(async (dir: string) => {
+        if (dir === "/steam/compatibilitytools.d") return entries;
+        return [{ name: "no-vdf", isDirectory: true, isSymlink: false }];
+      }),
+      readTextFile: vi.fn(async (path: string) => {
+        if (path.startsWith("/system/")) {
+          return `"compatibilitytools"\n{\n\t"compat_tools"\n\t{\n\t\t"no-vdf"\n\t\t{\n\t\t\t"display_name" "System Valid"\n\t\t}\n\t}\n}`;
+        }
+        return `"compatibilitytools"\n{\n\t"compat_tools"\n\t{\n\t}\n}`;
+      }),
+    };
+    let identityCount = 0;
+    const system = {
+      pathIdentity: vi.fn(async (dir: string) => {
+        identityCount += 1;
+        return { realpath: dir, dev: "1", ino: String(identityCount) };
+      }),
+      dirSize: vi.fn(async () => ({ status: "measured" as const, sizeBytes: 512 })),
+    } as unknown as System;
+
+    const mapping = new Map([
+      [620, "no-vdf"],
+      [730, "empty-vdf"],
+    ]);
+    const result = await listCompatTools(fs, system, "/steam", mapping, new Set([620, 730]), [
+      "/system",
+    ]);
+
+    expect(result.counts).toEqual({ read: 1, failed: 2 });
+    expect(result.warnings).toEqual([
+      expect.objectContaining({
+        type: "compat-tool",
+        directory: "/steam/compatibilitytools.d",
+        toolName: "no-vdf",
+        reason: "vdf-missing",
+      }),
+      expect.objectContaining({
+        type: "compat-tool",
+        directory: "/steam/compatibilitytools.d",
+        toolName: "empty-vdf",
+        reason: "vdf-missing",
+      }),
+    ]);
+    expect(result.tools).toEqual([
+      {
+        name: "no-vdf",
+        internalName: "no-vdf",
+        displayName: "no-vdf",
+        sizeBytes: 512,
+        usedBy: [],
+        source: "user",
+        steamUsable: false,
+      },
+      {
+        name: "empty-vdf",
+        internalName: "empty-vdf",
+        displayName: "empty-vdf",
+        sizeBytes: 512,
+        usedBy: [],
+        source: "user",
+        steamUsable: false,
+      },
+      {
+        name: "no-vdf",
+        internalName: "no-vdf",
+        displayName: "System Valid",
+        sizeBytes: 512,
+        usedBy: [620],
+        source: "system",
+        steamUsable: true,
+      },
+    ]);
+  });
+
   it("filtert liegengebliebene extraktionsreste im user-verzeichnis (5.2)", async () => {
     const steamRoot = "/fake/steam";
     const toolsDir = `${steamRoot}/compatibilitytools.d`;

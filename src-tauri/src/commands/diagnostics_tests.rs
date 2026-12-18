@@ -676,3 +676,14 @@ fn s13_media_segment_ohne_user_und_panic_hook_maskiert_benutzernamen() {
     assert!(content.contains("/run/media/~/Stick/file"), "{content}");
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn run_chained_calls_first_then_second() {
+    let order = std::cell::RefCell::new(Vec::new());
+    run_chained(
+        "boom",
+        |info| order.borrow_mut().push(format!("first:{info}")),
+        |info| order.borrow_mut().push(format!("second:{info}")),
+    );
+    assert_eq!(*order.borrow(), vec!["first:boom", "second:boom"]);
+}

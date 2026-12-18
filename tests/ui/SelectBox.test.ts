@@ -133,4 +133,77 @@ describe("SelectBox", () => {
       document.body.innerHTML = "";
     }
   });
+
+  it("öffnet beim klick und bei ArrowDown am ausgewählten index statt immer bei 0", async () => {
+    const threeOptions = [
+      { value: "one", label: "One" },
+      { value: "two", label: "Two" },
+      { value: "three", label: "Three" },
+    ];
+    const wrapper = mount(SelectBox, {
+      props: { modelValue: "two", options: threeOptions },
+      attachTo: document.body,
+    });
+
+    await wrapper.find("button").trigger("click");
+    let items = wrapper.findAll('[role="option"]');
+    expect(items[1]?.classes()).toContain("hl");
+
+    await wrapper.find("button").trigger("keydown", { key: "Escape" });
+    await wrapper.find("button").trigger("keydown", { key: "ArrowDown" });
+    await nextTick();
+    items = wrapper.findAll('[role="option"]');
+    expect(items[1]?.classes()).toContain("hl");
+    expect(document.activeElement).toBe(items[1]?.element);
+
+    wrapper.unmount();
+  });
+
+  it("unterstützt Home und End in der geöffneten Liste", async () => {
+    const threeOptions = [
+      { value: "one", label: "One" },
+      { value: "two", label: "Two" },
+      { value: "three", label: "Three" },
+    ];
+    const wrapper = mount(SelectBox, {
+      props: { modelValue: "two", options: threeOptions },
+      attachTo: document.body,
+    });
+
+    await wrapper.find("button").trigger("click");
+    const list = wrapper.get('[role="listbox"]');
+    await list.trigger("keydown", { key: "End" });
+    await nextTick();
+    let items = wrapper.findAll('[role="option"]');
+    expect(items[2]?.classes()).toContain("hl");
+    expect(document.activeElement).toBe(items[2]?.element);
+
+    await list.trigger("keydown", { key: "Home" });
+    await nextTick();
+    items = wrapper.findAll('[role="option"]');
+    expect(items[0]?.classes()).toContain("hl");
+    expect(document.activeElement).toBe(items[0]?.element);
+
+    wrapper.unmount();
+  });
+
+  it("bleibt bei leerer options-liste ohne negative indizes stabil", async () => {
+    const wrapper = mount(SelectBox, {
+      props: { modelValue: "", options: [] },
+      attachTo: document.body,
+    });
+    const trigger = wrapper.get("button");
+    await trigger.trigger("keydown", { key: "ArrowUp" });
+    await nextTick();
+    const list = wrapper.get('[role="listbox"]');
+    await list.trigger("keydown", { key: "ArrowDown" });
+    await list.trigger("keydown", { key: "ArrowUp" });
+    await list.trigger("keydown", { key: "Home" });
+    await list.trigger("keydown", { key: "End" });
+    await list.trigger("keydown", { key: "Enter" });
+    expect(wrapper.emitted("update:modelValue")).toBeUndefined();
+    expect(wrapper.findAll('[role="option"]')).toHaveLength(0);
+
+    wrapper.unmount();
+  });
 });

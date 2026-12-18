@@ -71,7 +71,7 @@ const emit = defineEmits<{
   </div>
 
   <div class="field">
-    <label class="k" for="launch-options" :title="t('drawer.launchOptionsHint')">{{ t("drawer.launchOptionsLabel") }}</label>
+    <label class="k" for="launch-options">{{ t("drawer.launchOptionsLabel") }}</label>
     <div class="field-row">
       <input
         id="launch-options"
@@ -79,6 +79,7 @@ const emit = defineEmits<{
         type="text"
         class="control mono"
         :placeholder="t('drawer.launchOptionsPlaceholder')"
+        aria-describedby="launch-options-hint"
         spellcheck="false"
         @keydown.enter="emit('save-launch')"
       />
@@ -91,6 +92,9 @@ const emit = defineEmits<{
         {{ saveLabel(launchState) }}
       </button>
     </div>
+    <p id="launch-options-hint" class="hint">
+      {{ t("drawer.launchOptionsHint") }}
+    </p>
     <p v-if="launchConfigUnavailable" class="hint" data-testid="launch-config-unavailable">
       {{ t("drawer.launchOptionsUnavailable") }}
     </p>

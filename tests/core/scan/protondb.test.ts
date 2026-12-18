@@ -235,4 +235,169 @@ describe("enrichProtondb", () => {
     expect(settled).toEqual([620]);
     expect(games[1]?.protonDb).toEqual({ tier: "gold", confidence: "strong" });
   });
+
+  it("überschreibt bei einzelnem Netzwerkfehler einen gesetzten Tier-Seed nicht mit unknown, bei no-report schon (C6)", async () => {
+    const { root } = await buildFakeSteam();
+    const seeded = fixtureGame({
+      appId: 620,
+      library: root,
+      protonDb: { tier: "gold", confidence: "strong" },
+    });
+    const freshNull = game(570, root);
+    const seededNoReport = fixtureGame({
+      appId: 730,
+      library: root,
+      protonDb: { tier: "silver", confidence: "strong" },
+    });
+    await enrichProtondb(
+      {
+        cache: memCache(),
+        http: {
+          async get(url: string) {
+            if (url.endsWith("/730.json")) return { status: 404, ok: false, text: "", headers: {} };
+            return { status: 500, ok: false, text: "", headers: {} };
+          },
+        },
+      },
+      [seeded, freshNull, seededNoReport],
+      0,
+    );
+
+    expect(seeded.protonDb).toEqual({ tier: "gold", confidence: "strong" });
+    expect(freshNull.protonDb).toEqual({ tier: "unknown", confidence: "unknown" });
+    expect(seededNoReport.protonDb).toEqual({ tier: "unknown", confidence: "unknown" });
+  });
+
+  it("stoppt HTTP nach 5 Fehlern in Folge, meldet Breaker einmalig und liest Rest nur noch aus Cache (C6)", async () => {
+    const { root } = await buildFakeSteam();
+    const games = [
+      game(1, root),
+      game(2, root),
+      game(3, root),
+      game(4, root),
+      game(5, root),
+      game(6, root),
+      fixtureGame({
+        appId: 7,
+        library: root,
+        protonDb: { tier: "silver", confidence: "strong" },
+      }),
+      game(8, root),
+    ];
+    const cache = memCache();
+    await cache.set(
+      "protondb:6",
+      JSON.stringify({ v: 2, tier: "platinum", confidence: "strong", fetchedAt: Date.now() }),
+    );
+    const calls: number[] = [];
+    const sleep = vi.fn(async (_ms: number) => {});
+    let breakerCount = 0;
+
+    await enrichProtondb(
+      {
+        cache,
+        http: {
+          async get(url: string) {
+            calls.push(Number(url.split("/").at(-1)?.replace(".json", "")));
+            throw new Error("offline");
+          },
+        },
+      },
+      games,
+      150,
+      {
+        sleep,
+        onBreakerTripped: () => {
+          breakerCount += 1;
+        },
+      },
+    );
+
+    expect(calls).toEqual([1, 2, 3, 4, 5]);
+    expect(breakerCount).toBe(1);
+    expect(sleep).toHaveBeenCalledTimes(4);
+    expect(games[5]?.protonDb).toEqual({ tier: "platinum", confidence: "strong" });
+    expect(games[6]?.protonDb).toEqual({ tier: "silver", confidence: "strong" });
+    expect(games[7]?.protonDb).toEqual({ tier: "unknown", confidence: "unknown" });
+  });
+
+  it("setzt Fehlerzähler bei Netzwerkerfolg zurück, aber NICHT bei reinem Cache-Treffer (C6)", async () => {
+    const { root } = await buildFakeSteam();
+    const games = [
+      game(1, root),
+      game(2, root),
+      game(3, root),
+      game(4, root), // Cache-Treffer -> darf Zähler 3 nicht zurücksetzen
+      game(5, root),
+      game(6, root), // HTTP-Fehler #5 -> Breaker muss auslösen
+      game(7, root),
+    ];
+    const cache = memCache();
+    await cache.set(
+      "protondb:4",
+      JSON.stringify({ v: 2, tier: "gold", confidence: "strong", fetchedAt: Date.now() }),
+    );
+    const calls: number[] = [];
+    let tripped = 0;
+
+    await enrichProtondb(
+      {
+        cache,
+        http: {
+          async get(url: string) {
+            calls.push(Number(url.split("/").at(-1)?.replace(".json", "")));
+            return { status: 500, ok: false, text: "", headers: {} };
+          },
+        },
+      },
+      games,
+      0,
+      { onBreakerTripped: () => (tripped += 1) },
+    );
+
+    expect(calls).toEqual([1, 2, 3, 5, 6]);
+    expect(tripped).toBe(1);
+
+    // Gegenprobe: echter HTTP-Erfolg (200 oder 404) setzt Zähler auf 0 zurück.
+    const resetGames = [
+      game(11, root),
+      game(12, root),
+      game(13, root),
+      game(14, root), // 200 -> reset
+      game(15, root),
+      game(16, root),
+      game(17, root),
+      game(18, root), // 404 -> reset
+      game(19, root),
+    ];
+    const resetCalls: number[] = [];
+    let resetTripped = 0;
+    await enrichProtondb(
+      {
+        cache: memCache(),
+        http: {
+          async get(url: string) {
+            const id = Number(url.split("/").at(-1)?.replace(".json", ""));
+            resetCalls.push(id);
+            if (id === 14) {
+              return {
+                status: 200,
+                ok: true,
+                text: JSON.stringify({ tier: "gold", confidence: "strong" }),
+                headers: {},
+              };
+            }
+            if (id === 18) return { status: 404, ok: false, text: "", headers: {} };
+            return { status: 502, ok: false, text: "", headers: {} };
+          },
+        },
+      },
+      resetGames,
+      0,
+      { onBreakerTripped: () => (resetTripped += 1) },
+    );
+
+    expect(resetCalls).toEqual([11, 12, 13, 14, 15, 16, 17, 18, 19]);
+    expect(resetTripped).toBe(0);
+  });
 });

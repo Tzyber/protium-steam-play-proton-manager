@@ -177,6 +177,27 @@ describe("scanGames", () => {
     expect(result.cleanupUnsafeLibraries).toEqual([]);
   });
 
+  it("bewahrt vdf-limit und unterminierten VDF-String als Manifest-Ursache statt manifest-missing-appstate (C1)", async () => {
+    const { root } = await buildFakeSteam();
+    await rm(join(root, "steamapps/appmanifest_9999.acf"), { force: true });
+
+    const deepOpen = Array.from({ length: 260 }, () => '"a"\n{').join("\n");
+    const deepClose = Array.from({ length: 260 }, () => "}").join("\n");
+    await writeFile(join(root, "steamapps/appmanifest_1001.acf"), `${deepOpen}\n${deepClose}`);
+    await writeFile(join(root, "steamapps/appmanifest_1002.acf"), '"AppState"\n{\n\t"appid"\t"42');
+
+    const result = await scanGames(nodeFs(), root, [root], defaultResolver, null);
+    const wDeep = result.warnings.find(
+      (warning) => warning.type === "manifest" && warning.manifestName === "appmanifest_1001.acf",
+    );
+    const wUnterminated = result.warnings.find(
+      (warning) => warning.type === "manifest" && warning.manifestName === "appmanifest_1002.acf",
+    );
+
+    expect(wDeep?.detail).toMatch(/^vdf-limit(?::|$)/);
+    expect(wUnterminated?.detail).toMatch(/^manifest-invalid-vdf:/);
+  });
+
   it("reicht ein sicheres installdir weiter und verwendet nicht den spielnamen als fallback", async () => {
     const { root, lib2 } = await buildFakeSteam();
     await writeFile(

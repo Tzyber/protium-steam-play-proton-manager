@@ -8,6 +8,7 @@ import type { CompatTool } from "../../src/core/types";
 import { customTool, game, scanResult } from "../support/factories";
 
 const saveGlobalDefaultCompatTool = vi.hoisted(() => vi.fn(async () => "written" as const));
+const prepareDelete = vi.hoisted(() => vi.fn());
 
 vi.mock("../../src/core/adapters/tauri", () => ({
   tauriPorts: {
@@ -21,6 +22,7 @@ vi.mock("../../src/core/adapters/tauri", () => ({
     system: {
       logDiagnostic: vi.fn(async () => {}),
       saveGlobalDefaultCompatTool,
+      prepareDelete,
     },
   },
 }));
@@ -64,6 +66,7 @@ beforeEach(() => {
   vi.spyOn(useProtonStore(), "init").mockResolvedValue(undefined);
   saveGlobalDefaultCompatTool.mockReset();
   saveGlobalDefaultCompatTool.mockResolvedValue("written");
+  prepareDelete.mockReset();
 });
 
 afterEach(() => {
@@ -167,6 +170,22 @@ describe("ProtonManagerView release install status", () => {
     const notManageable = installedRow;
     expect(notManageable.find(".rm-lock").exists()).toBe(true);
     expect(notManageable.find("button.rm").exists()).toBe(false);
+  });
+
+  it("listet Ordner ohne brauchbare VDF weiterhin mit Größe, Löschen und Hinweis auf Steam-Ignorierung", () => {
+    setLocale("de");
+    const scan = useScanStore();
+    scan.result = scanResult({
+      compatToolsInstalled: [
+        { ...makeInstalledTool("GE-Proton9-27"), sizeBytes: 2048, steamUsable: false },
+      ],
+    });
+
+    const wrapper = mountView();
+    const row = wrapper.get(".list li");
+    expect(row.get('[data-testid="tool-unusable"]').text()).toBe(t("proton.unusableVdf"));
+    expect(row.text()).toContain("2.0 KB");
+    expect(row.find("button.rm").exists()).toBe(true);
   });
 
   it("sperrt alle GE-entfernungen bei einer offenen dialog-reservierung", () => {
@@ -465,7 +484,9 @@ describe("ProtonManagerView Prefix-Formatstand-Beleg (F4)", () => {
     };
 
     const wrapper = mountView();
-    expect(wrapper.get(".used.muted").text()).toContain("keine bekannte explizite");
+    expect(wrapper.get(".used.muted").text()).toContain(
+      "keine bekannte explizite zuordnung installierter spiele",
+    );
     expect(wrapper.get('[data-testid="tool-prefix-count"]').text()).toContain(
       "Prefixes mit diesem Stand: 2",
     );
@@ -539,6 +560,7 @@ describe("ProtonManagerView globaler Standard (F3 Teil 2)", () => {
     expect(scan.result?.defaultCompatTool).toBe("GE-Proton9-28");
     expect(scan.result?.games[0]?.compatToolSource).toBe("default");
     expect(ui.notification?.message).toBe("globaler standard gespeichert");
+    expect(ui.notification?.kind).toBe("success");
   });
 
   it("gibt die Bestätigungsreservierung beim Abbruch frei", async () => {
@@ -728,5 +750,43 @@ describe("ProtonManagerView Tab-Navigation", () => {
     expect(releasesPanel.element.contains(releasesError.element)).toBe(true);
     expect(installedPanel.element.contains(releasesError.element)).toBe(false);
     expect(releasesPanel.element.contains(removeError.element)).toBe(false);
+  });
+
+  it("leftover removal error is visible on the releases tab", async () => {
+    setLocale("de");
+    const scan = useScanStore();
+    const proton = useProtonStore();
+    const ui = useUiStore();
+    scan.result = scanResult();
+    ui.setProtonTab("releases");
+    proton.extractLeftovers = [".protium-extract-123-abc"];
+    prepareDelete.mockRejectedValueOnce({ code: "steam-running" });
+
+    const wrapper = mountView({ attachTo: document.body });
+    await wrapper.get('[data-testid="remove-leftover"]').trigger("click");
+    await vi.waitFor(() => {
+      expect(proton.removeError).not.toBeNull();
+    });
+    await wrapper.vm.$nextTick();
+
+    const err = wrapper.get('[data-testid="leftover-remove-error"]');
+    expect(err.isVisible()).toBe(true);
+    expect(err.text()).toContain("steam läuft");
+    expect(wrapper.find('[data-testid="remove-error"]').exists()).toBe(false);
+  });
+
+  it("tab with an unseen error carries a marker", () => {
+    setLocale("de");
+    const proton = useProtonStore();
+    const ui = useUiStore();
+    ui.setProtonTab("installed");
+    proton.loadError = "keine releases erreichbar";
+
+    const wrapper = mountView();
+    const releasesTab = wrapper.get("#pm-tab-releases");
+    const describedBy = releasesTab.attributes("aria-describedby");
+    expect(describedBy).toBeTruthy();
+    expect(releasesTab.find(".tab-error-dot").exists()).toBe(true);
+    expect(releasesTab.get(`#${describedBy}`).text()).toBeTruthy();
   });
 });

@@ -14,7 +14,9 @@ import { ProtiumError } from "../errors.js";
 import {
   isCanonicalAccountId,
   isRecord,
+  isString,
   parseSafeAppId,
+  requireArrayOf,
   validNonNegativeInteger,
 } from "../guards.js";
 import type {
@@ -39,6 +41,7 @@ import type {
   System,
   TargetArch,
   TrashListing,
+  UnavailableSystemCompatDir,
   WriteResult,
 } from "../ports.js";
 import { asSkipReason, type SkippedLibrary } from "../types.js";
@@ -92,13 +95,6 @@ function invalidSnapshot(): ProtiumError {
   );
 }
 
-/** string-array oder `null` für „kein array"; fremde elemente fallen weg. */
-function parseStringArray(value: unknown): string[] | null {
-  return Array.isArray(value)
-    ? value.filter((entry): entry is string => typeof entry === "string")
-    : null;
-}
-
 /** fail-closed-platzhalter für einen snapshot, der seine discovery-fehler
  *  nicht belegt: er steht auf der wurzel und meint den ganzen scan, nicht eine
  *  einzelne library (INV-2). */
@@ -121,6 +117,25 @@ function parseUnavailableLibraries(value: unknown, steamRoot: string): SkippedLi
   return unavailableLibraries;
 }
 
+function parseUnavailableSystemCompatDirs(value: unknown): UnavailableSystemCompatDir[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw invalidSnapshot();
+  const out: UnavailableSystemCompatDir[] = [];
+  for (const entry of value) {
+    if (
+      !isRecord(entry) ||
+      typeof entry.path !== "string" ||
+      entry.path.length === 0 ||
+      typeof entry.code !== "string" ||
+      entry.code.length === 0
+    ) {
+      throw invalidSnapshot();
+    }
+    out.push({ path: entry.path, code: entry.code });
+  }
+  return out;
+}
+
 /** wire-grenze des environment-snapshots: `invoke` liefert `unknown`, und ein
  *  fremdes oder unvollständiges format darf weder pfad noch grund ungeprüft in
  *  den scan tragen (INV-7, INV-2). `generation` wird als nicht-negative ganze
@@ -133,14 +148,16 @@ export function parseEnvironmentSnapshot(raw: unknown): EnvironmentSnapshot {
   if (typeof steamRoot !== "string" || steamRoot.length === 0 || generation === null) {
     throw invalidSnapshot();
   }
-  const libraries = parseStringArray(raw.libraries);
-  if (libraries === null) throw invalidSnapshot();
+  const libraries = requireArrayOf(raw.libraries, isString);
+  const systemCompatDirs = requireArrayOf(raw.systemCompatDirs, isString);
+  if (libraries === null || systemCompatDirs === null) throw invalidSnapshot();
   return {
     generation,
     steamRoot,
     libraries,
     unavailableLibraries: parseUnavailableLibraries(raw.unavailableLibraries, steamRoot),
-    systemCompatDirs: parseStringArray(raw.systemCompatDirs) ?? [],
+    systemCompatDirs,
+    unavailableSystemCompatDirs: parseUnavailableSystemCompatDirs(raw.unavailableSystemCompatDirs),
   };
 }
 

@@ -172,6 +172,7 @@ describe("parseEnvironmentSnapshot", () => {
       libraries: ["/steam", "/games"],
       unavailableLibraries: [{ path: "/mnt/fehlt", reason: "path-missing" }],
       systemCompatDirs: ["/usr/share/steam/compatibilitytools.d"],
+      unavailableSystemCompatDirs: [],
     });
   });
 
@@ -228,10 +229,8 @@ describe("parseEnvironmentSnapshot", () => {
     },
   );
 
-  it("verwirft fremde library-elemente", () => {
-    const parsed = parseEnvironmentSnapshot(snapshot({ libraries: ["/steam", 42, null] }));
-
-    expect(parsed.libraries).toEqual(["/steam"]);
+  it("wirft bei fremden library-elementen statt sie zu filtern (C8)", () => {
+    expectInvalidSnapshot(snapshot({ libraries: ["/steam", 42, null] }));
   });
 
   it.each([undefined, -1, 1.5, "3"])("wirft bei ungültiger generation (%j)", (generation) => {
@@ -242,19 +241,38 @@ describe("parseEnvironmentSnapshot", () => {
     expect(parseEnvironmentSnapshot(snapshot({ generation: 0 })).generation).toBe(0);
   });
 
-  it("behält nur strings in systemCompatDirs", () => {
-    expect(
-      parseEnvironmentSnapshot(snapshot({ systemCompatDirs: ["/a", 42, null, "/b"] }))
-        .systemCompatDirs,
-    ).toEqual(["/a", "/b"]);
+  it("wirft bei fremden elementen in systemCompatDirs fail-closed (C8)", () => {
+    expectInvalidSnapshot(snapshot({ systemCompatDirs: ["/a", 42, null, "/b"] }));
   });
 
   it.each([undefined, "/a", 7, {}])(
-    "liefert bei ungültigen systemCompatDirs (%j) ein leeres array",
+    "wirft bei ungültigen systemCompatDirs (%j) fail-closed (C8)",
     (systemCompatDirs) => {
-      expect(parseEnvironmentSnapshot(snapshot({ systemCompatDirs })).systemCompatDirs).toEqual([]);
+      expectInvalidSnapshot(snapshot({ systemCompatDirs }));
     },
   );
+
+  it("übernimmt gültige unavailableSystemCompatDirs und lehnt defekte einträge fail-closed ab", () => {
+    const valid = [
+      { path: "/usr/local/share/steam/compatibilitytools.d", code: "symlink-rejected" },
+    ];
+    const parsed = parseEnvironmentSnapshot(snapshot({ unavailableSystemCompatDirs: valid }));
+    expect(parsed.unavailableSystemCompatDirs).toEqual(valid);
+
+    for (const bad of [
+      null,
+      "/usr/local",
+      42,
+      {},
+      [null],
+      [{ path: 42, code: "symlink-rejected" }],
+      [{ path: "", code: "symlink-rejected" }],
+      [{ path: "/usr/local/share/steam/compatibilitytools.d" }],
+      [{ path: "/usr/local/share/steam/compatibilitytools.d", code: "" }],
+    ]) {
+      expectInvalidSnapshot(snapshot({ unavailableSystemCompatDirs: bad }));
+    }
+  });
 });
 
 describe("discoverSteamEnvironment IPC", () => {
@@ -289,6 +307,7 @@ describe("discoverSteamEnvironment IPC", () => {
       libraries: ["/steam"],
       unavailableLibraries: [SENTINEL],
       systemCompatDirs: [],
+      unavailableSystemCompatDirs: [],
     });
   });
 });

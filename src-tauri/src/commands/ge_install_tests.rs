@@ -1110,3 +1110,16 @@ async fn prepare_checksum_laedt_bei_gueltigem_hash_und_verifiziert_auf_disk() {
 
     let _ = fs::remove_dir_all(&temp_dir);
 }
+
+#[test]
+fn registry_entry_cleared_when_guard_drops_during_unwind() {
+    let registry = CancelRegistry::default();
+    let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let (_cancel, _guard) = RegisteredDownload::register(&registry, "dl-unwind").unwrap();
+        panic!("simulated panic while download registered");
+    }));
+    assert!(panicked.is_err());
+
+    let (_next, _next_guard) = RegisteredDownload::register(&registry, "dl-after-panic")
+        .expect("registry muss nach Unwind wieder frei sein");
+}

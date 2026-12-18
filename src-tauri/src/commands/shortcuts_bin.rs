@@ -10,16 +10,20 @@ use std::collections::HashSet;
 /// datei den rekursiven walker den thread-stack überlaufen (abort).
 const MAX_BINARY_VDF_DEPTH: usize = 64;
 
-fn read_c_string(buf: &[u8], pos: usize) -> Result<(String, usize), errcode::AppError> {
+fn locate_c_string_end(buf: &[u8], pos: usize) -> Result<usize, errcode::AppError> {
     if pos >= buf.len() {
         return Err(errcode::AppError::with_detail(
             errcode::UNREADABLE,
             "truncated buffer while reading string",
         ));
     }
-    let end = buf[pos..].iter().position(|&b| b == 0).ok_or_else(|| {
+    buf[pos..].iter().position(|&b| b == 0).ok_or_else(|| {
         errcode::AppError::with_detail(errcode::UNREADABLE, "unterminated string in binary vdf")
-    })?;
+    })
+}
+
+fn read_c_string(buf: &[u8], pos: usize) -> Result<(String, usize), errcode::AppError> {
+    let end = locate_c_string_end(buf, pos)?;
     let s = std::str::from_utf8(&buf[pos..pos + end]).map_err(|e| {
         errcode::AppError::with_detail(
             errcode::UNREADABLE,
@@ -27,6 +31,13 @@ fn read_c_string(buf: &[u8], pos: usize) -> Result<(String, usize), errcode::App
         )
     })?;
     Ok((s.to_string(), pos + end + 1))
+}
+
+/// Überspringt einen NUL-terminierten Wertstring ohne UTF-8-Pflicht: fehlerhafte
+/// Bytes in Spielnamen oder Pfaden dürfen die AppID-Erkennung nicht blockieren.
+fn skip_c_string(buf: &[u8], pos: usize) -> Result<usize, errcode::AppError> {
+    let end = locate_c_string_end(buf, pos)?;
+    Ok(pos + end + 1)
 }
 
 fn read_u32_le(buf: &[u8], pos: usize) -> Result<(u32, usize), errcode::AppError> {
@@ -48,10 +59,7 @@ fn skip_binary_value(
 ) -> Result<usize, errcode::AppError> {
     match val_type {
         0x00 => walk_binary_map_body(buf, pos, &mut |_| {}, false, depth),
-        0x01 => {
-            let (_, next) = read_c_string(buf, pos)?;
-            Ok(next)
-        }
+        0x01 => skip_c_string(buf, pos),
         0x02 | 0x03 | 0x04 | 0x06 => {
             if pos + 4 > buf.len() {
                 return Err(errcode::AppError::with_detail(
@@ -268,5 +276,30 @@ mod tests {
         assert_eq!(ids, expected);
         // LastPlayTime (0x02, kein "appid"-key) darf nicht landen
         assert!(!ids.contains(&99999));
+    }
+
+    #[test]
+    fn binary_shortcuts_parser_skips_non_utf8_string_value() {
+        let mut bytes = Vec::new();
+        bytes.push(0x00);
+        bytes.extend_from_slice(b"shortcuts\0");
+        bytes.push(0x00);
+        bytes.extend_from_slice(b"0\0");
+        bytes.push(0x02);
+        bytes.extend_from_slice(b"appid\0");
+        bytes.extend_from_slice(&777u32.to_le_bytes());
+        bytes.push(0x01);
+        bytes.extend_from_slice(b"appname\0");
+        bytes.extend_from_slice(b"Game \xff\xfe\0");
+        bytes.push(0x08);
+        bytes.push(0x08);
+
+        let ids = parse_binary_shortcut_ids(&bytes).unwrap();
+        assert_eq!(ids, HashSet::from([777u32]));
+
+        // Fehlendes NUL-Ende im nicht-UTF-8-Stringwert bleibt ein harter Fehler.
+        let mut unterminated = bytes.clone();
+        unterminated.truncate(unterminated.len() - 3);
+        assert!(parse_binary_shortcut_ids(&unterminated).is_err());
     }
 }

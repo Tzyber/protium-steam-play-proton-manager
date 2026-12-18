@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { parseSafeAppId } from "../../src/core/guards.js";
 import { parseManifest } from "../../src/core/manifest.js";
 
 const acf = () => `"AppState"
@@ -162,13 +161,5 @@ describe("parseManifest", () => {
       '"AppState"\n{\n\t"appid"\t\t"620"\n\t"SizeOnDisk"\t\t"1e3"\n\t"SizeOnDisk"\t\t"10"\n}',
     );
     expect(m.sizeBytes).toBeUndefined();
-  });
-
-  it("akzeptiert exakt die u32-Obergrenze und verwirft den nächsten Wert", () => {
-    expect(parseSafeAppId("2147483647")).toBe(2147483647);
-    expect(parseSafeAppId("2147483648")).toBe(2147483648);
-    expect(parseSafeAppId("4294967295")).toBe(4294967295);
-    expect(parseSafeAppId("4294967296")).toBeNull();
-    expect(parseSafeAppId("999999999999999999999999")).toBeNull();
   });
 });

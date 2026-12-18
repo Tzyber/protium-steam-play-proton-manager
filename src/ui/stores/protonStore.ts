@@ -20,6 +20,7 @@ import { initListeners } from "./protonListeners";
 import { useScanStore } from "./scanStore";
 
 export type { Phase };
+export type RemoveErrorTarget = "compatTool" | "extractLeftover";
 
 export interface Job {
   tag: string;
@@ -96,6 +97,7 @@ interface State {
    *  unter der release-überschrift) und darf nicht von jedem release-refresh
    *  oder einer erfolgreichen installation gelöscht werden (A-05). */
   removeError: string | null;
+  removeErrorTarget: RemoveErrorTarget | null;
   lastFetchedAt: number | null; // letzter echter github-kontakt
   lastSource: FetchSource | null;
   jobs: Record<string, Job>; // key = release.tag
@@ -115,6 +117,7 @@ export const useProtonStore = defineStore("proton", {
     loading: false,
     loadError: null,
     removeError: null,
+    removeErrorTarget: null,
     lastFetchedAt: null,
     lastSource: null,
     jobs: {},
@@ -289,6 +292,7 @@ export const useProtonStore = defineStore("proton", {
           // ein neuer versuch ersetzt die meldung des vorigen; sie bleibt sonst
           // stehen, bis der nutzer erneut löscht (A-05).
           this.removeError = null;
+          this.removeErrorTarget = null;
           this.busyRemove = options.name;
         },
         prepareItem: async (name) => {
@@ -302,6 +306,7 @@ export const useProtonStore = defineStore("proton", {
         },
         onPrepareError: (_name, e) => {
           this.removeError = removeErrorText(e);
+          this.removeErrorTarget = options.targetType;
         },
         buildDialog: ([prepared]) => ({
           title: options.title,
@@ -310,6 +315,7 @@ export const useProtonStore = defineStore("proton", {
         afterExecute: options.afterExecute,
         onUnexpectedError: (e) => {
           this.removeError = removeErrorText(e);
+          this.removeErrorTarget = options.targetType;
         },
         onCleanup: () => {
           this.busyRemove = null;

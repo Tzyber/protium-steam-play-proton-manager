@@ -91,7 +91,11 @@ function cleanupLines(facts: SupportFacts): string[] {
     !(cleanup.incompleteDeletionsCount !== null && cleanup.incompleteDeletionsCount > 0) &&
     !cleanup.incompleteDeletionsUnreadable
   ) {
-    return [t("support.cleanupNoFindings")];
+    return [
+      cleanup.coverageState === "unchecked"
+        ? t("support.cleanupUnchecked")
+        : t("support.cleanupNoFindings"),
+    ];
   }
   const lines = [t("support.cleanupDisplayedState")];
   if (cleanup.scanInProgress) lines.push(t("support.cleanupCheckInProgress"));

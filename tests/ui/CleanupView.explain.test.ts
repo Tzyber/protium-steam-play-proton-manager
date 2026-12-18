@@ -91,7 +91,7 @@ describe("CleanupView Erklärungen", () => {
       setLocale(locale);
       const wrapper = mountView((store) => {
         store.blockedBySkipped = true;
-        store.orphanError = t("errors.scanIncomplete", { paths: "/lib" });
+        store.setOrphanError({ key: "errors.scanIncomplete", params: { paths: "/lib" } });
       });
 
       const topic = t("explain.open", { topic: t("explain.topics.cleanupBlocked.title") });
@@ -120,7 +120,7 @@ describe("CleanupView Erklärungen", () => {
   it("öffnet die Erklärung zum blockierten Bereich über den nativen Button", async () => {
     const wrapper = mountView((store) => {
       store.blockedBySkipped = true;
-      store.orphanError = t("errors.scanIncomplete", { paths: "/lib" });
+      store.setOrphanError({ key: "errors.scanIncomplete", params: { paths: "/lib" } });
     });
     const topic = t("explain.open", { topic: t("explain.topics.cleanupBlocked.title") });
     const trigger = topicTriggers(wrapper).get(topic);

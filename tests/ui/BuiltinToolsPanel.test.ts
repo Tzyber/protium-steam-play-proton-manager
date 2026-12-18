@@ -77,7 +77,7 @@ describe("BuiltinToolsPanel", () => {
     if (!p10Row) throw new Error("Proton 10.0 fehlt");
     expect(p10Row.text()).toContain("nicht gemessen");
     expect(p10Row.text()).not.toContain("0 B");
-    expect(p10Row.text()).toContain("keine bekannte explizite spielzuordnung");
+    expect(p10Row.text()).toContain("keine bekannte explizite zuordnung installierter spiele");
 
     // Wählbare Runtime: klickbare Zuordnung
     const sniperRow = rows[2];
@@ -94,7 +94,7 @@ describe("BuiltinToolsPanel", () => {
     expect(eacRow.text()).toContain("nicht gemessen");
     expect(eacRow.text()).not.toContain("0 B");
     expect(eacRow.text()).toContain("Steam-Runtime");
-    expect(eacRow.text()).not.toContain("keine bekannte explizite spielzuordnung");
+    expect(eacRow.text()).not.toContain("keine bekannte explizite zuordnung installierter spiele");
     expect(eacRow.find("button.used").exists()).toBe(false);
   });
 

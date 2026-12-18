@@ -1,7 +1,7 @@
-import { ManifestParseError } from "./errors.js";
+import { ManifestParseError, ProtiumError } from "./errors.js";
 import { errText } from "./errtext.js";
 import { NUMERIC_RE, parseSafeAppId } from "./guards.js";
-import { getVdfValue, isBlock } from "./vdfRead.js";
+import { getVdfValue, isBlock, VdfPatchError } from "./vdfRead.js";
 
 interface ManifestData {
   appId: number;
@@ -46,6 +46,10 @@ export function parseManifest(text: string): ManifestData {
       installdirRaw = getVdfValue(text, ["AppState", "installdir"]);
     }
   } catch (e) {
+    if (e instanceof ProtiumError) throw e;
+    if (e instanceof VdfPatchError) {
+      throw new ManifestParseError("manifest-invalid-vdf", e.message);
+    }
     throw new ManifestParseError("manifest-missing-appstate", errText(e));
   }
 

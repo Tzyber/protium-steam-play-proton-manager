@@ -1,6 +1,8 @@
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { deriveProtonCheck } from "../../../src/core/protoncheck.js";
+import { deriveScanCoverage } from "../../../src/core/scan/coverage.js";
 import { scanLocal } from "../../../src/core/scan/local.js";
 import { buildFakeSteam, fakeSystem, nodeFs } from "../../support/fakeSteam";
 
@@ -159,5 +161,35 @@ describe("scanLocal", () => {
     expect(result.games.find((game) => game.appId === 730)).toEqual(
       expect.objectContaining({ compatTool: "unknown", compatToolSource: "explicit" }),
     );
+  });
+
+  it("meldet unbrauchbare systemCompatDirs als compat-tool-warnung, macht coverage incomplete und vermeidet falsches tool-not-recognized (N1)", async () => {
+    const { root, environment } = await buildFakeSteam();
+    const configPath = join(root, "config", "config.vdf");
+    const config = await readFile(configPath, "utf8");
+    await writeFile(configPath, config.replace("GE-Proton9-27", "Distro-Proton-Custom"));
+
+    const unavailableDir = "/usr/local/share/steam/compatibilitytools.d";
+    const result = await scanLocal(
+      { fs: nodeFs(), system: fakeSystem() },
+      {
+        ...environment,
+        systemCompatDirs: [],
+        unavailableSystemCompatDirs: [{ path: unavailableDir, code: "symlink-rejected" }],
+      },
+    );
+
+    expect(result.compatToolCounts.failed).toBeGreaterThanOrEqual(1);
+    expect(result.warnings).toContainEqual({
+      type: "compat-tool",
+      directory: unavailableDir,
+      reason: "directory-unreadable",
+      detail: "symlink-rejected",
+    });
+
+    const scanResultFull = { steamRoot: environment.steamRoot, ...result };
+    expect(deriveScanCoverage(scanResultFull).state).toBe("incomplete");
+    const checks = deriveProtonCheck(scanResultFull);
+    expect(checks.find((c) => c.appId === 620)?.reasons ?? []).not.toContain("tool-not-recognized");
   });
 });

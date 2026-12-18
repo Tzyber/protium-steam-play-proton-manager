@@ -123,7 +123,7 @@
   --z-drawer: 40;
   --z-dialog: 50;
   --z-confirm: 60;
-  --z-toast: 60;
+  --z-toast: 70;
 
   /* elevation: auf #08090e ist ein schwarzer schatten unsichtbar, die
      silhouette trägt der inset-highlight */

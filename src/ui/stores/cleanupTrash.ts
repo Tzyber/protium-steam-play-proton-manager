@@ -292,7 +292,10 @@ export async function restoreTrashEntry(
           if (!isCurrent()) return;
           onRestored?.(entry.path);
           store.trash = store.trash.filter((e) => e.path !== entry.path);
-          useUiStore().showNotification(t("cleanup.trashRestored", { appId: entry.appId }));
+          useUiStore().showNotification(
+            t("cleanup.trashRestored", { appId: entry.appId }),
+            "success",
+          );
           const refresh = store._trashScanGeneration + 1;
           await store.scanTrash();
           if (store._trashScanGeneration !== refresh) return;

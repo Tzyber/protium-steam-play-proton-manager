@@ -44,6 +44,16 @@ pub(super) fn is_safe_path(canonical: &str) -> bool {
 pub(super) fn canonicalize_no_symlink(path: &str) -> Result<PathBuf, errcode::AppError> {
     // n-01/n-02: io-restfehler tragen die io-regel als code, die
     // symlink-ablehnung den kanonischen code statt eines rohtextes.
+    // Trailing '/' oder Punktsegmente ('.', '..') lassen lstat(path) über ein
+    // Symlink-Blatt hinweggehen; std::path::Path::components normalisiert '/.' weg,
+    // deshalb prüft der Guard die rohen Pfadsegmente auf '&str'-Ebene.
+    if (path != "/" && path.ends_with('/')) || path.split('/').any(|seg| seg == "." || seg == "..")
+    {
+        return Err(errcode::AppError::with_detail(
+            errcode::BLOCKED_LOCATION,
+            "trailing slash or dot component rejected",
+        ));
+    }
     let raw_meta = fs::symlink_metadata(path)?;
     if raw_meta.file_type().is_symlink() {
         return Err(errcode::AppError::new(errcode::SYMLINK_REJECTED));
@@ -432,5 +442,28 @@ mod tests {
             std::path::Path::new("dir"),
             std::path::Path::new("..")
         ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn canonicalize_no_symlink_rejects_trailing_slash_on_symlink() {
+        let root =
+            std::env::temp_dir().join(format!("protium-path-trailing-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let real = root.join("real");
+        let link = root.join("verweis");
+        std::fs::create_dir_all(&real).unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+
+        for suffix in ["/", "/."] {
+            let candidate = format!("{}{suffix}", link.display());
+            let err = canonicalize_no_symlink(&candidate).unwrap_err();
+            assert!(
+                err.has_code(errcode::BLOCKED_LOCATION),
+                "expected blocked-location for {candidate}, got: {err}"
+            );
+        }
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

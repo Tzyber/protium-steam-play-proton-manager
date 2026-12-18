@@ -42,6 +42,11 @@ export interface PathIdentity {
 
 export type TargetArch = "x86_64" | "aarch64";
 
+export interface UnavailableSystemCompatDir {
+  path: string;
+  code: string;
+}
+
 export interface EnvironmentSnapshot {
   generation: number;
   steamRoot: string;
@@ -49,6 +54,7 @@ export interface EnvironmentSnapshot {
   /** Discovery-Fehler des Backends; `libraries` enthält nur die erfolgreichen Pfade. */
   unavailableLibraries: SkippedLibrary[];
   systemCompatDirs: string[];
+  unavailableSystemCompatDirs?: UnavailableSystemCompatDir[];
 }
 
 /** Phase eines GE-Installationslaufs, wie sie das Backend meldet. */

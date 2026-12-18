@@ -59,6 +59,7 @@ describe("GameDetailDrawer Speicherstatus", () => {
         sizeBytes: 0,
         usedBy: [],
         source: "user",
+        steamUsable: true,
       },
       {
         name: "tool-b",
@@ -67,6 +68,7 @@ describe("GameDetailDrawer Speicherstatus", () => {
         sizeBytes: 0,
         usedBy: [],
         source: "user",
+        steamUsable: true,
       },
     ];
     return scan;
@@ -466,5 +468,19 @@ describe("GameDetailDrawer Speicherstatus", () => {
 
     expect(wrapper.get<HTMLInputElement>("#launch-options").element.value).toBe("");
     expect(wrapper.find(".blocked-explanation").exists()).toBe(false);
+  });
+
+  it("zeigt den Startoptionen-Hinweis sichtbar und verknüpft ihn per aria-describedby", () => {
+    const wrapper = mountDrawer(
+      result("available", "default", "default", null, { launchOptions: "" }),
+    );
+    const input = wrapper.get("#launch-options");
+    const hint = wrapper.get("#launch-options-hint");
+    const label = wrapper.get('label[for="launch-options"]');
+
+    expect(input.attributes("aria-describedby")).toBe("launch-options-hint");
+    expect(hint.isVisible()).toBe(true);
+    expect(hint.text()).toBe(t("drawer.launchOptionsHint"));
+    expect(label.attributes("title")).toBeUndefined();
   });
 });

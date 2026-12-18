@@ -58,9 +58,11 @@ function toggleSelectionMode() {
 }
 
 watch(
-  () => visible.value.length === 0,
-  (empty) => {
-    if (empty && selectionMode.value) {
+  () =>
+    visible.value.length === 0 &&
+    !(lib.prefixDiffers && (scan.status === "scanning" || scan.prefixMetaStatus === "loading")),
+  (shouldReset) => {
+    if (shouldReset && selectionMode.value) {
       selectionMode.value = false;
       selection.selected.clear();
     }

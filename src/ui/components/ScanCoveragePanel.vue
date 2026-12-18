@@ -26,8 +26,18 @@ const coverageTitleId = "library-coverage-title";
  *  Löschvorschau: die gemeinsame Regel liegt in `effectiveScanCoverage`, damit
  *  Panel und Support-Bericht sich nicht widersprechen (INV-2). */
 const coverageState = computed(() =>
-  scan.coverage ? effectiveScanCoverage(scan.coverage, cleanup.coverageBlocked) : "",
+  scan.coverage ? effectiveScanCoverage(scan.coverage, cleanup.coverageState) : "",
 );
+const cleanupCoverageLabel = computed(() => {
+  switch (cleanup.coverageState) {
+    case "blocked":
+      return t("library.coverageCleanupBlocked");
+    case "complete":
+      return t("library.coverageCleanupComplete");
+    case "unchecked":
+      return t("library.coverageCleanupUnchecked");
+  }
+});
 const coverageNeedsAttention = computed(
   () => coverageState.value === "limited" || coverageState.value === "incomplete",
 );
@@ -55,7 +65,7 @@ const attentionGroups = computed(() => {
     [configNeedsAttention.value, "library.coverageConfiguration"],
     [manifestNeedsAttention.value, "library.coverageManifests"],
     [toolNeedsAttention.value, "library.coverageTools"],
-    [cleanup.coverageBlocked, "library.coverageCleanup"],
+    [cleanup.coverageState === "blocked", "library.coverageCleanup"],
   ];
   return groups
     .filter(([on]) => on)
@@ -207,8 +217,9 @@ const coverageCards = computed<CoverageCard[]>(() => {
         >
           <span class="coverage-heading">
             <span v-if="coverageNeedsAttention" class="coverage-alert" aria-hidden="true">!</span>
-            <span>
+            <span class="coverage-title-wrap">
               <span :id="coverageTitleId" class="coverage-summary">{{ coverageLabel }}</span>
+              <span class="coverage-cleanup" data-testid="coverage-cleanup">{{ cleanupCoverageLabel }}</span>
               <span v-if="coverageNeedsAttention" class="coverage-context">{{ t("library.coverageLocalOnly") }}</span>
             </span>
           </span>
@@ -223,6 +234,15 @@ const coverageCards = computed<CoverageCard[]>(() => {
           :topics="['scan-coverage']"
         />
       </div>
+
+      <p
+        v-if="scan.protonDbBreakerTripped"
+        class="coverage-breaker"
+        data-testid="protondb-breaker-notice"
+        role="status"
+      >
+        {{ t("library.coverageProtonDbBreaker") }}
+      </p>
 
       <transition name="fade">
         <div
@@ -322,7 +342,10 @@ const coverageCards = computed<CoverageCard[]>(() => {
   font-size: var(--text-md);
   font-weight: 600;
 }
-.coverage-context { display: block; margin-top: var(--space-1); color: var(--fg-2); font-size: var(--text-xs); }
+.coverage-context,
+.coverage-cleanup { display: block; margin-top: var(--space-1); color: var(--fg-2); font-size: var(--text-xs); }
+.coverage--complete .coverage-summary { display: inline; }
+.coverage--complete .coverage-cleanup { display: inline; margin-top: 0; margin-left: var(--space-2); }
 .coverage--limited .coverage-action,
 .coverage--incomplete .coverage-action { color: var(--warning-text); }
 .coverage--limited .coverage-summary,
@@ -337,6 +360,14 @@ const coverageCards = computed<CoverageCard[]>(() => {
   font-weight: 600;
 }
 .coverage-chevron { font-size: var(--icon-md); line-height: 1; }
+.coverage-breaker {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--warning-border);
+  background: var(--warning-surface);
+  color: var(--warning-text);
+  font-size: var(--text-xs);
+}
 
 .coverage--complete {
   background: transparent;

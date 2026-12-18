@@ -69,6 +69,11 @@ export const de = {
     coverageLibraryUnavailable: "nicht verfügbar: {path}",
     coverageConfiguration: "steam-konfiguration",
     coverageCleanup: "cleanup-sperre",
+    coverageCleanupUnchecked: "cleanup: nicht geprüft",
+    coverageCleanupComplete: "cleanup: vollständig",
+    coverageCleanupBlocked: "cleanup: eingeschränkt",
+    coverageProtonDbBreaker:
+      "ProtonDB-Abruf nach wiederholten Fehlern für diesen Scan gestoppt (Cache-Werte bleiben aktiv).",
     coverageCompatConfig: "kompatibilitätszuordnung",
     coverageLaunchConfig: "startkonfiguration",
     coverageLaunchAccount: "gewählter account: {id}",
@@ -100,6 +105,7 @@ export const de = {
     coverageReasonPathIdentity: "pfadidentität nicht lesbar",
     coverageReasonDirectoryUnreadable: "verzeichnis nicht lesbar",
     coverageReasonSymlink: "symlink übersprungen",
+    coverageReasonVdfMissing: "compatibilitytool.vdf fehlt oder leer",
     coverageReasonVdfUnreadable: "VDF nicht lesbar",
     coverageReasonVdfInvalid: "ungültiges VDF",
     coverageReasonSizeUnreadable: "größe nicht lesbar",
@@ -107,6 +113,7 @@ export const de = {
     nothingFound: "nichts gefunden, ",
     resetFilter: "filter zurücksetzen",
     selectGame: "{name} für Massenänderung auswählen",
+    unknownApp: "App {appId}",
   },
   bulk: {
     enterMode: "Auswählen",
@@ -239,7 +246,8 @@ export const de = {
     orphanSavesFoundSingleDate: "enthält vermutlich Spielstände ({n} Datei, zuletzt {date})",
     orphanSavesFound: "enthält vermutlich Spielstände ({n} Dateien)",
     orphanSavesFoundSingle: "enthält vermutlich Spielstände ({n} Datei)",
-    orphanSavesEmpty: "keine Dateien in Standard-Spielstandordnern",
+    orphanSavesEmpty:
+      "keine Dateien in den geprüften Spielstandordnern (Documents, AppData, Saved Games)",
     orphanSavesUnknown: "Spielstände unbekannt",
     total: "Insgesamt {size}",
     partialSize: "{size} (teilweise)",
@@ -319,6 +327,7 @@ export const de = {
     loading: "lädt…",
     refreshReleases: "releases aktualisieren",
     tabsLabel: "Proton-Bereiche",
+    tabUnseenError: "enthält eine fehlermeldung",
     installed: "installiert",
     installedEmpty: "keine Kompatibilitätstools im Benutzer- oder Systempfad gefunden",
     builtinEmpty: "keine Valve-Protons oder Steam-Runtimes im Scan gefunden",
@@ -336,8 +345,9 @@ export const de = {
     steamRuntime: "Steam-Runtime",
     mappingSummary: "tools mit bekannter expliziter Zuordnung: {n} · {size}",
     distroReadonly: "distro · read-only",
+    unusableVdf: "Steam ignoriert diesen Ordner (keine compatibilitytool.vdf)",
     usedBy: "explizite spielzuordnungen: {n} →",
-    unused: "keine bekannte explizite spielzuordnung",
+    unused: "keine bekannte explizite zuordnung installierter spiele",
     prefixFormatCount: "Prefixes mit diesem Stand: {n}",
     prefixFormatNotMeasured: "Prefixes mit diesem Stand: nicht gemessen",
     removeExplicitMappings: "Explizite Zuordnungen: {n}",
@@ -635,6 +645,7 @@ export const de = {
     cleanupClearanceUnknown: "Bereinigungsfreigabe: unbekannt",
     cleanupNoFindings:
       "Bereinigung: kein Befund im vorhandenen Anzeigestand (keine Blockade, keine abgebrochene Löschung; Aktualität und Freigabe unbekannt)",
+    cleanupUnchecked: "Bereinigung: in dieser Sitzung noch nicht geprüft",
     anonymized:
       "Spielnamen und Pfade werden nicht exportiert. Steam-Libraries und Toolnamen außerhalb der Freigaberegeln erscheinen als Alias.",
     unknown: "unbekannt",
@@ -654,6 +665,8 @@ export const de = {
       steamNotFound: "Keine Steam-Installation gefunden.",
       steamRootSymlinkUnsupported:
         "Der Steam-Ordner ist ein symbolischer Link auf einen nicht unterstützten Ort.",
+      steamappsSymlinkUnsupported:
+        "Der steamapps-Ordner ist ein symbolischer Link; Protium folgt keinem verlinkten steamapps-Verzeichnis.",
       steamCheckUnavailable:
         "Steam-Status ist nicht prüfbar; Schreiben und Löschen bleiben gesperrt, ausgenommen ist nur der Papierkorb.",
       handlerUnavailable: "Kein passender System-Handler verfügbar.",
@@ -690,12 +703,21 @@ export const de = {
       notAManagedTool: "Nur von Protium verwaltete GE-Proton-Versionen können gelöscht werden.",
       writeMayHaveApplied:
         "Die Änderung wurde möglicherweise angewendet, der Abschluss ließ sich aber nicht bestätigen.",
+      crossDevice:
+        "Dieses Prefix liegt auf einem anderen Dateisystem als der Papierkorb der Library. Nichts wurde verändert.",
+      noSpace: "Nicht genügend freier Speicherplatz oder Kontingent erschöpft.",
+      permissionDenied: "Dateirechte verweigern den Schreibvorgang.",
+      readOnlyFs: "Das Dateisystem ist schreibgeschützt eingebunden.",
+      renameUnsupported: "Das Dateisystem unterstützt kein atomares Umbenennen ohne Überschreiben.",
       unverifiedRejected: "Die Installation ohne Prüfsumme wurde abgelehnt.",
       cancelled: "Der Vorgang wurde abgebrochen.",
       checksumFailed: "Die Prüfsumme konnte nicht geprüft werden.",
       downloadActive: "Ein anderer Download läuft bereits.",
       manifestMissingAppstate: "App-Manifest ohne AppState-Block.",
       manifestInvalidAppid: "App-Manifest ohne gültige App-ID.",
+      manifestInvalidVdf: "App-Manifest enthält fehlerhafte VDF-Syntax.",
+      vdfLimit: "Konfigurationsdatei überschreitet das Token- oder Tiefenlimit.",
+      invalidEnvironmentSnapshot: "Umgebungsdaten des Backends sind ungültig.",
     },
     steamRunningCleanup:
       "steam läuft gerade, bitte steam schließen und danach erneut nach verwaisten daten suchen.",

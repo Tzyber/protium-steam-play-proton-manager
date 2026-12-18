@@ -142,7 +142,7 @@ where
     )
     .map_err(|error| {
         errcode::AppError::with_detail(
-            errcode::code_for_io(&error),
+            errcode::code_for_write_io(&error),
             format!("cannot create trash dir: {error}"),
         )
     })?;
@@ -359,6 +359,111 @@ pub(super) fn open_delete_child_handle(
     let _ = delete_handle_identity(&handle)?;
     Ok(handle)
 }
+#[cfg(test)]
+thread_local! {
+    static RENAME_PROBE: std::cell::RefCell<Option<i32>> = const { std::cell::RefCell::new(None) };
+    static TRASH_DEV_PROBE: std::cell::RefCell<Option<u64>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub(super) struct RenameProbeGuard;
+
+#[cfg(test)]
+impl Drop for RenameProbeGuard {
+    fn drop(&mut self) {
+        RENAME_PROBE.with(|slot| {
+            slot.borrow_mut().take();
+        });
+    }
+}
+
+#[cfg(test)]
+pub(super) fn set_rename_probe(errno: i32) -> RenameProbeGuard {
+    RENAME_PROBE.with(|slot| {
+        *slot.borrow_mut() = Some(errno);
+    });
+    RenameProbeGuard
+}
+
+#[cfg(test)]
+pub(super) struct TrashDevProbeGuard;
+
+#[cfg(test)]
+impl Drop for TrashDevProbeGuard {
+    fn drop(&mut self) {
+        TRASH_DEV_PROBE.with(|slot| {
+            slot.borrow_mut().take();
+        });
+    }
+}
+
+#[cfg(test)]
+pub(super) fn set_trash_dev_probe(dev: u64) -> TrashDevProbeGuard {
+    TRASH_DEV_PROBE.with(|slot| {
+        *slot.borrow_mut() = Some(dev);
+    });
+    TrashDevProbeGuard
+}
+
+/// Liest die Device-ID des Papierkorb-Ziels ohne Anlegen von `.protium-trash`:
+/// existiert `.protium-trash` bereits, zählt sein `st_dev`, sonst das von `steamapps`.
+#[cfg(target_os = "linux")]
+fn trash_destination_dev(library: &Path) -> Result<u64, errcode::AppError> {
+    use std::os::fd::AsRawFd;
+
+    let library_fd = crate::commands::fd::open_bound_root_fd(library, &mut || {})?;
+    let steamapps_fd =
+        crate::commands::fd::open_steamapps_fd(library_fd.as_raw_fd()).map_err(|error| {
+            errcode::AppError::with_detail(
+                errcode::code_for_io(&error),
+                format!("cannot open steamapps: {error}"),
+            )
+        })?;
+    let dev = match crate::commands::fd::entry_snapshot_at(
+        steamapps_fd.as_raw_fd(),
+        OsStr::new(TRASH_DIR_NAME),
+    ) {
+        Ok(trash) => match trash.kind {
+            DirEntryKind::Directory => trash.identity.dev,
+            DirEntryKind::Symlink => return Err(errcode::AppError::new(errcode::SYMLINK_REJECTED)),
+            // Blockierende Nicht-Verzeichnisse an `.protium-trash` fängt später der
+            // execute-Pfad (ClaimRestoreGuard) ab; für den st_dev-Vergleich zählt dann `steamapps`.
+            DirEntryKind::Other => {
+                crate::commands::fd::fd_identity(steamapps_fd.as_raw_fd())
+                    .map_err(|error| {
+                        errcode::AppError::with_detail(
+                            errcode::code_for_io(&error),
+                            format!("cannot stat steamapps: {error}"),
+                        )
+                    })?
+                    .dev
+            }
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            crate::commands::fd::fd_identity(steamapps_fd.as_raw_fd())
+                .map_err(|error| {
+                    errcode::AppError::with_detail(
+                        errcode::code_for_io(&error),
+                        format!("cannot stat steamapps: {error}"),
+                    )
+                })?
+                .dev
+        }
+        Err(error) => {
+            return Err(errcode::AppError::with_detail(
+                errcode::code_for_io(&error),
+                format!("cannot stat trash dir: {error}"),
+            ));
+        }
+    };
+    #[cfg(test)]
+    if let Some(override_dev) = TRASH_DEV_PROBE.with(|slot| *slot.borrow()) {
+        return Ok(override_dev);
+    }
+    Ok(dev)
+}
+
 #[cfg(target_os = "linux")]
 pub(super) fn renameat2_no_replace(
     source_dir: &fs::File,
@@ -370,6 +475,10 @@ pub(super) fn renameat2_no_replace(
 
     let source_name = component_name(source_name)?;
     let target_name = component_name(target_name)?;
+    #[cfg(test)]
+    if let Some(errno) = RENAME_PROBE.with(|slot| *slot.borrow()) {
+        return Err(std::io::Error::from_raw_os_error(errno));
+    }
     let result = unsafe {
         libc::syscall(
             libc::SYS_renameat2,
@@ -467,6 +576,29 @@ fn prepare_delete_with_inspection(
         })
     {
         return Err(errcode::AppError::new(errcode::TARGET_CHANGED));
+    }
+
+    // Vor Claim und Tree-Walk: liegt compatdata/<id> auf einem eigenen Mount
+    // oder Subvolume (EXDEV), muss der Nutzer das vor Bestätigung erfahren.
+    #[cfg(target_os = "linux")]
+    {
+        let trash_bound = matches!(
+            request.target_type,
+            DeleteTargetType::GamePrefix | DeleteTargetType::Orphan
+        ) && inspection
+            .consequences
+            .iter()
+            .any(|c| c.action == crate::commands::delete_inspect::DeleteAction::Trash);
+        if trash_bound {
+            let lib_str = crate::commands::scope::library_of(&inspection.canonical_path)?;
+            let dest_dev = trash_destination_dev(Path::new(lib_str))?;
+            if inspection.dev != dest_dev {
+                return Err(errcode::AppError::with_detail(
+                    errcode::CROSS_DEVICE,
+                    "this prefix lives on a different filesystem than the library's trash",
+                ));
+            }
+        }
     }
 
     let token = generate_os_random_128()?;
@@ -836,7 +968,7 @@ fn move_claimed_compatdata_to_trash(
         restore_or_write_uncertain(
             restore,
             errcode::AppError::with_detail(
-                errcode::code_for_io(&error),
+                errcode::code_for_rename_io(&error),
                 format!("cannot move to trash: {error}"),
             ),
         )

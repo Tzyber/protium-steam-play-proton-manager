@@ -388,6 +388,22 @@ describe("fetchReleases", () => {
     expect(result.releases).toEqual([]);
   });
 
+  it("behandelt zukunfts-zeitstempel (clock skew) als cache-miss (C5)", async () => {
+    const now = 10_000_000;
+    let calls = 0;
+    const cache = memCache();
+    await cache.set(
+      "gh:ge-releases:x86_64",
+      JSON.stringify({ etag: '"v1"', fetchedAt: now + 3_600_000, body: ghBody() }),
+    );
+    const http = httpOnce({ text: ghBody(), headers: { etag: '"v2"' } }, () => calls++);
+
+    const res = await fetchReleases(http, cache, X86_64, () => now);
+
+    expect(calls).toBe(1);
+    expect(res.source).toBe("fresh");
+  });
+
   it("speichert den rohen body und parst ihn bei jedem lesen neu", async () => {
     const cache = memCache();
     await fetchReleases(

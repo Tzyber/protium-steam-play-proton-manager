@@ -44,6 +44,7 @@ const TOOL_REASON: Record<ToolWarning["reason"], Key> = {
   "path-identity": "library.coverageReasonPathIdentity",
   "directory-unreadable": "library.coverageReasonDirectoryUnreadable",
   symlink: "library.coverageReasonSymlink",
+  "vdf-missing": "library.coverageReasonVdfMissing",
   "vdf-unreadable": "library.coverageReasonVdfUnreadable",
   "vdf-invalid": "library.coverageReasonVdfInvalid",
   "size-unreadable": "library.coverageReasonSizeUnreadable",

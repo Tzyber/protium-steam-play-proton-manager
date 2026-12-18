@@ -16,7 +16,7 @@ Bekannt belegt: nicht gemessen
 Wine-Prefix: unbekannt
 Shadercache: unbekannt
 Externer Compatdata-Hinweis: unbekannt [Startoptionen]
-Bereinigung: kein Befund im vorhandenen Anzeigestand (keine Blockade, keine abgebrochene Löschung; Aktualität und Freigabe unbekannt)
+Bereinigung: in dieser Sitzung noch nicht geprüft
 
 Spielnamen und Pfade werden nicht exportiert. Steam-Libraries und Toolnamen außerhalb der Freigaberegeln erscheinen als Alias."
 `;
@@ -55,7 +55,7 @@ Known footprint: not measured
 Wine prefix: unknown
 Shader cache: unknown
 External compatdata hint: unknown [launch options]
-Cleanup: no findings in the displayed state (no blockade, no incomplete deletion; freshness and clearance unknown)
+Cleanup: not checked in this session
 
 Game names and paths are omitted. Steam libraries and tool names outside the allowlist rules are shown as aliases."
 `;

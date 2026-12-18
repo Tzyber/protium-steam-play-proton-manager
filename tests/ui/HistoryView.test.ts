@@ -264,6 +264,7 @@ describe("HistoryView", () => {
     await flushPromises();
 
     expect(useUiStore().notification?.message).toBe(t("restore.restored", { n: 2 }));
+    expect(useUiStore().notification?.kind).toBe("success");
     expect(listConfigBackups).toHaveBeenCalledTimes(2);
     expect(wrapper.find('[data-testid="restore-stub"]').exists()).toBe(false);
   });

@@ -47,6 +47,13 @@ pub(crate) enum LibraryUnavailableReason {
     ReadFailed,
 }
 
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct UnavailableSystemCompatDir {
+    pub path: String,
+    pub code: String,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct EnvironmentSnapshot {
     pub(crate) generation: u64,
@@ -54,6 +61,7 @@ pub(crate) struct EnvironmentSnapshot {
     pub(crate) libraries: Vec<PathBuf>,
     pub(crate) unavailable_libraries: Vec<LibraryUnavailable>,
     pub(crate) system_compat_dirs: Vec<PathBuf>,
+    pub(crate) unavailable_system_compat_dirs: Vec<UnavailableSystemCompatDir>,
     pub(crate) app_cache_dir: PathBuf,
     pub(crate) app_config_dir: PathBuf,
 }
@@ -89,6 +97,7 @@ pub(crate) struct EnvironmentInfo {
     pub libraries: Vec<String>,
     pub unavailable_libraries: Vec<LibraryUnavailable>,
     pub system_compat_dirs: Vec<String>,
+    pub unavailable_system_compat_dirs: Vec<UnavailableSystemCompatDir>,
 }
 
 impl EnvironmentSnapshot {
@@ -106,6 +115,7 @@ impl EnvironmentSnapshot {
             libraries,
             unavailable_libraries: Vec::new(),
             system_compat_dirs,
+            unavailable_system_compat_dirs: Vec::new(),
             app_cache_dir,
             app_config_dir,
         }
@@ -129,6 +139,7 @@ impl EnvironmentSnapshot {
                 .iter()
                 .map(|path| path.to_string_lossy().into_owned())
                 .collect(),
+            unavailable_system_compat_dirs: self.unavailable_system_compat_dirs.clone(),
         }
     }
 

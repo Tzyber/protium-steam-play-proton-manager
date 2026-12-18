@@ -20,14 +20,14 @@ describe("AppSidebar", () => {
   it("aktualisiert die navigation nach setLocale sofort ohne ansichtswechsel", async () => {
     setLocale("en");
     const wrapper = mount(AppSidebar);
-    expect(wrapper.findAll(".nav-item").map((item) => item.text())).toContain("history");
+    expect(wrapper.findAll(".nav-item").map((item) => item.text())).toContain("History");
 
     setLocale("de");
     await nextTick();
 
     const labels = wrapper.findAll(".nav-item").map((item) => item.text());
     expect(labels).toContain("Verlauf");
-    expect(labels).not.toContain("history");
+    expect(labels).not.toContain("History");
   });
 
   it("markiert die aktive ansicht und navigiert über die einträge", async () => {
@@ -82,6 +82,6 @@ describe("AppSidebar", () => {
 
     expect(getLocale()).toBe("en");
     expect(document.documentElement.lang).toBe("en");
-    expect(wrapper.findAll(".nav-item").map((item) => item.text())).toContain("history");
+    expect(wrapper.findAll(".nav-item").map((item) => item.text())).toContain("History");
   });
 });

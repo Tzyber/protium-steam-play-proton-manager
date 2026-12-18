@@ -98,7 +98,12 @@ pub(super) fn claim_delete_target(
                 });
             }
             Err(error) if error.raw_os_error() == Some(libc::EEXIST) => continue,
-            Err(error) => return Err(errcode::AppError::with_detail(errcode::UNREADABLE, error)),
+            Err(error) => {
+                return Err(errcode::AppError::with_detail(
+                    errcode::code_for_rename_io(&error),
+                    error,
+                ))
+            }
         }
     }
     Err(errcode::AppError::with_detail(

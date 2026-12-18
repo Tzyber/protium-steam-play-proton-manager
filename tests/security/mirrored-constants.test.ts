@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { BLOCKLIST, isManifestToolName } from "../../src/core/blocklist.js";
@@ -322,6 +322,7 @@ describe("TypeScript-/Rust-Spiegelwerte", () => {
       "steam-check-unavailable": "unavailable",
       "steam-not-found": "not-found",
       "steam-root-symlink-unsupported": "blocked",
+      "steamapps-symlink-unsupported": "blocked",
       "invalid-account-id": "unknown",
       "blocked-location": "blocked",
       "not-a-steam-config": "blocked",
@@ -342,6 +343,11 @@ describe("TypeScript-/Rust-Spiegelwerte", () => {
       "library-not-listed": "blocked",
       "not-a-managed-tool": "blocked",
       "write-may-have-applied": "incomplete",
+      "cross-device": "blocked",
+      "no-space": "unavailable",
+      "permission-denied": "blocked",
+      "read-only-fs": "blocked",
+      "rename-unsupported": "blocked",
       cancelled: "unavailable",
       "checksum-failed": "incomplete",
       "unverified-rejected": "blocked",
@@ -383,29 +389,65 @@ describe("TypeScript-/Rust-Spiegelwerte", () => {
   // ginge die Klasse verloren und parseError fiele beim gespeicherten Rohstring
   // der Scan-Warnungen still auf "unknown" zurueck (Detail dann ohne
   // Uebersetzung).
-  it("haelt die fuenf TS-only-Fehlercodes klassifiziert und uebersetzt (Q-03)", () => {
+  it("haelt alle TS-only-Fehlercodes klassifiziert und uebersetzt (Q-03, C1)", () => {
+    const collectSrcFiles = (dir: string): string[] => {
+      const files: string[] = [];
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) files.push(...collectSrcFiles(full));
+        else if (entry.name.endsWith(".ts") || entry.name.endsWith(".vue")) files.push(full);
+      }
+      return files;
+    };
+    const errcode = readFileSync(join(repo, "src-tauri/src/commands/errcode.rs"), "utf8");
+    const rustCodes = new Set(
+      [...errcode.matchAll(/pub\(crate\) const [A-Z0-9_]+: &str = "([a-z0-9-]+)";/g)].map(
+        (match) => match[1] ?? "",
+      ),
+    );
+    const derivedTsCodes = new Set<string>();
+    for (const file of collectSrcFiles(join(repo, "src"))) {
+      const content = readFileSync(file, "utf8");
+      for (const match of content.matchAll(
+        /new\s+ProtiumError\(\s*["'][a-z-]+["']\s*,\s*["']([a-z0-9-]+)["']/g,
+      )) {
+        const code = match[1];
+        if (code && !rustCodes.has(code)) derivedTsCodes.add(code);
+      }
+      for (const match of content.matchAll(/new\s+ManifestParseError\(\s*["']([a-z0-9-]+)["']/g)) {
+        const code = match[1];
+        if (code && !rustCodes.has(code)) derivedTsCodes.add(code);
+      }
+    }
+
     const expected: Record<string, string> = {
       "size-invalid": "incomplete",
       "size-missing": "incomplete",
       "manifest-missing-appstate": "unreadable",
       "manifest-invalid-appid": "incomplete",
+      "manifest-invalid-vdf": "unreadable",
+      "vdf-limit": "unreadable",
+      "invalid-environment-snapshot": "unreadable",
+      "no-scan-result": "not-found",
+      "no-steam-account": "not-found",
       "bulk-busy": "blocked",
     };
+    expect([...derivedTsCodes].sort()).toEqual(Object.keys(expected).sort());
 
-    setLocale("de");
-    for (const [code, kind] of Object.entries(expected)) {
-      expect(parseError(code).code, `Code ${code} fehlt in CODE_KINDS`).toBe(code);
-      expect(parseError(code).kind, `Code ${code} hat die falsche Klasse`).toBe(kind);
+    for (const loc of ["de", "en"] as const) {
+      setLocale(loc);
+      for (const [code, kind] of Object.entries(expected)) {
+        expect(parseError(code).code, `Code ${code} fehlt in CODE_KINDS`).toBe(code);
+        expect(parseError(code).kind, `Code ${code} hat die falsche Klasse`).toBe(kind);
 
-      const text = formatError(code);
-      // wie oben: der fallback ist der klassentext, der codes-eigene text ist
-      // hier nicht gepinnt (das leistet formatError.test).
-      const fallbackHint = `Code ${code} hat keinen eigenen Text (Fallback auf den Klassentext)`;
-      expect(text, fallbackHint).not.toBe(t("errors.kinds.unknown"));
+        const text = formatError(code);
+        const fallbackHint = `Code ${code} hat keinen eigenen Text (Fallback auf den Klassentext)`;
+        expect(text, fallbackHint).not.toBe(t("errors.kinds.unknown"));
 
-      // gespeicherter Rohstring, Format "code: detail" wie in den Scan-Warnungen.
-      const stored = `${code}: /pfad/zum/manifest.acf`;
-      expect(formatDetail(stored), `Detail fuer ${code} wird verworfen`).toBe(text);
+        // gespeicherter Rohstring, Format "code: detail" wie in den Scan-Warnungen.
+        const stored = `${code}: /pfad/zum/manifest.acf`;
+        expect(formatDetail(stored), `Detail fuer ${code} wird verworfen`).toBe(text);
+      }
     }
   });
 

@@ -37,6 +37,7 @@ describe("scanStore.applyGameConfig", () => {
         sizeBytes: 0,
         usedBy: [42],
         source: "user",
+        steamUsable: true,
       },
       {
         name: "GE-Proton10-1",
@@ -45,6 +46,7 @@ describe("scanStore.applyGameConfig", () => {
         sizeBytes: 0,
         usedBy: [],
         source: "user",
+        steamUsable: true,
       },
     ];
 
@@ -66,6 +68,7 @@ describe("scanStore.applyGameConfig", () => {
         sizeBytes: 0,
         usedBy: [42],
         source: "user",
+        steamUsable: true,
       },
     ];
 

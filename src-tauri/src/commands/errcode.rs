@@ -23,6 +23,7 @@ pub(crate) const STEAM_RUNNING: &str = "steam-running";
 pub(crate) const STEAM_CHECK_UNAVAILABLE: &str = "steam-check-unavailable";
 pub(crate) const STEAM_NOT_FOUND: &str = "steam-not-found";
 pub(crate) const STEAM_ROOT_SYMLINK_UNSUPPORTED: &str = "steam-root-symlink-unsupported";
+pub(crate) const STEAMAPPS_SYMLINK_UNSUPPORTED: &str = "steamapps-symlink-unsupported";
 pub(crate) const INVALID_ACCOUNT_ID: &str = "invalid-account-id";
 pub(crate) const BLOCKED_LOCATION: &str = "blocked-location";
 pub(crate) const NOT_A_STEAM_CONFIG: &str = "not-a-steam-config";
@@ -53,6 +54,11 @@ pub(crate) const NOT_A_MANAGED_TOOL: &str = "not-a-managed-tool";
 /// Änderung kann angewendet sein, darf aber nicht als "nichts passiert"
 /// dargestellt werden.
 pub(crate) const WRITE_UNCERTAIN: &str = "write-may-have-applied";
+pub(crate) const CROSS_DEVICE: &str = "cross-device";
+pub(crate) const NO_SPACE: &str = "no-space";
+pub(crate) const PERMISSION_DENIED: &str = "permission-denied";
+pub(crate) const READ_ONLY_FS: &str = "read-only-fs";
+pub(crate) const RENAME_UNSUPPORTED: &str = "rename-unsupported";
 
 pub(crate) const CANCELLED: &str = "cancelled";
 pub(crate) const CHECKSUM_FAILED: &str = "checksum-failed";
@@ -160,11 +166,35 @@ pub(crate) fn code_for_io(error: &std::io::Error) -> &'static str {
     }
 }
 
+/// Schreibpfad-Variante zu `code_for_io`: unterscheidet Dateisystem-/Rechte-
+/// Fehler (`EXDEV`, `ENOSPC`/`EDQUOT`, `EACCES`/`EPERM`, `EROFS`), ohne die
+/// Leseregeln von `code_for_io` zu verändern.
+pub(crate) fn code_for_write_io(error: &std::io::Error) -> &'static str {
+    match error.raw_os_error() {
+        Some(libc::ENOENT) => NOT_FOUND,
+        Some(libc::EXDEV) => CROSS_DEVICE,
+        Some(libc::ENOSPC | libc::EDQUOT) => NO_SPACE,
+        Some(libc::EACCES | libc::EPERM) => PERMISSION_DENIED,
+        Some(libc::EROFS) => READ_ONLY_FS,
+        _ if error.kind() == std::io::ErrorKind::NotFound => NOT_FOUND,
+        _ => UNREADABLE,
+    }
+}
+
+/// Rename-Variante für `renameat2(RENAME_NOREPLACE)`: fehlende Kernel-/FS-
+/// Unterstützung (`EINVAL`/`ENOSYS`) wird von generischen Schreibfehlern getrennt.
+pub(crate) fn code_for_rename_io(error: &std::io::Error) -> &'static str {
+    match error.raw_os_error() {
+        Some(libc::EINVAL | libc::ENOSYS) => RENAME_UNSUPPORTED,
+        _ => code_for_write_io(error),
+    }
+}
+
 /// Alle Codes dieser Datei. Die Liste ist die Vollstaendigkeitsklammer fuer
 /// die Frage "ist das ein bekannter Code?": driftet eine Konstante gegen sie,
 /// faellt das im Test `all_codes_spiegelt_jede_code_konstante_der_datei` auf.
 #[cfg_attr(not(test), allow(dead_code))]
-pub(crate) const ALL_CODES: [&str; 41] = [
+pub(crate) const ALL_CODES: [&str; 47] = [
     INVALID_APPID,
     INVALID_VALUE,
     INVALID_URL,
@@ -176,6 +206,7 @@ pub(crate) const ALL_CODES: [&str; 41] = [
     STEAM_CHECK_UNAVAILABLE,
     STEAM_NOT_FOUND,
     STEAM_ROOT_SYMLINK_UNSUPPORTED,
+    STEAMAPPS_SYMLINK_UNSUPPORTED,
     INVALID_ACCOUNT_ID,
     BLOCKED_LOCATION,
     NOT_A_STEAM_CONFIG,
@@ -196,6 +227,11 @@ pub(crate) const ALL_CODES: [&str; 41] = [
     LIBRARY_NOT_LISTED,
     NOT_A_MANAGED_TOOL,
     WRITE_UNCERTAIN,
+    CROSS_DEVICE,
+    NO_SPACE,
+    PERMISSION_DENIED,
+    READ_ONLY_FS,
+    RENAME_UNSUPPORTED,
     CANCELLED,
     CHECKSUM_FAILED,
     UNVERIFIED_REJECTED,
@@ -370,5 +406,77 @@ mod tests {
         assert!(blocked_loc.has_code(BLOCKED_LOCATION));
         assert!(!blocked_loc.has_code(BLOCKED));
         assert!(!AppError::new(NOT_FOUND).has_code(UNREADABLE));
+    }
+
+    #[test]
+    fn code_for_write_io_maps_exdev_enospc_eacces_erofs() {
+        assert_eq!(
+            code_for_write_io(&std::io::Error::from_raw_os_error(libc::ENOENT)),
+            NOT_FOUND
+        );
+        assert_eq!(
+            code_for_write_io(&std::io::Error::from_raw_os_error(libc::EXDEV)),
+            CROSS_DEVICE
+        );
+        assert_eq!(
+            code_for_write_io(&std::io::Error::from_raw_os_error(libc::ENOSPC)),
+            NO_SPACE
+        );
+        assert_eq!(
+            code_for_write_io(&std::io::Error::from_raw_os_error(libc::EDQUOT)),
+            NO_SPACE
+        );
+        assert_eq!(
+            code_for_write_io(&std::io::Error::from_raw_os_error(libc::EACCES)),
+            PERMISSION_DENIED
+        );
+        assert_eq!(
+            code_for_write_io(&std::io::Error::from_raw_os_error(libc::EPERM)),
+            PERMISSION_DENIED
+        );
+        assert_eq!(
+            code_for_write_io(&std::io::Error::from_raw_os_error(libc::EROFS)),
+            READ_ONLY_FS
+        );
+        assert_eq!(
+            code_for_write_io(&std::io::Error::from_raw_os_error(libc::EIO)),
+            UNREADABLE
+        );
+    }
+
+    #[test]
+    fn code_for_rename_io_maps_einval_enosys() {
+        assert_eq!(
+            code_for_rename_io(&std::io::Error::from_raw_os_error(libc::EINVAL)),
+            RENAME_UNSUPPORTED
+        );
+        assert_eq!(
+            code_for_rename_io(&std::io::Error::from_raw_os_error(libc::ENOSYS)),
+            RENAME_UNSUPPORTED
+        );
+        assert_eq!(
+            code_for_rename_io(&std::io::Error::from_raw_os_error(libc::EXDEV)),
+            CROSS_DEVICE
+        );
+        assert_eq!(
+            code_for_rename_io(&std::io::Error::from_raw_os_error(libc::EIO)),
+            UNREADABLE
+        );
+    }
+
+    #[test]
+    fn code_for_io_is_unchanged() {
+        assert_eq!(
+            code_for_io(&std::io::Error::from_raw_os_error(libc::ENOENT)),
+            NOT_FOUND
+        );
+        assert_eq!(
+            code_for_io(&std::io::Error::from_raw_os_error(libc::EACCES)),
+            UNREADABLE
+        );
+        assert_eq!(
+            code_for_io(&std::io::Error::from_raw_os_error(libc::EXDEV)),
+            UNREADABLE
+        );
     }
 }

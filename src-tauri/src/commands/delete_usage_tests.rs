@@ -550,3 +550,108 @@ fn shortcut_ids_for_account_deckt_filter_symlink_und_parse_ab() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn manifest_with_non_numeric_name_is_ignored() {
+    let root = wsg_fixture("non-numeric-manifest");
+    let lib = root.join("lib");
+    let steamapps = lib.join("steamapps");
+    std::fs::create_dir_all(steamapps.join("compatdata/730")).unwrap();
+    std::fs::write(
+        steamapps.join("appmanifest_620 (Kopie).acf"),
+        b"nicht gelesen",
+    )
+    .unwrap();
+
+    let found = is_app_installed_in_libraries(&[lib], 730).unwrap();
+    assert!(found.is_none(), "{found:?}");
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn manifest_filename_appid_mismatch_still_blocks() {
+    let root = wsg_fixture("manifest-mismatch-blocks");
+    let lib = root.join("lib");
+    let steamapps = lib.join("steamapps");
+    std::fs::create_dir_all(&steamapps).unwrap();
+    let mismatch = "\"AppState\"\n{\n\t\"appid\"\t\t\"730\"\n\t\"name\"\t\t\"CS2\"\n}\n";
+    std::fs::write(steamapps.join("appmanifest_731.acf"), mismatch).unwrap();
+
+    assert!(is_app_installed_in_libraries(&[lib], 730).is_err());
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn installed_target_in_other_library_still_blocks() {
+    let root = wsg_fixture("installed-other-lib-blocks");
+    let lib1 = root.join("lib1");
+    let lib2 = root.join("lib2");
+    std::fs::create_dir_all(lib1.join("steamapps/compatdata/730")).unwrap();
+    std::fs::create_dir_all(lib2.join("steamapps")).unwrap();
+    let manifest = "\"AppState\"\n{\n\t\"appid\"\t\t\"730\"\n\t\"name\"\t\t\"CS2\"\n}\n";
+    std::fs::write(lib2.join("steamapps/appmanifest_730.acf"), manifest).unwrap();
+
+    let found = is_app_installed_in_libraries(&[lib1, lib2], 730).unwrap();
+    assert_eq!(found.as_deref(), Some("CS2"));
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
+fn unreadable_manifest_still_fails_closed() {
+    let root = wsg_fixture("unreadable-manifest-blocks");
+    let lib = root.join("lib");
+    let steamapps = lib.join("steamapps");
+    std::fs::create_dir_all(&steamapps).unwrap();
+    let outside = root.join("outside.acf");
+    std::fs::write(&outside, "\"AppState\" { \"appid\" \"730\" }").unwrap();
+    std::os::unix::fs::symlink(&outside, steamapps.join("appmanifest_730.acf")).unwrap();
+
+    assert!(is_app_installed_in_libraries(&[lib], 730).is_err());
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn digit_only_invalid_manifest_name_still_fails_closed() {
+    for invalid_name in ["appmanifest_0.acf", "appmanifest_99999999999.acf"] {
+        let root = wsg_fixture("digit-only-invalid-manifest");
+        let lib = root.join("lib");
+        let steamapps = lib.join("steamapps");
+        std::fs::create_dir_all(&steamapps).unwrap();
+        std::fs::write(
+            steamapps.join(invalid_name),
+            "\"AppState\" { \"appid\" \"1\" }",
+        )
+        .unwrap();
+
+        let err = is_app_installed_in_libraries(&[lib], 730).unwrap_err();
+        assert!(err.has_code(errcode::UNREADABLE), "{invalid_name}: {err}");
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[test]
+fn non_canonical_mapping_key_still_counts_as_affected_app() {
+    let root = wsg_fixture("tool-usage-non-canonical-key");
+    let config_dir = root.join("config");
+    std::fs::create_dir_all(&config_dir).unwrap();
+    let vdf = "\"InstallConfigStore\"\n{\n\t\"Software\"\n\t{\n\t\t\"Valve\"\n\t\t{\n\t\t\t\"Steam\"\n\t\t\t{\n\t\t\t\t\"CompatToolMapping\"\n\t\t\t\t{\n\t\t\t\t\t\"0620\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"name\"\t\t\"GE-Proton9-27\"\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n";
+    std::fs::write(config_dir.join("config.vdf"), vdf).unwrap();
+
+    let canon_root = std::fs::canonicalize(&root).unwrap();
+    let root_fd = open_bound_root_fd(&canon_root, &mut || {}).unwrap();
+    let mut no_hook = |_: DeleteReadStage, _: Option<&mut std::fs::File>| {};
+    let (apps, global_default) =
+        find_apps_using_compat_tool_linux_with_hook(&root_fd, &["GE-Proton9-27"], &mut no_hook)
+            .unwrap();
+
+    assert_eq!(apps, vec![620]);
+    assert!(!global_default);
+
+    let _ = std::fs::remove_dir_all(&root);
+}

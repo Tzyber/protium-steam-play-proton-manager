@@ -57,7 +57,7 @@ function openRestore(entry: ConfigBackupEntry) {
 /** Nach dem Zurückspielen liegt ein neues Backup an; die Liste holt es. */
 function onRestored(count: number) {
   restoreEntry.value = null;
-  useUiStore().showNotification(t("restore.restored", { n: count }));
+  useUiStore().showNotification(t("restore.restored", { n: count }), "success");
   void loadSnapshots();
 }
 

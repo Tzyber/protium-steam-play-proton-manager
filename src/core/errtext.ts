@@ -11,6 +11,11 @@ function isCodedError(e: unknown): e is { code: string; detail?: unknown } {
  *  und die echte ursache weg). */
 export function errText(e: unknown): string {
   if (typeof e === "string") return e;
+  if (e instanceof ProtiumError) {
+    return typeof e.detail === "string" && e.detail.length > 0
+      ? `${e.code}: ${e.detail}`
+      : e.message;
+  }
   if (e instanceof Error) return e.message;
   if (isCodedError(e)) {
     return typeof e.detail === "string" && e.detail.length > 0 ? `${e.code}: ${e.detail}` : e.code;
@@ -39,6 +44,7 @@ const CODE_KINDS: Record<string, ProtiumErrorKind> = {
   "steam-check-unavailable": "unavailable",
   "steam-not-found": "not-found",
   "steam-root-symlink-unsupported": "blocked",
+  "steamapps-symlink-unsupported": "blocked",
   "blocked-location": "blocked",
   "not-a-steam-config": "blocked",
   "unknown-tool": "blocked",
@@ -59,6 +65,11 @@ const CODE_KINDS: Record<string, ProtiumErrorKind> = {
   "library-not-listed": "blocked",
   "not-a-managed-tool": "blocked",
   "write-may-have-applied": "incomplete",
+  "cross-device": "blocked",
+  "no-space": "unavailable",
+  "permission-denied": "blocked",
+  "read-only-fs": "blocked",
+  "rename-unsupported": "blocked",
   "unverified-rejected": "blocked",
   cancelled: "unavailable",
   "checksum-failed": "incomplete",
@@ -72,6 +83,11 @@ const CODE_KINDS: Record<string, ProtiumErrorKind> = {
   "size-missing": "incomplete",
   "manifest-missing-appstate": "unreadable",
   "manifest-invalid-appid": "incomplete",
+  "manifest-invalid-vdf": "unreadable",
+  "vdf-limit": "unreadable",
+  "invalid-environment-snapshot": "unreadable",
+  "no-scan-result": "not-found",
+  "no-steam-account": "not-found",
   "bulk-busy": "blocked",
   incomplete: "incomplete",
   unreadable: "unreadable",

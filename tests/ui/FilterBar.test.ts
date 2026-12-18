@@ -151,6 +151,7 @@ describe("FilterBar proton-check", () => {
           displayName: "GE-Proton9-27",
           usedBy: [43],
           source: "user",
+          steamUsable: true,
         },
         {
           name: "GE-Proton10-1",
@@ -158,6 +159,7 @@ describe("FilterBar proton-check", () => {
           displayName: "GE-Proton10-1",
           usedBy: [42],
           source: "user",
+          steamUsable: true,
         },
       ],
     });

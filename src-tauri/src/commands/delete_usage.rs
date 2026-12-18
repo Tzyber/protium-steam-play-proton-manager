@@ -136,6 +136,11 @@ where
             else {
                 continue;
             };
+            // Fremde Dateien (z. B. Backup-Kopien) bleiben außen vor; reine
+            // Ziffernnamen mit ungültiger ID (0, Overflow) scheitern weiter fail-closed.
+            if !crate::commands::scope::is_ascii_digits(id_part) {
+                continue;
+            }
             let file_id = crate::commands::scope::parse_app_id(id_part).map_err(|_| {
                 // F-04: der "wert" kommt aus dem dateisystem, nicht aus einer
                 // gepatchten eingabe; `invalid-value` zeigte der oberflaeche

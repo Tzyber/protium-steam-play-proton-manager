@@ -1,12 +1,10 @@
 <script setup lang="ts">
-import NotificationToast from "./NotificationToast.vue";
 import UpdateNotice from "./UpdateNotice.vue";
 </script>
 
 <template>
   <div class="notice-rail">
     <UpdateNotice />
-    <NotificationToast />
   </div>
 </template>
 

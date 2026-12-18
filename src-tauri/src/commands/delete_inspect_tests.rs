@@ -545,10 +545,10 @@ fn inspection_erlaubt_non_steam_shortcut_appid() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// F-04: eine fremde datei `appmanifest_<nichtnumerisch>.acf` ist ein
-/// dateisystem-formfehler und wird als `unreadable` gemeldet, nicht als
-/// gepatchter `invalid-value` (die oberflaeche zeigte sonst "unzulaessige
-/// zeichen" fuer eine fremde library-datei).
+/// F-04: rein numerische aber ungültige Manifest-Dateinamen (`0`, Überlauf) sind
+/// ein Dateisystem-Formfehler und werden als `unreadable` gemeldet, nicht als
+/// `invalid-value`/`invalid-appid` (fremde nicht-numerische Dateinamen wie
+/// `appmanifest_alt.acf` überliest R3 wie der Library-Scan).
 #[test]
 fn orphan_inspektion_meldet_fremden_manifestnamen_als_unreadable() {
     let root = wsg_fixture("inspect-invalid-manifest-name");
@@ -565,7 +565,7 @@ fn orphan_inspektion_meldet_fremden_manifestnamen_als_unreadable() {
         ),
     )
     .unwrap();
-    std::fs::write(steamapps.join("appmanifest_alt.acf"), "nonsense").unwrap();
+    std::fs::write(steamapps.join("appmanifest_0.acf"), "nonsense").unwrap();
 
     let error = inspect_deletion_target(
         steam.to_str().unwrap(),
@@ -1170,4 +1170,31 @@ fn inspect_game_prefix_akzeptiert_installiertes_spiel_und_schuetzt_blocklist_und
     }
 
     let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn orphan_inspect_rejects_non_canonical_app_id() {
+    let root = wsg_fixture("orphan-non-canonical-appid");
+    let steam = root.join("steam");
+    let target = steam.join("steamapps/compatdata/0123");
+    std::fs::create_dir_all(steam.join("config")).unwrap();
+    std::fs::create_dir_all(&target).unwrap();
+    let canonical_steam = std::fs::canonicalize(&steam).unwrap();
+    let vdf = format!(
+        "\"libraryfolders\" {{ \"0\" {{ \"path\" \"{}\" }} }}",
+        canonical_steam.display()
+    );
+    std::fs::write(canonical_steam.join("config/libraryfolders.vdf"), vdf).unwrap();
+
+    let scope = move |path: &Path| path.starts_with(&canonical_steam);
+    let err = inspect_deletion_target(
+        steam.to_str().unwrap(),
+        DeleteTargetType::Orphan,
+        target.to_str().unwrap(),
+        &scope,
+    )
+    .unwrap_err();
+    assert!(err.has_code(errcode::INVALID_VALUE), "{err}");
+
+    let _ = std::fs::remove_dir_all(&root);
 }

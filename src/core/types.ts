@@ -84,6 +84,7 @@ export type ScanWarning =
         | "path-identity"
         | "directory-unreadable"
         | "symlink"
+        | "vdf-missing"
         | "vdf-unreadable"
         | "vdf-invalid"
         | "size-unreadable";
@@ -173,6 +174,9 @@ export interface CompatTool {
   sizeBytes?: number;
   usedBy: number[]; // appIds, die dieses tool via mapping nutzen
   source: "user" | "system"; // system = distro-dir (/usr/share/…), read-only
+  /** false, wenn compatibilitytool.vdf fehlt oder keinen compat_tools-Eintrag enthält:
+   *  Steam ignoriert den Ordner, im Proton-Manager bleibt er aber zum Prüfen/Löschen sichtbar. */
+  steamUsable: boolean;
 }
 
 export interface ScanResult {

@@ -230,6 +230,18 @@ describe("buildBackupDiff (compat)", () => {
     ]);
   });
 
+  it("markiert unbrauchbare compat-tools (steamUsable: false) als toolMissing", () => {
+    const unusable = { ...customTool("no-vdf"), steamUsable: false };
+    const scan = scanResult({ compatToolsInstalled: [unusable] });
+    const diff = buildBackupDiff(
+      configValues({ globalDefault: "no-vdf", compatMappings: { "620": "no-vdf" } }),
+      scan,
+    );
+
+    expect(diff.globalDefault?.toolMissing).toBe(true);
+    expect(diff.rows[0]?.toolMissing).toBe(true);
+  });
+
   it("kennt jede Zeile nach AppID aufsteigend sortiert", () => {
     const diff = buildBackupDiff(
       configValues({ compatMappings: { "730": "GE-Proton9-27", "620": "GE-Proton9-27" } }),

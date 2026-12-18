@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
 import { version as packageVersion } from "../../package.json";
 import { game, scanResult } from "../support/factories";
+import { readRepoFile } from "../support/themeTokens";
 
 const mockCheckForUpdate = vi.hoisted(() => vi.fn());
 const mockOpenExternal = vi.hoisted(() => vi.fn());
@@ -229,6 +230,30 @@ describe("App modal background", () => {
     expect(ui.selectedAppId).toBeNull();
     expect(ui.inertMain).toBe(false);
   });
+
+  it("hält toast außerhalb des inert-bereichs, solange der drawer offen ist", async () => {
+    const ui = useUiStore();
+    const scan = useScanStore();
+    scan.result = scanResult({ games: [game({ appId: 620 })] });
+    ui.selectedAppId = 620;
+    mountApp({ attachTo: document.body });
+    ui.showNotification("x");
+    await nextTick();
+
+    expect(document.querySelector(".app-background")?.hasAttribute("inert")).toBe(true);
+    const toast = document.querySelector(".toast");
+    expect(toast).not.toBeNull();
+    expect(toast?.closest("[inert]")).toBeNull();
+  });
+
+  it("legt --z-toast über --z-confirm in tokens.css", () => {
+    const css = readRepoFile("src/ui/tokens.css");
+    const zToast = Number(css.match(/--z-toast:\s*(\d+)\s*;/)?.[1]);
+    const zConfirm = Number(css.match(/--z-confirm:\s*(\d+)\s*;/)?.[1]);
+    expect(Number.isFinite(zToast)).toBe(true);
+    expect(Number.isFinite(zConfirm)).toBe(true);
+    expect(zToast).toBeGreaterThan(zConfirm);
+  });
 });
 
 describe("App update-hinweis", () => {
@@ -287,16 +312,20 @@ describe("App Fehler kopieren", () => {
     });
     try {
       useUiStore().showNotification("kein platz");
-      const wrapper = mountApp();
+      mountApp({ attachTo: document.body });
 
-      await wrapper.get(".note-copy").trigger("click");
+      const copyButton = document.querySelector<HTMLButtonElement>(".toast .note-copy");
+      expect(copyButton).not.toBeNull();
+      copyButton?.click();
       await flushPromises();
 
       // der knopf kopiert weiterhin: name = aktion, nicht der fehlertext
-      const button = wrapper.get(".note-copy");
-      expect(button.attributes("aria-label")).toBe("app.copyError");
-      expect(button.text()).toBe("⚠");
-      expect(wrapper.get(".sr-only[role='alert']").text()).toBe("app.copyFailed");
+      const button = document.querySelector<HTMLButtonElement>(".toast .note-copy");
+      expect(button?.getAttribute("aria-label")).toBe("app.copyError");
+      expect(button?.textContent?.trim()).toBe("⚠");
+      expect(document.querySelector(".toast .sr-only[role='alert']")?.textContent).toBe(
+        "app.copyFailed",
+      );
     } finally {
       if (previousClipboard) Object.defineProperty(navigator, "clipboard", previousClipboard);
     }
@@ -310,14 +339,16 @@ describe("App Fehler kopieren", () => {
     });
     try {
       useUiStore().showNotification("kein platz");
-      const wrapper = mountApp();
+      mountApp({ attachTo: document.body });
 
-      await wrapper.get(".note-copy").trigger("click");
+      const copyButton = document.querySelector<HTMLButtonElement>(".toast .note-copy");
+      expect(copyButton).not.toBeNull();
+      copyButton?.click();
       await flushPromises();
 
-      const button = wrapper.get(".note-copy");
-      expect(button.attributes("aria-label")).toBe("app.copied");
-      expect(button.text()).toBe("✓");
+      const button = document.querySelector<HTMLButtonElement>(".toast .note-copy");
+      expect(button?.getAttribute("aria-label")).toBe("app.copied");
+      expect(button?.textContent?.trim()).toBe("✓");
     } finally {
       if (previousClipboard) Object.defineProperty(navigator, "clipboard", previousClipboard);
     }

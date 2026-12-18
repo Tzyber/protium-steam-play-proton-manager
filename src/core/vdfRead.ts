@@ -3,10 +3,10 @@
 
 import { ProtiumError } from "./errors.js";
 import { errText } from "./errtext.js";
+import { parseSafeAppId } from "./guards.js";
 import { tokenizeVdf, type VdfToken } from "./vdfTokenizer.js";
 
-/** strukturbruch im VDF. der export dient nur den tests: produktiv wird der
- *  fehler nie per `instanceof` gefangen, sondern über `errText` klassifiziert (K-13). */
+/** strukturbruch im VDF (wird im manifest-leser gezielt als `manifest-invalid-vdf` abgebildet). */
 export class VdfPatchError extends Error {
   constructor(message: string) {
     super(message);
@@ -41,7 +41,7 @@ function tokenize(text: string): VdfToken[] {
   return tokens;
 }
 
-function tokenAt(tokens: VdfToken[], idx: number): VdfToken {
+function tokenAt(tokens: readonly VdfToken[], idx: number): VdfToken {
   const t = tokens[idx];
   if (!t) throw new VdfPatchError(`interner indexfehler bei token ${idx}`);
   return t;
@@ -49,7 +49,7 @@ function tokenAt(tokens: VdfToken[], idx: number): VdfToken {
 
 // direkte einträge eines token-range (ein block-inhalt bzw. top-level).
 // wirft bei strukturbruch, statt eine unvollständige Struktur zu liefern.
-function scanEntries(tokens: VdfToken[], from: number, to: number): Entry[] {
+function scanEntries(tokens: readonly VdfToken[], from: number, to: number): Entry[] {
   const entries: Entry[] = [];
   let i = from;
   while (i < to) {
@@ -90,13 +90,18 @@ function scanEntries(tokens: VdfToken[], from: number, to: number): Entry[] {
   return entries;
 }
 
-function findEntry(tokens: VdfToken[], from: number, to: number, key: string): Entry | undefined {
+function findEntry(
+  tokens: readonly VdfToken[],
+  from: number,
+  to: number,
+  key: string,
+): Entry | undefined {
   const lower = key.toLowerCase(); // steam schreibt keys mal groß, mal klein
   return scanEntries(tokens, from, to).find((e) => e.key.value.toLowerCase() === lower);
 }
 
 function resolveBlockRange(
-  tokens: VdfToken[],
+  tokens: readonly VdfToken[],
   path: readonly string[],
 ): { from: number; to: number } | undefined {
   let from = 0;
@@ -108,6 +113,41 @@ function resolveBlockRange(
     to = entry.block.to;
   }
   return { from, to };
+}
+
+/** VDF-Text genau einmal für mehrere Lese-Abfragen tokenisieren. */
+export function parseVdfTokens(text: string): VdfToken[] {
+  return tokenize(text);
+}
+
+/** CompatToolMapping am Pfad über bereits tokenisierten VDF-Text einlesen.
+ *  Reproduziert exakt `childKeys` + `getVdfValue(..., [..., key, "name"])`
+ *  (first-wins inkl. skalarer Überschattung), aber ohne erneute Tokenisierung. */
+export function readMappingNames(
+  tokens: readonly VdfToken[],
+  path: readonly string[],
+  out: Map<number, string> = new Map(),
+): Map<number, string> {
+  const range = resolveBlockRange(tokens, path);
+  if (!range) return out;
+  const seenKeys = new Set<string>();
+  for (const entry of scanEntries(tokens, range.from, range.to)) {
+    // first-wins gilt schon auf Roh-Key-Ebene: ein Skalar verdeckt einen späteren Block.
+    const lower = entry.key.value.toLowerCase();
+    if (seenKeys.has(lower)) continue;
+    seenKeys.add(lower);
+
+    const appId = entry.key.value === "0" ? 0 : parseSafeAppId(entry.key.value);
+    if (appId === null || (appId !== 0 && String(appId) !== entry.key.value) || out.has(appId)) {
+      continue;
+    }
+    if (!entry.block) continue;
+
+    const nameEntry = findEntry(tokens, entry.block.from, entry.block.to, "name");
+    const name = nameEntry && !nameEntry.block ? nameEntry.value.value : undefined;
+    if (name && name.trim() !== "") out.set(appId, name);
+  }
+  return out;
 }
 
 /** wert am pfad lesen (unescaped, case-insensitive navigation). undefined wenn nicht da. */

@@ -76,7 +76,8 @@ export async function fetchReleases(
   }
 
   // force (expliziter klick) umgeht den cache und fragt github, per etag meist billiges 304.
-  if (!force && cached && now() - cached.fetchedAt < TTL_MS) {
+  const age = cached ? now() - cached.fetchedAt : -1;
+  if (!force && cached && age >= 0 && age < TTL_MS) {
     return { releases: cached.releases, fetchedAt: cached.fetchedAt, source: "cache" };
   }
 

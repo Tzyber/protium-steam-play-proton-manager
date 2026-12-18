@@ -194,7 +194,7 @@ where
     let (mut file, dir_fd, file_name) = open_backup_target_no_follow(relative, backup_dir)
         .map_err(|e| {
             errcode::AppError::with_detail(
-                errcode::UNREADABLE,
+                errcode::code_for_write_io(&e),
                 format!("backup open (no-follow): {e}"),
             )
         })?;
@@ -206,7 +206,7 @@ where
         unlink_backup_entry(dir_fd.as_raw_fd(), &file_name);
         let _ = sync_directory(dir_fd.as_raw_fd());
         return Err(errcode::AppError::with_detail(
-            errcode::UNREADABLE,
+            errcode::code_for_write_io(&e),
             format!("backup write: {e}"),
         ));
     }
@@ -216,10 +216,9 @@ where
         let _ = sync_directory(dir_fd.as_raw_fd());
         // Anders als beim Ziel-rename bleibt hier keine mögliche Mutation
         // zurück: das unvollständige backup wird verworfen und das Ziel nicht
-        // angefasst. `write-may-have-applied` wäre deshalb falsch; kodiert
-        // wird das unbrauchbare backup als `unreadable`.
+        // angefasst. `write-may-have-applied` wäre deshalb falsch.
         return Err(errcode::AppError::with_detail(
-            errcode::UNREADABLE,
+            errcode::code_for_write_io(&e),
             format!("backup directory sync: {e}"),
         ));
     }
@@ -332,7 +331,7 @@ fn persist_atomic_with_ops(
         Err(error) => {
             return Err(PersistAtomicError::BeforeRename(
                 errcode::AppError::with_detail(
-                    errcode::code_for_io(&error),
+                    errcode::code_for_write_io(&error),
                     format!("atomic write: {error}"),
                 ),
             ))
@@ -346,7 +345,7 @@ fn persist_atomic_with_ops(
         let _ = fd::unlink_at(dir_fd, tmp_name);
         return Err(PersistAtomicError::BeforeRename(
             errcode::AppError::with_detail(
-                errcode::code_for_io(&error),
+                errcode::code_for_write_io(&error),
                 format!("atomic write: {error}"),
             ),
         ));
@@ -356,7 +355,7 @@ fn persist_atomic_with_ops(
         let _ = fd::unlink_at(dir_fd, tmp_name);
         return Err(PersistAtomicError::BeforeRename(
             errcode::AppError::with_detail(
-                errcode::code_for_io(&error),
+                errcode::code_for_write_io(&error),
                 format!("atomic write (mode): {error}"),
             ),
         ));
@@ -369,7 +368,7 @@ fn persist_atomic_with_ops(
         let _ = fd::unlink_at(dir_fd, tmp_name);
         return Err(PersistAtomicError::BeforeRename(
             errcode::AppError::with_detail(
-                errcode::code_for_io(&error),
+                errcode::code_for_write_io(&error),
                 format!("atomic write (mode sync): {error}"),
             ),
         ));
@@ -383,7 +382,7 @@ fn persist_atomic_with_ops(
         let _ = fd::unlink_at(dir_fd, tmp_name);
         return Err(PersistAtomicError::BeforeRename(
             errcode::AppError::with_detail(
-                errcode::code_for_io(&error),
+                errcode::code_for_write_io(&error),
                 format!("atomic write: {error}"),
             ),
         ));

@@ -72,7 +72,7 @@ describe("OrphanPanel Spielstands-Hinweis (F9)", () => {
     expect(hints[1]?.text()).toContain("enthält vermutlich Spielstände");
     expect(hints[1]?.text()).toContain("1 Datei");
 
-    expect(hints[2]?.text()).toContain("keine Dateien in Standard-Spielstandordnern");
+    expect(hints[2]?.text()).toContain("keine Dateien in den geprüften Spielstandordnern");
     expect(hints[2]?.classes()).toContain("rsave--empty");
 
     expect(hints[3]?.text()).toContain("Spielstände unbekannt");

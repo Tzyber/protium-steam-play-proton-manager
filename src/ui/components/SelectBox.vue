@@ -29,9 +29,16 @@ const selectedLabel = computed(
   () => props.options.find((o) => o.value === props.modelValue)?.label ?? props.modelValue,
 );
 
+function selectedIndex(): number {
+  if (props.options.length === 0) return 0;
+  const idx = props.options.findIndex((o) => o.value === props.modelValue);
+  return idx >= 0 ? idx : 0;
+}
+
 function toggle() {
   if (props.disabled) return;
   open.value = !open.value;
+  if (open.value) highlightIndex.value = selectedIndex();
 }
 
 function select(value: string) {
@@ -43,6 +50,7 @@ function select(value: string) {
 
 function onBtnKeydown(e: KeyboardEvent) {
   if (props.disabled) return;
+  const n = props.options.length;
   if (e.key === "Tab") {
     open.value = false;
   } else if (e.key === "Escape" && open.value) {
@@ -53,13 +61,17 @@ function onBtnKeydown(e: KeyboardEvent) {
   } else if (e.key === "Enter" || e.key === " " || e.key === "ArrowDown") {
     e.preventDefault();
     open.value = true;
-    highlightIndex.value = 0;
-    nextTick(() => focusItem(0));
+    if (n === 0) return;
+    const idx = selectedIndex();
+    highlightIndex.value = idx;
+    nextTick(() => focusItem(idx));
   } else if (e.key === "ArrowUp") {
     e.preventDefault();
     open.value = true;
-    highlightIndex.value = props.options.length - 1;
-    nextTick(() => focusItem(props.options.length - 1));
+    if (n === 0) return;
+    const idx = n - 1;
+    highlightIndex.value = idx;
+    nextTick(() => focusItem(idx));
   }
 }
 
@@ -77,12 +89,24 @@ function onListKeydown(e: KeyboardEvent) {
     nextTick(() => btnRef.value?.focus());
   } else if (e.key === "ArrowDown") {
     e.preventDefault();
+    if (n === 0) return;
     highlightIndex.value = (highlightIndex.value + 1) % n;
     nextTick(() => focusItem(highlightIndex.value));
   } else if (e.key === "ArrowUp") {
     e.preventDefault();
+    if (n === 0) return;
     highlightIndex.value = (highlightIndex.value - 1 + n) % n;
     nextTick(() => focusItem(highlightIndex.value));
+  } else if (e.key === "Home") {
+    e.preventDefault();
+    if (n === 0) return;
+    highlightIndex.value = 0;
+    nextTick(() => focusItem(0));
+  } else if (e.key === "End") {
+    e.preventDefault();
+    if (n === 0) return;
+    highlightIndex.value = n - 1;
+    nextTick(() => focusItem(n - 1));
   } else if (e.key === "Enter" || e.key === " ") {
     e.preventDefault();
     const o = props.options[highlightIndex.value];

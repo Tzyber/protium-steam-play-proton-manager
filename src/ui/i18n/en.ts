@@ -24,7 +24,7 @@ export const en = {
     navAria: "main navigation",
     navLibrary: "Library",
     navProton: "Proton",
-    navHistory: "history",
+    navHistory: "History",
     navCleanup: "Cleanup",
     skipToContent: "skip to content",
     brandTagline: "steam · proton",
@@ -74,6 +74,11 @@ export const en = {
     coverageLibraryUnavailable: "unavailable: {path}",
     coverageConfiguration: "steam configuration",
     coverageCleanup: "cleanup lock",
+    coverageCleanupUnchecked: "cleanup: not checked",
+    coverageCleanupComplete: "cleanup: complete",
+    coverageCleanupBlocked: "cleanup: limited",
+    coverageProtonDbBreaker:
+      "ProtonDB lookups stopped after repeated failures for this scan (cached tiers remain active).",
     coverageCompatConfig: "compatibility mapping",
     coverageLaunchConfig: "launch configuration",
     coverageLaunchAccount: "selected account: {id}",
@@ -105,6 +110,7 @@ export const en = {
     coverageReasonPathIdentity: "path identity unavailable",
     coverageReasonDirectoryUnreadable: "directory unreadable",
     coverageReasonSymlink: "symlink skipped",
+    coverageReasonVdfMissing: "compatibilitytool.vdf missing or empty",
     coverageReasonVdfUnreadable: "VDF unreadable",
     coverageReasonVdfInvalid: "invalid VDF",
     coverageReasonSizeUnreadable: "size unavailable",
@@ -112,6 +118,7 @@ export const en = {
     nothingFound: "nothing found, ",
     resetFilter: "reset filters",
     selectGame: "select {name} for bulk edit",
+    unknownApp: "App {appId}",
   },
   bulk: {
     enterMode: "select",
@@ -241,7 +248,7 @@ export const en = {
     orphanSavesFoundSingleDate: "likely contains save data ({n} file, latest {date})",
     orphanSavesFound: "likely contains save data ({n} files)",
     orphanSavesFoundSingle: "likely contains save data ({n} file)",
-    orphanSavesEmpty: "no files in standard save folders",
+    orphanSavesEmpty: "no files in the checked save folders (Documents, AppData, Saved Games)",
     orphanSavesUnknown: "save data unknown",
     total: "total {size}",
     partialSize: "{size} (partial)",
@@ -318,6 +325,7 @@ export const en = {
     loading: "loading…",
     refreshReleases: "refresh releases",
     tabsLabel: "Proton sections",
+    tabUnseenError: "contains an error message",
     installed: "installed",
     installedEmpty: "no compatibility tools found in user or system directories",
     builtinEmpty: "no Valve Protons or Steam runtimes found in this scan",
@@ -335,8 +343,9 @@ export const en = {
     steamRuntime: "Steam runtime",
     mappingSummary: "tools with known explicit mappings: {n} · {size}",
     distroReadonly: "distro · read-only",
+    unusableVdf: "Steam ignores this folder (no compatibilitytool.vdf)",
     usedBy: "explicit game mappings: {n} →",
-    unused: "no known explicit game mappings",
+    unused: "no known explicit mapping for installed games",
     prefixFormatCount: "prefixes with this format state: {n}",
     prefixFormatNotMeasured: "prefixes with this format state: not measured",
     removeExplicitMappings: "explicit mappings: {n}",
@@ -629,6 +638,7 @@ export const en = {
     cleanupClearanceUnknown: "Cleanup clearance: unknown",
     cleanupNoFindings:
       "Cleanup: no findings in the displayed state (no blockade, no incomplete deletion; freshness and clearance unknown)",
+    cleanupUnchecked: "Cleanup: not checked in this session",
     anonymized:
       "Game names and paths are omitted. Steam libraries and tool names outside the allowlist rules are shown as aliases.",
     unknown: "unknown",
@@ -648,6 +658,8 @@ export const en = {
       steamNotFound: "No Steam installation found.",
       steamRootSymlinkUnsupported:
         "The Steam directory is a symbolic link pointing to an unsupported location.",
+      steamappsSymlinkUnsupported:
+        "The steamapps directory is a symbolic link; Protium does not follow a symlinked steamapps directory.",
       steamCheckUnavailable:
         "Steam status cannot be checked; writing and deleting stay locked, except for the trash.",
       handlerUnavailable: "No suitable system handler available.",
@@ -684,12 +696,21 @@ export const en = {
       notAManagedTool: "Only GE-Proton versions managed by Protium can be deleted.",
       writeMayHaveApplied:
         "The change may have been applied, but completion could not be confirmed.",
+      crossDevice:
+        "This prefix lives on a different filesystem than the library's trash. Nothing was changed.",
+      noSpace: "Not enough free disk space or disk quota exceeded.",
+      permissionDenied: "File permissions deny writing.",
+      readOnlyFs: "The filesystem is mounted read-only.",
+      renameUnsupported: "The filesystem does not support atomic rename without overwriting.",
       unverifiedRejected: "Installation without a checksum was rejected.",
       cancelled: "The operation was cancelled.",
       checksumFailed: "The checksum could not be verified.",
       downloadActive: "Another download is already running.",
       manifestMissingAppstate: "App manifest missing AppState block.",
       manifestInvalidAppid: "App manifest missing valid App ID.",
+      manifestInvalidVdf: "App manifest has invalid VDF syntax.",
+      vdfLimit: "Configuration file exceeds the token or depth limit.",
+      invalidEnvironmentSnapshot: "Backend environment snapshot is invalid.",
     },
     steamRunningCleanup:
       "steam is running, please close steam, then search for orphaned data again.",

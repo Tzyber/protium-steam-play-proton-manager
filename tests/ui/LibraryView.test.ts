@@ -167,6 +167,7 @@ describe("LibraryView proton-check und ProtonDB-Nachlauf", () => {
           displayName: "GE-Proton9-27",
           usedBy: [44],
           source: "user",
+          steamUsable: true,
         },
         {
           name: "GE-Proton10-1",
@@ -174,6 +175,7 @@ describe("LibraryView proton-check und ProtonDB-Nachlauf", () => {
           displayName: "GE-Proton10-1",
           usedBy: [42, 43],
           source: "user",
+          steamUsable: true,
         },
       ],
     });

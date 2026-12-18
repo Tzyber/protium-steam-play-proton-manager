@@ -221,7 +221,7 @@ describe("cleanupStore scan, gates & cache", () => {
     expect(store.prefixUnavailable).toBe(true);
     expect(store.trashUnavailable).toBe(false);
     expect(store.orphanDeleteBlocked("compatdata")).toBe(false);
-    expect(store.coverageBlocked).toBe(true);
+    expect(store.coverageState).toBe("blocked");
     expect(store.error).toContain("Wine-Prefix-Bereinigung deaktiviert");
     expect(store.orphans.every((o) => o.type === "shadercache")).toBe(true);
 
@@ -471,5 +471,54 @@ describe("cleanupStore scan, gates & cache", () => {
     expect(store.orphans).toHaveLength(3);
     expect(store.orphanSaveHints[p1]?.state).toBe("unknown");
     expect(store.orphanSaveHints[p2]?.state).toBe("unknown");
+  });
+
+  it("führt coverageState über unchecked, complete, blocked und resetForLibraryScan", async () => {
+    const scanStore = useScanStore();
+    scanStore.result = fakeScan();
+    const store = useCleanupStore();
+
+    expect(store.coverageState).toBe("unchecked");
+
+    // 0 Orphans -> normaler Frühabbruch zählt als abgeschlossen
+    await store.scanOrphans();
+    expect(store.coverageState).toBe("complete");
+
+    // Stale Flags werden bei neuem Scan zurückgesetzt
+    store.shortcutUnreadable = true;
+    expect(store.coverageState).toBe("blocked");
+
+    store.resetForLibraryScan();
+    expect(store.coverageState).toBe("unchecked");
+  });
+
+  it("orphan error renders in the current language after a switch, and dedupe still works", () => {
+    const store = useCleanupStore();
+    setLocale("de");
+    store.incompleteDeletionsUnreadable = ["/lib/compatdata"];
+    store.setOrphanError({
+      key: "errors.incompleteDeletionsUnreadable",
+      params: { paths: "/lib/compatdata" },
+    });
+
+    expect(store.orphanError).toBe(
+      t("errors.incompleteDeletionsUnreadable", { paths: "/lib/compatdata" }),
+    );
+    expect(store.error).toBeNull();
+
+    setLocale("en");
+    expect(store.orphanError).toBe(
+      t("errors.incompleteDeletionsUnreadable", { paths: "/lib/compatdata" }),
+    );
+    expect(store.error).toBeNull();
+
+    store.incompleteDeletionsUnreadable = [];
+    store.setOrphanScanError({ key: "errors.steamRunningCleanup" });
+    expect(store._orphanScanError).toBe(t("errors.steamRunningCleanup"));
+    expect(store.error).toBe(t("errors.steamRunningCleanup"));
+
+    setLocale("de");
+    expect(store._orphanScanError).toBe(t("errors.steamRunningCleanup"));
+    expect(store.error).toBe(t("errors.steamRunningCleanup"));
   });
 });

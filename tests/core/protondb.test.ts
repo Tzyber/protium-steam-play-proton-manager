@@ -15,9 +15,12 @@ describe("ProtonDbClient", () => {
   it("mappt gültigen tier + confidence", async () => {
     const c = new ProtonDbClient(fakeHttp({ [url(620)]: summary("gold") }), memCache());
     expect(await c.getSummary(620)).toEqual({
-      tier: "gold",
-      confidence: "strong",
-      fromCache: false,
+      kind: "summary",
+      summary: {
+        tier: "gold",
+        confidence: "strong",
+        fromCache: false,
+      },
     });
   });
 
@@ -28,9 +31,12 @@ describe("ProtonDbClient", () => {
     };
     const c = new ProtonDbClient(fakeHttp({ [url(620)]: summary("gold") }), cache);
     expect(await c.getSummary(620)).toEqual({
-      tier: "gold",
-      confidence: "strong",
-      fromCache: false,
+      kind: "summary",
+      summary: {
+        tier: "gold",
+        confidence: "strong",
+        fromCache: false,
+      },
     });
   });
 
@@ -47,9 +53,12 @@ describe("ProtonDbClient", () => {
     const c = new ProtonDbClient(http, cache);
 
     expect(await c.getSummary(620)).toEqual({
-      tier: "gold",
-      confidence: "strong",
-      fromCache: false,
+      kind: "summary",
+      summary: {
+        tier: "gold",
+        confidence: "strong",
+        fromCache: false,
+      },
     });
     expect(calls).toBe(1);
   });
@@ -65,23 +74,19 @@ describe("ProtonDbClient", () => {
     };
     const c = new ProtonDbClient(http, memCache(), () => now);
 
-    expect(await c.getSummary(1)).toBeNull();
+    expect(await c.getSummary(1)).toEqual({ kind: "no-report", fromCache: false });
     expect(calls).toBe(1);
 
     now = 23 * 60 * 60 * 1000;
-    expect(await c.getSummary(1)).toEqual({
-      tier: "unknown",
-      confidence: "unknown",
-      fromCache: true,
-    });
+    expect(await c.getSummary(1)).toEqual({ kind: "no-report", fromCache: true });
     expect(calls).toBe(1);
 
     now = 25 * 60 * 60 * 1000;
-    expect(await c.getSummary(1)).toBeNull();
+    expect(await c.getSummary(1)).toEqual({ kind: "no-report", fromCache: false });
     expect(calls).toBe(2);
   });
 
-  it("5xx und netzwerkfehler werden nicht negativ gecacht", async () => {
+  it("5xx und netzwerkfehler liefern failed und werden nicht negativ gecacht", async () => {
     let serverCalls = 0;
     const serverErrClient = new ProtonDbClient(
       {
@@ -92,8 +97,8 @@ describe("ProtonDbClient", () => {
       },
       memCache(),
     );
-    expect(await serverErrClient.getSummary(620)).toBeNull();
-    expect(await serverErrClient.getSummary(620)).toBeNull();
+    expect(await serverErrClient.getSummary(620)).toEqual({ kind: "failed" });
+    expect(await serverErrClient.getSummary(620)).toEqual({ kind: "failed" });
     expect(serverCalls).toBe(2);
 
     let throwCalls = 0;
@@ -106,12 +111,12 @@ describe("ProtonDbClient", () => {
       },
       memCache(),
     );
-    expect(await throwClient.getSummary(620)).toBeNull();
-    expect(await throwClient.getSummary(620)).toBeNull();
+    expect(await throwClient.getSummary(620)).toEqual({ kind: "failed" });
+    expect(await throwClient.getSummary(620)).toEqual({ kind: "failed" });
     expect(throwCalls).toBe(2);
   });
 
-  it("werfender HTTP-Aufruf → null (offline, INV-3)", async () => {
+  it("werfender HTTP-Aufruf → failed (offline, INV-3)", async () => {
     const c = new ProtonDbClient(
       {
         async get() {
@@ -120,18 +125,18 @@ describe("ProtonDbClient", () => {
       },
       memCache(),
     );
-    expect(await c.getSummary(620)).toBeNull();
+    expect(await c.getSummary(620)).toEqual({ kind: "failed" });
   });
 
-  it("ungültiges Antwort-JSON → null (INV-3)", async () => {
+  it("ungültiges Antwort-JSON → failed (INV-3)", async () => {
     const c = new ProtonDbClient(
       fakeHttp({ [url(620)]: { status: 200, ok: true, text: "{kaputt", headers: {} } }),
       memCache(),
     );
-    expect(await c.getSummary(620)).toBeNull();
+    expect(await c.getSummary(620)).toEqual({ kind: "failed" });
   });
 
-  it("JSON-array als antwort → null (Nicht-Objekt zählt wie defekte daten, INV-3)", async () => {
+  it("JSON-array als antwort → failed (Nicht-Objekt zählt wie defekte daten, INV-3)", async () => {
     const c = new ProtonDbClient(
       fakeHttp({
         [url(620)]: {
@@ -143,15 +148,15 @@ describe("ProtonDbClient", () => {
       }),
       memCache(),
     );
-    expect(await c.getSummary(620)).toBeNull();
+    expect(await c.getSummary(620)).toEqual({ kind: "failed" });
   });
 
-  it("JSON-zahl als antwort → null (Nicht-Objekt zählt wie defekte daten, INV-3)", async () => {
+  it("JSON-zahl als antwort → failed (Nicht-Objekt zählt wie defekte daten, INV-3)", async () => {
     const c = new ProtonDbClient(
       fakeHttp({ [url(620)]: { status: 200, ok: true, text: "42", headers: {} } }),
       memCache(),
     );
-    expect(await c.getSummary(620)).toBeNull();
+    expect(await c.getSummary(620)).toEqual({ kind: "failed" });
   });
 
   it("nicht-string confidence → unknown", async () => {
@@ -167,15 +172,19 @@ describe("ProtonDbClient", () => {
       memCache(),
     );
     expect(await c.getSummary(620)).toEqual({
-      tier: "gold",
-      confidence: "unknown",
-      fromCache: false,
+      kind: "summary",
+      summary: {
+        tier: "gold",
+        confidence: "unknown",
+        fromCache: false,
+      },
     });
   });
 
   it("unbekannter tier-string → 'unknown'", async () => {
     const c = new ProtonDbClient(fakeHttp({ [url(9)]: summary("diamond") }), memCache());
-    expect((await c.getSummary(9))?.tier).toBe("unknown");
+    const res = await c.getSummary(9);
+    expect(res.kind === "summary" ? res.summary.tier : null).toBe("unknown");
   });
 
   it("cache-hit vermeidet zweiten http-call innerhalb TTL", async () => {
@@ -189,8 +198,14 @@ describe("ProtonDbClient", () => {
     const c = new ProtonDbClient(http, memCache());
     const first = await c.getSummary(570);
     const second = await c.getSummary(570);
-    expect(first).toEqual({ tier: "platinum", confidence: "strong", fromCache: false });
-    expect(second).toEqual({ tier: "platinum", confidence: "strong", fromCache: true });
+    expect(first).toEqual({
+      kind: "summary",
+      summary: { tier: "platinum", confidence: "strong", fromCache: false },
+    });
+    expect(second).toEqual({
+      kind: "summary",
+      summary: { tier: "platinum", confidence: "strong", fromCache: true },
+    });
     expect(calls).toBe(1);
   });
 
@@ -211,7 +226,10 @@ describe("ProtonDbClient", () => {
 
     const res = await c.getSummary(620);
 
-    expect(res).toEqual({ tier: "unknown", confidence: "x", fromCache: true });
+    expect(res).toEqual({
+      kind: "summary",
+      summary: { tier: "unknown", confidence: "x", fromCache: true },
+    });
     expect(calls).toBe(0); // cache-hit, aber validiert
   });
 
@@ -228,11 +246,14 @@ describe("ProtonDbClient", () => {
 
     const fresh = await c.getSummary(620);
     expect(fresh).toEqual({
-      tier: "gold",
-      confidence: "strong",
-      total: 42,
-      trendingTier: "platinum",
-      fromCache: false,
+      kind: "summary",
+      summary: {
+        tier: "gold",
+        confidence: "strong",
+        total: 42,
+        trendingTier: "platinum",
+        fromCache: false,
+      },
     });
 
     const raw = await cache.get("protondb:620");
@@ -249,11 +270,14 @@ describe("ProtonDbClient", () => {
 
     const cached = await c.getSummary(620);
     expect(cached).toEqual({
-      tier: "gold",
-      confidence: "strong",
-      total: 42,
-      trendingTier: "platinum",
-      fromCache: true,
+      kind: "summary",
+      summary: {
+        tier: "gold",
+        confidence: "strong",
+        total: 42,
+        trendingTier: "platinum",
+        fromCache: true,
+      },
     });
     expect(calls).toBe(1);
   });
@@ -273,14 +297,15 @@ describe("ProtonDbClient", () => {
         memCache(),
       );
       const res = await c.getSummary(620);
-      expect(res?.total).toBeUndefined();
+      expect(res.kind === "summary" ? res.summary.total : undefined).toBeUndefined();
     }
 
     const zeroClient = new ProtonDbClient(
       fakeHttp({ [url(620)]: summary("gold", "strong", { total: 0 }) }),
       memCache(),
     );
-    expect((await zeroClient.getSummary(620))?.total).toBe(0);
+    const zero = await zeroClient.getSummary(620);
+    expect(zero.kind === "summary" ? zero.summary.total : undefined).toBe(0);
   });
 
   it("ignoriert ungültiges oder fehlendes trendingTier als undefined", async () => {
@@ -294,7 +319,8 @@ describe("ProtonDbClient", () => {
         fakeHttp({ [url(620)]: summary("gold", "strong", extra) }),
         memCache(),
       );
-      expect((await c.getSummary(620))?.trendingTier).toBeUndefined();
+      const res = await c.getSummary(620);
+      expect(res.kind === "summary" ? res.summary.trendingTier : undefined).toBeUndefined();
     }
   });
 
@@ -316,11 +342,14 @@ describe("ProtonDbClient", () => {
     const res = await c.getSummary(620);
     expect(calls).toBe(1);
     expect(res).toEqual({
-      tier: "gold",
-      confidence: "strong",
-      total: 7,
-      trendingTier: "platinum",
-      fromCache: false,
+      kind: "summary",
+      summary: {
+        tier: "gold",
+        confidence: "strong",
+        total: 7,
+        trendingTier: "platinum",
+        fromCache: false,
+      },
     });
     const stored: unknown = JSON.parse((await cache.get("protondb:620")) ?? "{}");
     expect(stored).toMatchObject({ v: 2, total: 7, trendingTier: "platinum" });
@@ -342,9 +371,12 @@ describe("ProtonDbClient", () => {
     const c = new ProtonDbClient(fakeHttp({}), cache, () => 0);
 
     const res = await c.getSummary(620);
-    expect(res).toEqual({ tier: "gold", confidence: "strong", fromCache: true });
-    expect(res?.total).toBeUndefined();
-    expect(res?.trendingTier).toBeUndefined();
+    expect(res).toEqual({
+      kind: "summary",
+      summary: { tier: "gold", confidence: "strong", fromCache: true },
+    });
+    expect(res.kind === "summary" ? res.summary.total : undefined).toBeUndefined();
+    expect(res.kind === "summary" ? res.summary.trendingTier : undefined).toBeUndefined();
   });
 
   it("abgelaufener cache-eintrag → refetch", async () => {
@@ -360,8 +392,73 @@ describe("ProtonDbClient", () => {
     const fresh = await c.getSummary(730);
     t = 8 * 24 * 60 * 60 * 1000; // > 7 tage
     const expired = await c.getSummary(730);
-    expect(fresh).toEqual({ tier: "silver", confidence: "strong", fromCache: false });
-    expect(expired).toEqual({ tier: "silver", confidence: "strong", fromCache: false });
+    expect(fresh).toEqual({
+      kind: "summary",
+      summary: { tier: "silver", confidence: "strong", fromCache: false },
+    });
+    expect(expired).toEqual({
+      kind: "summary",
+      summary: { tier: "silver", confidence: "strong", fromCache: false },
+    });
     expect(calls).toBe(2);
+  });
+
+  it("behandelt zukunfts-zeitstempel (clock skew) als cache-miss (C5)", async () => {
+    const now = 10_000_000;
+    let calls = 0;
+    const cache = memCache();
+    await cache.set(
+      "protondb:620",
+      JSON.stringify({ v: 2, tier: "silver", confidence: "strong", fetchedAt: now + 3_600_000 }),
+    );
+    const http = {
+      async get() {
+        calls++;
+        return summary("gold");
+      },
+    };
+    const c = new ProtonDbClient(http, cache, () => now);
+
+    expect(await c.getCachedSummary(620)).toBeNull();
+    expect(await c.getSummary(620)).toEqual({
+      kind: "summary",
+      summary: { tier: "gold", confidence: "strong", fromCache: false },
+    });
+    expect(calls).toBe(1);
+  });
+
+  it("getCachedSummary liest gültigen Cache ohne HTTP-Aufruf (C6)", async () => {
+    const now = 1_000_000;
+    let calls = 0;
+    const cache = memCache();
+    await cache.set(
+      "protondb:620",
+      JSON.stringify({ v: 2, tier: "gold", confidence: "strong", fetchedAt: now - 1000 }),
+    );
+    await cache.set(
+      "protondb:570",
+      JSON.stringify({
+        v: 2,
+        tier: "unknown",
+        confidence: "unknown",
+        fetchedAt: now - 1000,
+        noReport: true,
+      }),
+    );
+    const http = {
+      async get() {
+        calls++;
+        return summary("platinum");
+      },
+    };
+    const c = new ProtonDbClient(http, cache, () => now);
+
+    expect(await c.getCachedSummary(620)).toEqual({
+      kind: "summary",
+      summary: { tier: "gold", confidence: "strong", fromCache: true },
+    });
+    expect(await c.getCachedSummary(570)).toEqual({ kind: "no-report", fromCache: true });
+    expect(await c.getCachedSummary(730)).toBeNull();
+    expect(calls).toBe(0);
   });
 });

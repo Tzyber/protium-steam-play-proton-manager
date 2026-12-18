@@ -63,9 +63,9 @@ describe("GameDetailDrawer Config-Provenienz", () => {
     expect(en.get(".meta-tier").text()).not.toContain("Borked");
   });
 
-  it("zeigt im Drawer keine dauerhafte Prosa unter Startoptionen, Footprint und ProtonDB-Link", () => {
+  it("zeigt den Startoptionen-Hinweis sichtbar, aber keine dauerhafte Prosa unter Footprint und ProtonDB-Link", () => {
     const wrapper = mountDrawer(result("available", "default", "default", null));
-    expect(wrapper.text()).not.toContain(t("drawer.launchOptionsHint"));
+    expect(wrapper.get("#launch-options-hint").text()).toBe(t("drawer.launchOptionsHint"));
     expect(wrapper.get("[data-testid='footprint-section']").find(".hint").exists()).toBe(false);
     expect(wrapper.get(".drawer-footer").find(".hint").exists()).toBe(false);
   });
@@ -148,7 +148,7 @@ describe("GameDetailDrawer Config-Provenienz", () => {
     },
   );
 
-  it("markiert einen bekannten custom-tool-verzeichnisnamen nicht als unbekannt", () => {
+  it("markiert einen abweichenden custom-tool-verzeichnisnamen als unbekannt, nur internalName gilt (C3)", () => {
     const scan = result("available", "explicit", "directory-tool", null);
     scan.compatToolsInstalled = [
       {
@@ -158,16 +158,19 @@ describe("GameDetailDrawer Config-Provenienz", () => {
         sizeBytes: 0,
         usedBy: [],
         source: "user",
+        steamUsable: true,
       },
     ];
 
-    const wrapper = mountDrawer(scan);
+    const wrapper = mountDrawer(scan, ["tool-not-recognized"]);
 
-    expect(wrapper.findAll(".select-option").map((option) => option.text())).toContain(
-      "Directory Tool",
+    expect(wrapper.findAll(".select-option").map((option) => option.text())).toEqual(
+      expect.arrayContaining([
+        "Directory Tool",
+        t("drawer.notRecognized", { name: "directory-tool" }),
+      ]),
     );
-    expect(wrapper.text()).not.toContain(t("drawer.notRecognized", { name: "directory-tool" }));
-    expect(wrapper.find("[data-testid='compat-unrecognized']").exists()).toBe(false);
+    expect(wrapper.find("[data-testid='compat-unrecognized']").exists()).toBe(true);
   });
 
   it.each(["steamlinuxruntime_sniper", "sniper"])(

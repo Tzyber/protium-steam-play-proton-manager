@@ -198,4 +198,37 @@ describe("useCover", () => {
       revoke.mockRestore();
     }
   });
+
+  it("lädt bei neuem Spielobjekt mit gleichen Cover-Feldern nicht neu", async () => {
+    mockReadFile.mockClear();
+    const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:cover-stable");
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    mockReadFile.mockResolvedValue(new Uint8Array([5]));
+
+    const current = ref<Game | null>(game(77, "/library/77.jpg"));
+    let exposed: ReturnType<typeof useCover> | undefined;
+    const host = mount({
+      setup() {
+        exposed = useCover(() => current.value);
+        return {};
+      },
+      template: "<div />",
+    });
+    if (!exposed) throw new Error("useCover not mounted");
+
+    await vi.waitFor(() => expect(exposed?.src.value).toBe("blob:cover-stable"));
+    expect(mockReadFile).toHaveBeenCalledTimes(1);
+
+    current.value = { ...game(77, "/library/77.jpg"), name: "Neuer Name nach Rescan" };
+    await nextTick();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(mockReadFile).toHaveBeenCalledTimes(1);
+    expect(revoke).not.toHaveBeenCalled();
+
+    host.unmount();
+    create.mockRestore();
+    revoke.mockRestore();
+  });
 });

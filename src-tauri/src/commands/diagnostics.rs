@@ -447,12 +447,25 @@ pub async fn read_log_tail(app: tauri::AppHandle) -> Result<String, errcode::App
     .await
 }
 
+fn run_chained<T: ?Sized>(info: &T, first: impl FnOnce(&T), then: impl FnOnce(&T)) {
+    first(info);
+    then(info);
+}
+
 /// Panic-Hook: schreibt in dieselbe rotierende Datei, aber nie blockierend
-/// (siehe `append_panic_entry`). Eigene Fehler werden geschluckt.
+/// (siehe `append_panic_entry`). Eigene Fehler werden geschluckt; der
+/// vorherige Hook läuft danach weiter, damit Panics auf stderr sichtbar bleiben.
 pub fn install_panic_hook(log_dir: std::path::PathBuf) {
+    let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        let message = info.to_string();
-        append_panic_entry(&log_dir, &format!("panic: {message}"));
+        run_chained(
+            info,
+            |panic_info| {
+                let message = panic_info.to_string();
+                append_panic_entry(&log_dir, &format!("panic: {message}"));
+            },
+            |panic_info| previous(panic_info),
+        );
     }));
 }
 

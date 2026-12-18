@@ -57,6 +57,7 @@ describe("projectSupportFacts", () => {
       externalCompatdata: "detected",
       cleanup: {
         scanInProgress: false,
+        coverageState: "unchecked",
         prefixUnavailable: false,
         shaderUnavailable: false,
         trashUnavailable: false,
@@ -284,12 +285,51 @@ describe("projectSupportFacts", () => {
 
     expect(facts.cleanup).toEqual({
       scanInProgress: true,
+      coverageState: "unchecked",
       prefixUnavailable: true,
       shaderUnavailable: false,
       trashUnavailable: true,
       incompleteDeletionsCount: 3,
       incompleteDeletionsUnreadable: true,
     });
+  });
+
+  it("bildet coverageState vollständig und fail-closed ab", () => {
+    const currentGame = portal2();
+    const scan = result({ games: [currentGame] });
+
+    expect(projectSupportFacts({ game: currentGame, result: scan })).toMatchObject({
+      scanCoverage: "complete",
+      cleanup: { coverageState: "unchecked" },
+    });
+    expect(
+      projectSupportFacts({
+        game: currentGame,
+        result: scan,
+        cleanup: { coverageState: "unchecked" },
+      }),
+    ).toMatchObject({ scanCoverage: "complete", cleanup: { coverageState: "unchecked" } });
+    expect(
+      projectSupportFacts({
+        game: currentGame,
+        result: scan,
+        cleanup: { coverageState: "complete" },
+      }),
+    ).toMatchObject({ scanCoverage: "complete", cleanup: { coverageState: "complete" } });
+    expect(
+      projectSupportFacts({
+        game: currentGame,
+        result: scan,
+        cleanup: { coverageState: "blocked" },
+      }),
+    ).toMatchObject({ scanCoverage: "limited", cleanup: { coverageState: "blocked" } });
+    expect(
+      projectSupportFacts({
+        game: currentGame,
+        result: scan,
+        cleanup: { coverageState: "invalid" as unknown as "unchecked" },
+      }),
+    ).toMatchObject({ scanCoverage: "complete", cleanup: { coverageState: "unchecked" } });
   });
 
   it("verwirft unvalidierte Claim-Zahlen und gibt keine Cleanup-Pfade weiter", () => {

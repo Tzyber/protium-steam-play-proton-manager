@@ -3134,3 +3134,65 @@ fn prefix_reset_und_trash_restore_roundtrip() {
 
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn claim_rename_einval_reports_rename_unsupported() {
+    let (root, steam) = orphan_fixture("claim-rename-einval");
+    let registry = PendingDeleteRegistry::default();
+    let req = orphan_request(&steam);
+    let info = prepare_with_snapshot(&registry, &req, || Ok(false)).unwrap();
+
+    let _probe = set_rename_probe(libc::EINVAL);
+    let err = execute_confirmed(&registry, &info.token, || Ok(false)).unwrap_err();
+    drop(_probe);
+
+    assert!(err.has_code(errcode::RENAME_UNSUPPORTED), "{err}");
+    assert!(steam.join("steamapps/compatdata/999999").exists());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn prepare_rejects_trash_move_across_devices_before_claim() {
+    let (root, steam) = orphan_fixture("prepare-exdev-trash");
+    let registry = PendingDeleteRegistry::default();
+
+    // 1. Orphan-Compatdata (soll in den Papierkorb)
+    let orphan_req = orphan_request(&steam);
+    let _probe = set_trash_dev_probe(u64::MAX);
+    let orphan_err = prepare_with_snapshot(&registry, &orphan_req, || Ok(false)).unwrap_err();
+    assert!(orphan_err.has_code(errcode::CROSS_DEVICE), "{orphan_err}");
+
+    // 2. GamePrefix-Reset (soll ebenfalls in den Papierkorb)
+    let compat_parent = steam.join("steamapps/compatdata");
+    let prefix = compat_parent.join("620");
+    std::fs::create_dir_all(&prefix).unwrap();
+    let manifest = "\"AppState\"\n{\n\t\"appid\"\t\t\"620\"\n\t\"name\"\t\t\"Portal 2\"\n}";
+    std::fs::write(steam.join("steamapps/appmanifest_620.acf"), manifest).unwrap();
+    let reset_req = PrepareDeleteRequest {
+        target_type: DeleteTargetType::GamePrefix,
+        path: prefix.to_str().unwrap().to_string(),
+        steam_root: steam.to_str().unwrap().to_string(),
+    };
+    let reset_err = prepare_with_snapshot(&registry, &reset_req, || Ok(false)).unwrap_err();
+    drop(_probe);
+
+    assert!(reset_err.has_code(errcode::CROSS_DEVICE), "{reset_err}");
+    assert!(
+        !steam.join("steamapps").join(TRASH_DIR_NAME).exists(),
+        ".protium-trash darf beim preflight nicht angelegt werden"
+    );
+    let compat_names: Vec<String> = std::fs::read_dir(&compat_parent)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(
+        !compat_names
+            .iter()
+            .any(|name| name.starts_with(".protium-delete-claim-")),
+        "claim-verzeichnis darf vor dem execute nicht angelegt werden: {compat_names:?}"
+    );
+
+    let _ = std::fs::remove_dir_all(root);
+}

@@ -59,6 +59,7 @@ describe.each(["de", "en"] as const)("coverageText, warnungsgründe (%s)", (loca
     "path-identity",
     "directory-unreadable",
     "symlink",
+    "vdf-missing",
     "vdf-unreadable",
     "vdf-invalid",
     "size-unreadable",
