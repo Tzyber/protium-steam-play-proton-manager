@@ -15,7 +15,7 @@ import {
   isCanonicalAccountId,
   isRecord,
   isString,
-  parseSafeAppId,
+  parseCanonicalAppIdKey,
   requireArrayOf,
   validNonNegativeInteger,
 } from "../guards.js";
@@ -164,8 +164,8 @@ function parseCanonicalStringMap(value: unknown): Record<string, string> | null 
   if (!isRecord(value)) return null;
   const out: Record<string, string> = {};
   for (const [key, entry] of Object.entries(value)) {
-    const appId = parseSafeAppId(key);
-    if (appId === null || String(appId) !== key || typeof entry !== "string") {
+    const appId = parseCanonicalAppIdKey(key);
+    if (appId === null || typeof entry !== "string") {
       return null;
     }
     out[key] = entry;

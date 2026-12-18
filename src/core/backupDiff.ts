@@ -3,7 +3,7 @@
 // INV-5: keine UI-Typen, keine Ports-Aufrufe; Eingaben kommen vom Aufrufer.
 
 import { steamUsableTools } from "./compatTools.js";
-import { isCanonicalAccountId, parseSafeAppId } from "./guards.js";
+import { isCanonicalAccountId, parseCanonicalAppIdKey } from "./guards.js";
 import type { ConfigBackupValues } from "./ports.js";
 import type { Game, ScanResult } from "./types.js";
 
@@ -58,8 +58,8 @@ function availableTools(scan: ScanResult): Set<string> {
 
 function collectCanonicalAppIds(record: Record<string, string>, appIds: Set<number>): void {
   for (const key of Object.keys(record)) {
-    const appId = parseSafeAppId(key);
-    if (appId !== null && String(appId) === key) appIds.add(appId);
+    const appId = parseCanonicalAppIdKey(key);
+    if (appId !== null) appIds.add(appId);
   }
 }
 
