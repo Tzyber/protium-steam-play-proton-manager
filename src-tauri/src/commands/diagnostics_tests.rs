@@ -737,8 +737,4 @@ fn vorabcheck_produktion_ohne_probe_wurzel() {
 
     let production = crate::commands::test_util::funktion_body(source, signature);
     assert_eq!(production.trim(), "actual");
-    assert!(
-        !production.contains("let _ = root"),
-        "der Produktionspfad trägt eine ungenutzte Probe-Wurzel"
-    );
 }
