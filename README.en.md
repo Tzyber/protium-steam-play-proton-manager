@@ -155,10 +155,7 @@ once at a time.
   accepted when it points to one of the other fixed candidates under `$HOME`;
   if it points elsewhere and no valid fixed candidate exists, discovery aborts
   with `steam-root-symlink-unsupported`.
-- **symlinks**:
-  - **Steam root:** root symlinks are restricted to fixed candidates under `$HOME`;
-    if a link points elsewhere and no valid candidate remains, discovery aborts
-    with `steam-root-symlink-unsupported`.
+- **symlinks**: in addition to the root symlink rule stated under discovery above:
   - **`steamapps`:** a symlinked `<root>/steamapps` is skipped (with no other valid
     candidate: aborts with `steamapps-symlink-unsupported`); library `steamapps` and
     trash opens also enforce `O_NOFOLLOW`.

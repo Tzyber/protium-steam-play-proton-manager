@@ -416,29 +416,31 @@ pub(super) fn set_trash_dev_probe(values: TrashDevProbeValues) -> TrashDevProbeG
     TrashDevProbeGuard
 }
 
-/// Welche Wurzel den Vergleichs-`st_dev` des Papierkorbs liefert.
-#[cfg(target_os = "linux")]
+/// Produktion vergleicht den gemessenen `st_dev`; einen zweiten Parameter gibt
+/// es nur im Test, damit der Produktionspfad keine ungenutzte Wurzel trägt.
+#[cfg(all(not(test), target_os = "linux"))]
+fn probed_dev(actual: u64) -> u64 {
+    actual
+}
+
+/// Welche Wurzel den Vergleichs-`st_dev` des Papierkorbs liefert; nur der Pin
+/// braucht die Unterscheidung, weil er den Probe-Wert je Wurzel setzt.
+#[cfg(all(test, target_os = "linux"))]
 #[derive(Clone, Copy)]
 enum TrashDevRoot {
     Trash,
     Steamapps,
 }
 
-/// Der Probezugriff liegt hinter `cfg(test)`, damit die Produktion unverändert
-/// den gemessenen Wert sieht.
-#[cfg(target_os = "linux")]
+#[cfg(all(test, target_os = "linux"))]
 fn probed_dev(actual: u64, root: TrashDevRoot) -> u64 {
-    #[cfg(test)]
-    {
-        if let Some(probe) = TRASH_DEV_PROBE.with(|slot| *slot.borrow()) {
-            return match root {
-                TrashDevRoot::Trash => probe.trash,
-                TrashDevRoot::Steamapps => probe.steamapps,
-            };
-        }
+    match TRASH_DEV_PROBE.with(|slot| *slot.borrow()) {
+        Some(probe) => match root {
+            TrashDevRoot::Trash => probe.trash,
+            TrashDevRoot::Steamapps => probe.steamapps,
+        },
+        None => actual,
     }
-    let _ = root;
-    actual
 }
 
 /// `st_dev` von `steamapps`: die Ersatzwurzel des Papierkorbs, solange dort
@@ -468,24 +470,30 @@ fn trash_destination_dev(library: &Path) -> Result<u64, errcode::AppError> {
                 format!("cannot open steamapps: {error}"),
             )
         })?;
-    let (dev, root) = match crate::commands::fd::entry_snapshot_at(
+    // Nur der Testhaken unterscheidet die Wurzeln; verglichen wird sonst immer
+    // gegen `steamapps`, weil dort der Papierkorb ohne eigenes Verzeichnis liegt.
+    #[cfg(test)]
+    let mut root = TrashDevRoot::Steamapps;
+    let dev = match crate::commands::fd::entry_snapshot_at(
         steamapps_fd.as_raw_fd(),
         OsStr::new(TRASH_DIR_NAME),
     ) {
         Ok(trash) => match trash.kind {
-            DirEntryKind::Directory => (trash.identity.dev, TrashDevRoot::Trash),
+            DirEntryKind::Directory => {
+                #[cfg(test)]
+                {
+                    root = TrashDevRoot::Trash;
+                }
+                trash.identity.dev
+            }
             DirEntryKind::Symlink => return Err(errcode::AppError::new(errcode::SYMLINK_REJECTED)),
             // Blockierende Nicht-Verzeichnisse an `.protium-trash` fängt später der
             // execute-Pfad (ClaimRestoreGuard) ab; für den st_dev-Vergleich zählt dann `steamapps`.
-            DirEntryKind::Other => (
-                steamapps_dev(steamapps_fd.as_raw_fd())?,
-                TrashDevRoot::Steamapps,
-            ),
+            DirEntryKind::Other => steamapps_dev(steamapps_fd.as_raw_fd())?,
         },
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (
-            steamapps_dev(steamapps_fd.as_raw_fd())?,
-            TrashDevRoot::Steamapps,
-        ),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            steamapps_dev(steamapps_fd.as_raw_fd())?
+        }
         Err(error) => {
             return Err(errcode::AppError::with_detail(
                 errcode::code_for_io(&error),
@@ -493,7 +501,11 @@ fn trash_destination_dev(library: &Path) -> Result<u64, errcode::AppError> {
             ));
         }
     };
-    Ok(probed_dev(dev, root))
+    #[cfg(test)]
+    let dev = probed_dev(dev, root);
+    #[cfg(not(test))]
+    let dev = probed_dev(dev);
+    Ok(dev)
 }
 
 #[cfg(target_os = "linux")]

@@ -195,10 +195,7 @@ oberfläche auf deutsch und englisch, key-parität durch einen test abgesichert.
   übrigen festen Kandidaten unter `$HOME` zeigt; zeigt er auf ein fremdes
   Ziel und fehlt ein gültiger fester Kandidat, bricht Discovery mit
   `steam-root-symlink-unsupported` ab.
-- **Symlinks**:
-  - **Steam-Root:** Root-Symlinks sind auf feste Kandidaten unter `$HOME`
-    beschränkt; zeigt ein Link woandershin und fehlt ein gültiger Kandidat,
-    bricht Discovery mit `steam-root-symlink-unsupported` ab.
+- **Symlinks:** zusätzlich zur Root-Symlink-Regel bei der Discovery oben:
   - **`steamapps`:** Ein Symlink als `<root>/steamapps` wird übersprungen
     (ohne anderen gültigen Kandidaten: Abbruch mit `steamapps-symlink-unsupported`);
     dasselbe gilt beim Öffnen von Library-`steamapps` und Trash-Pfaden (`O_NOFOLLOW`).

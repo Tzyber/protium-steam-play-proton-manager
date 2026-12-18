@@ -39,7 +39,7 @@ type ManifestParseErrorCode =
 
 export class ManifestParseError extends ProtiumError {
   /** `detail` trägt die diagnostik; die Anzeige kommt aus dem Code über
-   *  `errors.codes.manifestMissingAppstate`/`manifestInvalidAppid`/`manifestInvalidVdf` (K-09). */
+   *  `errors.codes.manifestMissingAppstate`/`manifestInvalidAppid`/`manifestInvalidVdf`. */
   constructor(code: ManifestParseErrorCode, detail?: string) {
     super(code === "manifest-invalid-appid" ? "incomplete" : "unreadable", code, code, detail);
     this.name = "ManifestParseError";
