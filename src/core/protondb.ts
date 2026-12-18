@@ -71,7 +71,7 @@ export class ProtonDbClient {
       const cached = await this.cache.get(key);
       if (!cached) return null;
       const entry: unknown = JSON.parse(cached);
-      // shape-prüfung statt blindem cast (K-14): ein fremd geformter cache
+      // shape-prüfung statt blindem cast: ein fremd geformter cache
       // oder ein alter v1-eintrag ohne v === 2 wird wie ein miss behandelt.
       if (!isRecord(entry) || entry.v !== CACHE_VERSION || typeof entry.fetchedAt !== "number") {
         return null;

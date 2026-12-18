@@ -382,7 +382,7 @@ describe("TypeScript-/Rust-Spiegelwerte", () => {
     }
   });
 
-  // Q-03-Regressionsschutz: diese zehn Codes existieren NUR auf der TS-Seite
+  // Regressionsschutz: diese zehn Codes existieren NUR auf der TS-Seite
   // (manifest.ts, cleanupHelpers.ts, configStore.ts, vdfRead.ts,
   // adapters/tauri.ts, protonStore.ts) und stehen nicht in errcode.rs. Der Test
   // oben ueber die Rust-Codes kann sie deshalb nicht abdecken. Faellt hier ein
