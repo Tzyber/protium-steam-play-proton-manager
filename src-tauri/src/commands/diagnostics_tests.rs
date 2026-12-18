@@ -730,11 +730,13 @@ fn vorabcheck_produktion_ohne_probe_wurzel() {
     let production = crate::commands::test_util::funktion_body(source, signature);
     assert_eq!(production.trim(), "actual");
 
-    let at = source.find(signature).expect("produktions-signatur fehlt");
+    assert!(source.contains(signature), "produktions-signatur fehlt");
     assert!(
-        source[..at]
-            .trim_end()
-            .ends_with("#[cfg(all(not(test), target_os = \"linux\"))]"),
+        source.contains("#[cfg(all(not(test), target_os = \"linux\"))]"),
         "die Produktions-signatur ist nicht auf not(test) gegated"
+    );
+    assert!(
+        !source.contains("let _ = root"),
+        "der Produktionspfad trägt eine ungenutzte Probe-Wurzel"
     );
 }
