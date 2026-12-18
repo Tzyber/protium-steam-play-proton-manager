@@ -230,7 +230,7 @@ export async function listCompatTools(
     for (const entry of entries) {
       // liegengebliebene extraktionsreste: kein tool, kein zähler, keine
       // warnung. der installer meldet sie als `INCOMPLETE`, hier zählen sie
-      // weder in `counts.read` noch als warnung (befund 5.2).
+      // weder in `counts.read` noch als warnung.
       if (entry.name.startsWith(EXTRACT_TEMP_PREFIX)) continue;
       // claim-reste einer abgebrochenen löschung sind keine tools; sie meldet
       // `findIncompleteDeletions` (cleanup.ts) bereits.

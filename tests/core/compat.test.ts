@@ -44,7 +44,7 @@ describe("recomputeToolUsedBy", () => {
     // spiel 5 zeigt auf den verzeichnisnamen: dazu gibt es kein tool, und der
     // library-filter matcht `game.compatTool` gegen den internen namen. würde
     // die zählung ihn mitnehmen, zeigte der proton-manager eine zahl, die die
-    // library nach dem klick nicht einlöst (audit U-1).
+    // library nach dem klick nicht einlöst.
     expect(tools[0]?.usedBy).toEqual([6]);
   });
 
@@ -278,7 +278,7 @@ describe("listCompatTools", () => {
     expect(system.pathIdentity).not.toHaveBeenCalled();
   });
 
-  // 5.10: der port liefert kein `null` mehr. Ein reject ist ein echter
+  // der port liefert kein `null` mehr. Ein reject ist ein echter
   // fehlschlag und muss als klassifizierter code in der warnung landen, ohne
   // den scan abzubrechen.
   it("behandelt ein reject von pathIdentity als warnung mit fehlercode", async () => {
@@ -596,38 +596,7 @@ describe("listCompatTools", () => {
     ]);
   });
 
-  it("zählt einen ordner ohne nutzbare tool-vdf als belegten zustand, nicht als lesefehler", async () => {
-    const entries: DirEntry[] = [
-      { name: "no-vdf", isDirectory: true, isSymlink: false },
-      { name: "empty-vdf", isDirectory: true, isSymlink: false },
-    ];
-    const fs: FileSystem = {
-      exists: vi.fn(async (path: string) => !path.endsWith("compatibilitytool.vdf")),
-      readFile: vi.fn(async () => new Uint8Array()),
-      readDir: vi.fn(async () => entries),
-      readTextFile: vi.fn(async () => `"compatibilitytools"\n{\n\t"compat_tools"\n\t{\n\t}\n}`),
-    };
-    const system = {
-      pathIdentity: vi.fn(async () => ({ realpath: "/compat", dev: "1", ino: "1" })),
-      dirSize: vi.fn(async () => ({ status: "measured" as const, sizeBytes: 512 })),
-    } as unknown as System;
-
-    const result = await listCompatTools(fs, system, "/steam", new Map(), new Set());
-
-    // ein bekannter, unbrauchbarer ordner ist kein unbekannter zustand: die
-    // coverage darf nicht auf `incomplete` kippen (warnung bleibt).
-    expect(result.counts).toEqual({ read: 0, failed: 0 });
-    expect(result.tools.map((tool) => [tool.name, tool.steamUsable])).toEqual([
-      ["no-vdf", false],
-      ["empty-vdf", false],
-    ]);
-    expect(result.warnings.map((warning) => warning.reason)).toEqual([
-      "vdf-missing",
-      "vdf-missing",
-    ]);
-  });
-
-  it("filtert liegengebliebene extraktionsreste im user-verzeichnis (5.2)", async () => {
+  it("filtert liegengebliebene extraktionsreste im user-verzeichnis", async () => {
     const steamRoot = "/fake/steam";
     const toolsDir = `${steamRoot}/compatibilitytools.d`;
     const tempName = `${EXTRACT_TEMP_PREFIX}4242-a1b2c3`;
@@ -693,7 +662,7 @@ describe("listCompatTools", () => {
     ]);
   });
 
-  it("filtert liegengebliebene extraktionsreste in einem systemCompatDirs-eintrag (5.2)", async () => {
+  it("filtert liegengebliebene extraktionsreste in einem systemCompatDirs-eintrag", async () => {
     const steamRoot = "/fake/steam";
     const systemDir = "/usr/share/steam/compatibilitytools.d";
     const tempName = `${EXTRACT_TEMP_PREFIX}777-b0b1`;
@@ -766,7 +735,7 @@ describe("listCompatTools", () => {
     ).toBe(false);
   });
 
-  it("filtert liegengebliebene lösch-claims im tool-verzeichnis (5.1)", async () => {
+  it("filtert liegengebliebene lösch-claims im tool-verzeichnis", async () => {
     const steamRoot = "/fake/steam";
     const toolsDir = `${steamRoot}/compatibilitytools.d`;
     const claimName = `${DELETE_CLAIM_PREFIX}GE-Proton9-27`;

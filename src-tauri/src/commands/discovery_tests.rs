@@ -237,6 +237,14 @@ fn discovery_uses_fixed_system_compat_roots_only() {
         .collect();
     assert_eq!(fixed.len(), 2);
     assert!(!fixed.iter().any(|path| path.ends_with("custom")));
+
+    // `build_environment_snapshot` reicht die wurzeln über diese liste durch:
+    // eine handgeschriebene auswahl dürfte keine wurzel still verlieren.
+    let through_discovery: Vec<String> = super::fixed_system_compat_roots()
+        .iter()
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(through_discovery, super::SYSTEM_COMPAT_DIRS.to_vec());
 }
 
 #[test]

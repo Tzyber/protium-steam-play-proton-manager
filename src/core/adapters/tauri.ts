@@ -214,7 +214,7 @@ const system: System = {
   dirSize: (path) => invoke<DirectorySize>("dir_size", { path }),
   batchDirSizes: (paths) => invoke<Record<string, DirectorySize>>("batch_dir_sizes", { paths }),
   // rust liefert serde-camelCase direkt (isDirectory); einen zweiten wire-namen
-  // für denselben eintrag gibt es nicht mehr (P10a/FR-4).
+  // für denselben eintrag gibt es nicht mehr.
   listTrashEntries: (library) => invoke<TrashListing>("list_trash_entries", { library }),
   restoreTrashEntry: (library, entryName) =>
     invoke<RestoreTrashResult>("restore_trash_entry", { library, entryName }),
@@ -293,7 +293,7 @@ const system: System = {
 
 // cache als json-dateien unter dem app-cache-dir
 // spiegel zu $APPCACHE/cache in capabilities/default.json: der webview-scope
-// endet dort, damit $APPCACHE/backups (volle config.vdf) unlesbar bleibt (S-03).
+// endet dort, damit $APPCACHE/backups (volle config.vdf) unlesbar bleibt.
 const CACHE_SUBDIR = "cache";
 let cacheDirReady: Promise<void> | null = null;
 function ensureCacheDir(): Promise<void> {

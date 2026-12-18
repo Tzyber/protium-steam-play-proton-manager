@@ -74,7 +74,7 @@ impl Drop for Fixture {
 
 #[test]
 fn counts_files_across_all_save_subtrees_and_tracks_latest_mtime() {
-    let fixture = Fixture::new("found-all-four");
+    let fixture = Fixture::new("found-all-five");
     let user = fixture.steamuser_dir(620);
     Fixture::write_file_with_mtime(&user.join("Documents/GameA/slot1.sav"), b"a", 1_700_000_100);
     Fixture::write_file_with_mtime(
@@ -86,6 +86,11 @@ fn counts_files_across_all_save_subtrees_and_tracks_latest_mtime() {
         &user.join("AppData/Local/GameA/save.bin"),
         b"c",
         1_700_000_300,
+    );
+    Fixture::write_file_with_mtime(
+        &user.join("AppData/LocalLow/GameA/player.log"),
+        b"e",
+        1_700_000_700,
     );
     Fixture::write_file_with_mtime(
         &user.join("Saved Games/GameA/auto.sav"),
@@ -103,7 +108,7 @@ fn counts_files_across_all_save_subtrees_and_tracks_latest_mtime() {
             app_id: 620,
             library: fixture.library_str(),
             state: OrphanSaveState::Found,
-            file_count: 4,
+            file_count: 5,
             latest_modified_secs: Some(1_700_000_900),
         }]
     );
@@ -125,7 +130,7 @@ fn counts_files_across_all_save_subtrees_and_tracks_latest_mtime() {
                     WireValue::String("found".to_string())
                 )]),
             ),
-            ("fileCount".to_string(), WireValue::Number(4)),
+            ("fileCount".to_string(), WireValue::Number(5)),
             (
                 "latestModifiedSecs".to_string(),
                 WireValue::Number(1_700_000_900)
@@ -139,7 +144,7 @@ fn empty_when_pfx_or_save_dirs_missing_or_contain_no_files() {
     let fixture = Fixture::new("empty");
     // 100: compatdata/100 existiert, pfx fehlt
     fixture.app_dir(100);
-    // 101: steamuser existiert, alle 4 Save-Ordner fehlen
+    // 101: steamuser existiert, alle 5 Save-Ordner fehlen
     fixture.steamuser_dir(101);
     // 102: Save-Ordner existieren, enthalten nur leere Unterordner
     let user_102 = fixture.steamuser_dir(102);
