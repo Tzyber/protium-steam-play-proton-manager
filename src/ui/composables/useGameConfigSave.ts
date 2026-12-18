@@ -12,8 +12,7 @@ import { useLatestRequest } from "./useLatestRequest";
 /** Status eines Speichervorgangs: bekannte Schlagworte ODER die Fehlermeldung.
  *  Als tagged union, damit `stateError` nicht aus einem freien string raten muss. */
 export type SaveState =
-  | { kind: "idle" | "saving" | "saved" }
-  | { kind: "error"; message: string; uncertain: boolean };
+  { kind: "idle" | "saving" | "saved" } | { kind: "error"; message: string; uncertain: boolean };
 
 /** `uncertain` unterscheidet den Fall "möglicherweise geschrieben" (Code
  *  write-may-have-applied) vom belegten "nichts verändert": der Garantiesatz

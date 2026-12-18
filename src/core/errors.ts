@@ -1,12 +1,7 @@
 // Kanonische Fehlersemantik fuer Protium (Glossar G, Roadmap Welle B, B1)
 
 export type ProtiumErrorKind =
-  | "unavailable"
-  | "unreadable"
-  | "incomplete"
-  | "not-found"
-  | "unknown"
-  | "blocked";
+  "unavailable" | "unreadable" | "incomplete" | "not-found" | "unknown" | "blocked";
 
 export class ProtiumError extends Error {
   readonly kind: ProtiumErrorKind;
@@ -33,9 +28,7 @@ export class SteamRunningError extends ProtiumError {
 }
 
 type ManifestParseErrorCode =
-  | "manifest-missing-appstate"
-  | "manifest-invalid-appid"
-  | "manifest-invalid-vdf";
+  "manifest-missing-appstate" | "manifest-invalid-appid" | "manifest-invalid-vdf";
 
 export class ManifestParseError extends ProtiumError {
   /** `detail` trägt die diagnostik; die Anzeige kommt aus dem Code über
