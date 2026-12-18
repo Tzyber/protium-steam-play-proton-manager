@@ -57,14 +57,19 @@ fn build_fixed_system_compat_root(path: &Path) -> Result<Option<PathBuf>, errcod
     Ok(Some(canonical))
 }
 
+/// Die festen system-compat-wurzeln als pfade, die `build_environment_snapshot`
+/// durchreicht. Die liste ist `SYSTEM_COMPAT_DIRS` vollständig: eine weitere
+/// feste wurzel darf nicht still wegfallen.
+pub(crate) fn fixed_system_compat_roots() -> [&'static Path; SYSTEM_COMPAT_DIRS.len()] {
+    SYSTEM_COMPAT_DIRS.map(Path::new)
+}
+
 pub(crate) fn build_environment_snapshot(
     home: &Path,
     app_cache_dir: &Path,
     app_config_dir: &Path,
 ) -> Result<EnvironmentSnapshot, errcode::AppError> {
-    // `map` statt einer handgeschriebenen Indexliste: eine weitere feste wurzel
-    // darf nicht still wegfallen.
-    let fixed = SYSTEM_COMPAT_DIRS.map(Path::new);
+    let fixed = fixed_system_compat_roots();
     build_environment_snapshot_with(home, app_cache_dir, app_config_dir, &fixed)
 }
 

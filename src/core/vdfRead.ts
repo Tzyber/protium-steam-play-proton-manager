@@ -23,7 +23,7 @@ interface Entry {
 
 // vdfRead ist der bytegenaue leser und meldet einen unterminierten string
 // bzw. blockkommentar als fehler, statt wie manifest/vdf roh abzubrechen. ein
-// überschrittenes token-/tiefen-cap (P12a) bricht mit dem kanonischen code ab;
+// überschrittenes token-/tiefen-cap bricht mit dem kanonischen code ab;
 // die meldung trägt wie bei `SteamRunningError` nur den code, das detail die
 // diagnostik (K-09).
 function tokenize(text: string): VdfToken[] {

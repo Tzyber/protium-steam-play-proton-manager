@@ -26,7 +26,8 @@ export function parseCompatToolMapping(configVdfText: string): CompatToolMapping
   // kanonischen key (nur dezimalziffern ohne führende nullen, ausnahme "0") und
   // die erste zuordnung; die regel selbst lebt im leser, nicht hier. Der
   // löschpfad (delete_usage.rs:404-413) vereinigt beide layouts und kann deshalb
-  // mehr apps nennen als diese anzeige zeigt; die divergence ist bewusst (P2/5.4).
+  // mehr apps nennen als diese anzeige zeigt; die divergence ist bewusst, weil
+  // die anzeige dem first-wins-lesepfad folgt und nicht dem löschpfad.
   //
   // Dritte divergence: der schreibpfad (steam.rs `save_compat_tool`) kennt
   // weiterhin nur das klassische layout. Eine zuordnung, die ausschließlich im
@@ -35,7 +36,7 @@ export function parseCompatToolMapping(configVdfText: string): CompatToolMapping
   // klassischen pfad nicht und ist ein no-op, `set_vdf_value` patcht den
   // klassischen pfad (und legt ihn bei bedarf an), das flache dokument bleibt
   // unverändert. Auch diese divergence ist bewusst und hier nur dokumentiert,
-  // nicht repariert (P2/5.4).
+  // nicht repariert, weil der schreibpfad ein eigener, konservativer pfad ist.
   for (const path of MAPPING_ROOTS) {
     readMappingNames(tokens, path, out);
   }

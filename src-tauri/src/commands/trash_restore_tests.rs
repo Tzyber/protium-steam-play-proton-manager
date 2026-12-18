@@ -1,6 +1,6 @@
 use super::*;
 use crate::commands::test_util::{production_source, wsg_fixture};
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{symlink, PermissionsExt};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 fn restore_fixture(tag: &str) -> (std::path::PathBuf, std::path::PathBuf, EnvironmentSnapshot) {
@@ -253,6 +253,34 @@ fn trash_restore_legt_bei_fehlender_quelle_weder_trash_noch_compatdata_an() {
         "{err_missing_entry}"
     );
     assert!(!compatdata_dir.exists());
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn nicht_lesbarer_papierkorb_traegt_den_lese_code_unreadable() {
+    // chmod 000 auf `.protium-trash`: `fstatat` ohne symlink-folge bestätigt den
+    // ordner noch, erst der gebundene open scheitert mit EACCES. Daraus macht der
+    // lese-mapper `UNREADABLE`, der schreib-mapper desselben aufrufs dagegen
+    // `permission-denied` - der pin hält die beiden auseinander. Als root
+    // umgeht der kernel die rechteprüfung, dann ist der zweig unerreichbar.
+    if unsafe { libc::geteuid() } == 0 {
+        return;
+    }
+    let (root, lib, snapshot) = restore_fixture("restore-trash-unreadable");
+    let entry_name = "compatdata_620_1700000000123";
+    seed_trashed_compatdata(&lib, entry_name, "save.dat", b"data");
+    let trash_dir = lib.join("steamapps/.protium-trash");
+    std::fs::set_permissions(&trash_dir, std::fs::Permissions::from_mode(0o000)).unwrap();
+
+    let err = restore_trash_entry_inner(&snapshot, lib.to_str().unwrap(), entry_name, || Ok(false))
+        .unwrap_err();
+
+    std::fs::set_permissions(&trash_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(err.code, errcode::UNREADABLE, "{err}");
+    // belegt, dass wirklich der EACCES-zweig und nicht ein anderer unreadable-fall greift.
+    assert!(err.detail.contains("Permission denied"), "{err}");
+    assert!(!lib.join("steamapps/compatdata").exists());
 
     let _ = std::fs::remove_dir_all(&root);
 }

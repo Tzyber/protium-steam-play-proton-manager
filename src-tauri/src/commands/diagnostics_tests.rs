@@ -694,12 +694,10 @@ fn run_chained_calls_first_then_second() {
 /// `run_chained` vertauscht sind oder der Aufruf des alten Hooks entfällt.
 #[test]
 fn install_panic_hook_verkettet_den_vorherigen_hook() {
-    let source = include_str!("diagnostics.rs");
-    let start = source
-        .find("pub fn install_panic_hook(")
-        .expect("install_panic_hook fehlt");
-    let body = &source[start..];
-    let body = &body[..body.find("\n}").expect("ende von install_panic_hook fehlt")];
+    let body = crate::commands::test_util::funktion_body(
+        include_str!("diagnostics.rs"),
+        "pub fn install_panic_hook(",
+    );
 
     let taken = body.find("take_hook()").expect("kein take_hook()");
     let installed = body.find("set_hook(").expect("kein set_hook(");
