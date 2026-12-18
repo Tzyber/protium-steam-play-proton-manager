@@ -54,7 +54,15 @@ const LIBRARY_FOLDERS = (root: string): string => `"libraryfolders"
 }
 `;
 
-const CONFIG_VDF = `"InstallConfigStore"
+const configVdf = (appIds: readonly number[]): string => {
+  const mappings = [
+    '\t\t\t\t\t"0"\n\t\t\t\t\t{\n\t\t\t\t\t\t"name"\t\t"proton_experimental"\n\t\t\t\t\t}',
+    ...appIds.map(
+      (appId) =>
+        `\t\t\t\t\t"${appId}"\n\t\t\t\t\t{\n\t\t\t\t\t\t"name"\t\t"proton_experimental"\n\t\t\t\t\t}`,
+    ),
+  ].join("\n");
+  return `"InstallConfigStore"
 {
 \t"Software"
 \t{
@@ -64,12 +72,14 @@ const CONFIG_VDF = `"InstallConfigStore"
 \t\t\t{
 \t\t\t\t"CompatToolMapping"
 \t\t\t\t{
+${mappings}
 \t\t\t\t}
 \t\t\t}
 \t\t}
 \t}
 }
 `;
+};
 
 // realistische localconfig: LastPlayed bei allen spielen, LaunchOptions nur bei
 // jedem zwanzigsten (vorbild tests/fixtures/cross-parser-input.vdf:9-20).
@@ -134,7 +144,7 @@ export async function buildScanPerformanceFixture(options?: {
     ]);
     await Promise.all([
       writeFile(join(appsDir, "libraryfolders.vdf"), LIBRARY_FOLDERS(root), "utf8"),
-      writeFile(join(configDir, "config.vdf"), CONFIG_VDF, "utf8"),
+      writeFile(join(configDir, "config.vdf"), configVdf(appIds), "utf8"),
       writeFile(join(userConfigDir, "localconfig.vdf"), localConfigVdf(appIds), "utf8"),
     ]);
 

@@ -365,7 +365,7 @@ describe("CleanupView incomplete deletions", () => {
     vi.spyOn(store, "scanTrash").mockResolvedValue(undefined);
     const unreadablePath = "/steam/steamapps/shadercache";
     store.incompleteDeletionsUnreadable = [unreadablePath];
-    store.orphanError = t("errors.steamRunningCleanup");
+    store.setOrphanError({ key: "errors.steamRunningCleanup" });
     store.blockedBySkipped = true;
 
     const wrapper = mount(CleanupView);
@@ -386,7 +386,10 @@ describe("CleanupView incomplete deletions", () => {
     const unreadablePath = "/steam/steamapps/compatdata";
     const claimMessage = t("errors.incompleteDeletionsUnreadable", { paths: unreadablePath });
     store.incompleteDeletionsUnreadable = [unreadablePath];
-    store.orphanError = claimMessage;
+    store.setOrphanError({
+      key: "errors.incompleteDeletionsUnreadable",
+      params: { paths: unreadablePath },
+    });
 
     const wrapper = mount(CleanupView);
     await wrapper.vm.$nextTick();

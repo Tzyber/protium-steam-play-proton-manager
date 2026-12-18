@@ -23,8 +23,10 @@ type ToolInventory = Pick<
 function presentToolNames(result: ToolInventory): Set<string> {
   const names = new Set(availableRuntimes(new Set(result.blockedAppIds)).keys());
   for (const tool of result.compatToolsInstalled) {
+    // nur steams echter tool-schlüssel (`internalName`) aus nutzbarer VDF zählt;
+    // der bloße ordnername wird von steam nicht im mapping aufgelöst (C3).
+    if (!tool.steamUsable) continue;
     names.add(tool.internalName);
-    names.add(tool.name);
   }
   for (const tool of result.builtinProtonsInstalled) names.add(tool.internalName);
   return names;
@@ -62,6 +64,8 @@ function toolAbsenceUncertain(warnings: ScanWarning[], compatTool: string): bool
       // der internalName des eintrags ist unbekannt und könnte das gemappte tool sein
       return true;
     }
+    // vdf-missing und size-unreadable unterdrücken nie: fehlende VDF beweist,
+    // dass Steam den Ordner ignoriert; fehlende Größe lässt die Identität intakt.
     return false;
   });
 }

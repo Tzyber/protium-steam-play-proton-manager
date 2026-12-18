@@ -15,6 +15,7 @@ import { logError, logEvent } from "../diagnostics";
 import { formatError } from "../formatError";
 import { t } from "../i18n";
 import { ports } from "../ports";
+import { useCleanupStore } from "./cleanupStore";
 import { useLibraryStore } from "./libraryStore";
 import { useUiStore } from "./uiStore";
 
@@ -46,6 +47,7 @@ interface State {
   prefixMetaStatus: PrefixMetaLoadStatus;
   elapsedMs: number;
   protonDbRemaining: number;
+  protonDbBreakerTripped: boolean;
   scanGeneration: number;
 }
 
@@ -74,6 +76,7 @@ export const useScanStore = defineStore("scan", {
     prefixMetaStatus: "idle",
     elapsedMs: 0,
     protonDbRemaining: 0,
+    protonDbBreakerTripped: false,
     scanGeneration: 0,
   }),
   getters: {
@@ -98,7 +101,7 @@ export const useScanStore = defineStore("scan", {
           compatConfigStatus: result.compatConfigStatus,
           launchConfigStatus: result.launchConfigStatus,
           defaultCompatTool: result.defaultCompatTool,
-          compatToolsInstalled: result.compatToolsInstalled,
+          compatToolsInstalled: result.compatToolsInstalled.filter((t) => t.steamUsable),
           builtinProtonsInstalled: result.builtinProtonsInstalled,
         });
       }
@@ -116,6 +119,7 @@ export const useScanStore = defineStore("scan", {
     async runScan() {
       const generation = this.scanGeneration + 1;
       this.scanGeneration = generation;
+      useCleanupStore().resetForLibraryScan();
       this.status = "scanning";
       this.scanPhase = "finding-steam";
       this.error = null;
@@ -123,6 +127,7 @@ export const useScanStore = defineStore("scan", {
       this.prefixMetaStatus = "idle";
       this.elapsedMs = 0;
       this.protonDbRemaining = 0;
+      this.protonDbBreakerTripped = false;
       const t0 = performance.now();
       const isCurrent = (result?: ScanResult): boolean =>
         this.scanGeneration === generation && (result === undefined || this.result === result);
@@ -132,9 +137,21 @@ export const useScanStore = defineStore("scan", {
         this.scanPhase = "scanning-library";
         const local = await scanLocal(ports, environment);
         if (!isCurrent()) return;
-        this.result = { steamRoot: environment.steamRoot, ...local };
+        const previousProtonDb = new Map(
+          (this.result?.games ?? [])
+            .filter((entry) => entry.protonDb !== null)
+            .map((entry) => [entry.appId, entry.protonDb] as const),
+        );
+        const games = local.games.map((entry) =>
+          entry.protonDb === null && previousProtonDb.has(entry.appId)
+            ? { ...entry, protonDb: previousProtonDb.get(entry.appId) ?? null }
+            : entry,
+        );
+        this.result = { steamRoot: environment.steamRoot, ...local, games };
         const result = this.result;
-        const diff = await compareAndPersistScanSnapshot(ports.cache, result);
+        const diff = await compareAndPersistScanSnapshot(ports.cache, result, Date.now, {
+          shouldPersist: () => isCurrent(result),
+        });
         if (!isCurrent(result)) return;
         this.scanDiff = diff;
         pruneFiltersForResult(result);
@@ -167,6 +184,10 @@ export const useScanStore = defineStore("scan", {
             if (!isCurrent(result)) return;
             this.protonDbRemaining = Math.max(0, this.protonDbRemaining - 1);
           },
+          onBreakerTripped: () => {
+            if (!isCurrent(result)) return;
+            this.protonDbBreakerTripped = true;
+          },
         })
           // beide pfade: bei fehlern (.catch) und nach abschluss (.then)
           // zählt der zähler auf 0; ohne .catch bliebe er bei einem
@@ -185,6 +206,7 @@ export const useScanStore = defineStore("scan", {
         this.scanDiff = null;
         this.prefixMetaByAppId = {};
         this.prefixMetaStatus = "idle";
+        this.protonDbBreakerTripped = false;
         if (parseError(e).code === "steam-not-found") {
           logEvent("info", "Scan: keine Steam-Installation gefunden");
           this.status = "not-found";

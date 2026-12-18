@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { effectScope, nextTick, ref } from "vue";
 import { version as appVersion } from "../../package.json";
 import type { IncompleteDeletion } from "../../src/core/cleanup";
-import type { WriteResult } from "../../src/core/ports";
+import type { EnvironmentSnapshot, WriteResult } from "../../src/core/ports";
+import type { scanLocal } from "../../src/core/scan/local";
 import type { Game, ScanResult } from "../../src/core/types";
 import { routeQueriesToBody } from "../support/dom";
 
@@ -17,6 +18,8 @@ const {
   prepareDeleteMock,
   executeDeleteMock,
   cancelDeleteMock,
+  discoverSteamEnvironmentMock,
+  scanLocalMock,
 } = vi.hoisted(() => ({
   measureGameFootprintMock: vi.fn(),
   openExternalMock: vi.fn(async () => {}),
@@ -30,18 +33,33 @@ const {
   })),
   executeDeleteMock: vi.fn(async () => ({ deletedPath: "" })),
   cancelDeleteMock: vi.fn(async () => {}),
+  discoverSteamEnvironmentMock: vi.fn<() => Promise<EnvironmentSnapshot>>(),
+  scanLocalMock: vi.fn<typeof scanLocal>(),
 }));
 
 vi.mock("../../src/core/adapters/tauri", () => ({
   tauriPorts: {
+    cache: {
+      get: vi.fn(async () => null),
+      set: vi.fn(async () => {}),
+    },
     system: {
       openExternal: openExternalMock,
       openPrefixFolder: openPrefixFolderMock,
       prepareDelete: prepareDeleteMock,
       executeDelete: executeDeleteMock,
       cancelDelete: cancelDeleteMock,
+      discoverSteamEnvironment: discoverSteamEnvironmentMock,
+      readPrefixVersions: vi.fn(async () => []),
+      logDiagnostic: vi.fn(async () => {}),
     },
   },
+}));
+vi.mock("../../src/core/scan/local", () => ({
+  scanLocal: scanLocalMock,
+}));
+vi.mock("../../src/core/scan/protondb", () => ({
+  enrichProtondb: vi.fn(async () => {}),
 }));
 vi.mock("../../src/core/footprint", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/core/footprint")>();
@@ -76,6 +94,7 @@ import { formatSupportFacts } from "../../src/ui/supportText";
 import {
   customTool,
   deferred,
+  environment,
   game as makeGame,
   scanResult as makeScanResult,
 } from "../support/factories";
@@ -145,7 +164,7 @@ function cleanupInput(store: ReturnType<typeof useCleanupStore>) {
     prefixUnavailable: store.prefixUnavailable,
     shaderUnavailable: store.shaderUnavailable,
     trashUnavailable: store.trashUnavailable,
-    coverageBlocked: store.coverageBlocked,
+    coverageState: store.coverageState,
     incompleteDeletionsCount: store.incompleteDeletions.length,
     incompleteDeletionsUnreadable: store.incompleteDeletionsUnreadable.length > 0,
   };
@@ -185,6 +204,9 @@ beforeEach(() => {
   measureGameFootprintMock.mockReset();
   openPrefixFolderMock.mockReset();
   openPrefixFolderMock.mockResolvedValue(undefined);
+  discoverSteamEnvironmentMock.mockReset();
+  discoverSteamEnvironmentMock.mockResolvedValue(environment({ steamRoot: privatePath }));
+  scanLocalMock.mockReset();
 });
 
 afterEach(() => {
@@ -244,7 +266,7 @@ describe("GameDetailDrawer SupportFacts-Integration", () => {
   );
 
   it.each(["de", "en"] as const)(
-    "exportiert bei leerem und nie gescanntem Cleanup-Store in %s den zusammengefassten Befund",
+    "exportiert bei leerem und nie gescanntem Cleanup-Store in %s den Hinweis auf ungeprüftes Cleanup",
     async (locale) => {
       const writeText = vi.fn(async (_text: string) => {});
       installClipboard(writeText);
@@ -256,11 +278,8 @@ describe("GameDetailDrawer SupportFacts-Integration", () => {
       const copied = writeText.mock.calls[0]?.[0];
       expect(copied).toEqual(expect.any(String));
       if (typeof copied !== "string") return;
-      expect(copied).toContain(
-        locale === "de"
-          ? "Bereinigung: kein Befund im vorhandenen Anzeigestand (keine Blockade, keine abgebrochene Löschung; Aktualität und Freigabe unbekannt)"
-          : "Cleanup: no findings in the displayed state (no blockade, no incomplete deletion; freshness and clearance unknown)",
-      );
+      expect(copied).toContain(t("support.cleanupUnchecked"));
+      expect(copied).not.toContain(t("support.cleanupNoFindings"));
       expect(copied).not.toContain(locale === "de" ? "Bereinigung blockiert" : "Cleanup blocked");
       expect(copied).not.toContain(
         locale === "de" ? "Abgebrochene Löschung: 0" : "Incomplete deletion: 0",
@@ -693,4 +712,71 @@ describe("Prefix-Ordner öffnen", () => {
       expect(wrapper.text()).not.toContain("Dateimanager gestartet");
     },
   );
+});
+
+describe("GameDetailDrawer Schließen bei verschwundenem Spiel (U9)", () => {
+  function fakeLocalResult(result: ScanResult): Awaited<ReturnType<typeof scanLocal>> {
+    return {
+      libraries: result.libraries,
+      games: result.games,
+      compatToolsInstalled: result.compatToolsInstalled,
+      builtinProtonsInstalled: result.builtinProtonsInstalled,
+      runtimesInstalled: result.runtimesInstalled,
+      defaultCompatTool: result.defaultCompatTool,
+      compatConfigStatus: result.compatConfigStatus,
+      launchConfigStatus: result.launchConfigStatus,
+      manifestCounts: result.manifestCounts,
+      compatToolCounts: result.compatToolCounts,
+      steamUserId: result.steamUserId,
+      warnings: result.warnings,
+      skippedLibraries: result.skippedLibraries,
+      cleanupUnsafeLibraries: result.cleanupUnsafeLibraries,
+      blockedAppIds: [],
+    };
+  }
+
+  it("schließt den Drawer, wenn das ausgewählte Spiel nach beendetem Rescan fehlt", async () => {
+    const { scan, ui } = mountDrawer();
+    expect(ui.selectedAppId).toBe(620);
+
+    scanLocalMock.mockResolvedValueOnce(fakeLocalResult(scanResult(game({ appId: 570 }))));
+    await scan.runScan();
+    await nextTick();
+
+    expect(ui.selectedAppId).toBeNull();
+  });
+
+  it.each([
+    ["error", () => scanLocalMock.mockRejectedValueOnce(new Error("unreadable"))],
+    ["not-found", () => discoverSteamEnvironmentMock.mockRejectedValueOnce("steam-not-found")],
+  ] as const)("schließt den Drawer, wenn der Scan mit %s endet", async (status, fail) => {
+    const { scan, ui } = mountDrawer();
+    expect(ui.selectedAppId).toBe(620);
+
+    fail();
+    await scan.runScan();
+    await nextTick();
+
+    expect(scan.status).toBe(status);
+    expect(ui.selectedAppId).toBeNull();
+  });
+
+  it("hält den Drawer während eines noch laufenden Scans offen", async () => {
+    const { scan, ui } = mountDrawer();
+    const pendingLocal = deferred<Awaited<ReturnType<typeof scanLocal>>>();
+    scanLocalMock.mockReturnValueOnce(pendingLocal.promise);
+
+    const run = scan.runScan();
+    await vi.waitFor(() => expect(scanLocalMock).toHaveBeenCalledTimes(1));
+    scan.result = null;
+    await nextTick();
+
+    expect(scan.status).toBe("scanning");
+    expect(ui.selectedAppId).toBe(620);
+
+    pendingLocal.resolve(fakeLocalResult(scanResult(game({ appId: 570 }))));
+    await run;
+    await nextTick();
+    expect(ui.selectedAppId).toBeNull();
+  });
 });

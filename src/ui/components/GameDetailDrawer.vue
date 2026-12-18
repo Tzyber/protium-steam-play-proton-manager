@@ -87,6 +87,16 @@ watch(
   { immediate: true },
 );
 
+watch([() => game.value === null, () => scan.status], ([missing, status]) => {
+  if (
+    missing &&
+    ui.selectedAppId !== null &&
+    (status === "done" || status === "error" || status === "not-found")
+  ) {
+    ui.closeGame();
+  }
+});
+
 onBeforeUnmount(() => {
   invalidateFootprint();
   invalidateSupportCopy();

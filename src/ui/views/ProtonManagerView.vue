@@ -56,6 +56,19 @@ const tabLabel = (id: ProtonTabId) =>
       ? t("proton.geReleases")
       : t("proton.steamBuiltinTitle");
 
+const tabUnseenError = (id: ProtonTabId): boolean => {
+  if (ui.protonTab === id) return false;
+  if (id === "installed") {
+    return Boolean(proton.removeError && proton.removeErrorTarget !== "extractLeftover");
+  }
+  if (id === "releases") {
+    return Boolean(
+      proton.loadError || (proton.removeError && proton.removeErrorTarget === "extractLeftover"),
+    );
+  }
+  return false;
+};
+
 /** Blockiert eine laufende oder reservierte Aktion das Entfernen? */
 const removeBlocked = computed(
   () => proton.busyRemove !== null || confirm.reserved || confirm.busy,
@@ -189,12 +202,17 @@ const statusLine = computed(() => {
         :id="`pm-tab-${id}`"
         :aria-selected="ui.protonTab === id"
         :aria-controls="`pm-panel-${id}`"
+        :aria-describedby="tabUnseenError(id) ? `pm-tab-error-${id}` : undefined"
         :tabindex="ui.protonTab === id ? 0 : -1"
         @click="ui.setProtonTab(id)"
         @keydown="onTabKeydown($event, i)"
       >
         {{ tabLabel(id) }}
         <span class="tab-count">{{ tabCount(id) }}</span>
+        <span v-if="tabUnseenError(id)" class="tab-error-dot" aria-hidden="true" />
+        <span v-if="tabUnseenError(id)" :id="`pm-tab-error-${id}`" class="sr-only">
+          {{ t("proton.tabUnseenError") }}
+        </span>
       </button>
     </div>
 
@@ -217,7 +235,12 @@ const statusLine = computed(() => {
             :topics="['explicit-mapping-count', 'prefix-format-state', 'ge-delete-scope']"
           />
         </div>
-        <div v-if="proton.removeError" class="hint panel-notice" role="alert" data-testid="remove-error">
+        <div
+          v-if="proton.removeError && proton.removeErrorTarget !== 'extractLeftover'"
+          class="hint panel-notice"
+          role="alert"
+          data-testid="remove-error"
+        >
           {{ proton.removeError }}
         </div>
         <ul v-if="proton.installedTools.length" class="list" :aria-busy="proton.loading">
@@ -227,6 +250,7 @@ const statusLine = computed(() => {
                 <div class="rname">
                   {{ tt.displayName }}
                   <span v-if="tt.source === 'system'" class="tag distro">{{ t("proton.distroReadonly") }}</span>
+                  <span v-if="!tt.steamUsable" class="tag warn" data-testid="tool-unusable">{{ t("proton.unusableVdf") }}</span>
                 </div>
                 <div class="rsub mono">
                   <template v-if="tt.internalName !== tt.displayName">{{ tt.internalName }} · </template>{{ sizeText(tt.sizeBytes) }} · <span data-testid="tool-prefix-count">{{ prefixCountText(tt) }}</span>
@@ -288,6 +312,14 @@ const statusLine = computed(() => {
       >
         <div v-if="proton.loadError" class="hint panel-notice" role="alert" data-testid="releases-error">
           {{ proton.loadError }}
+        </div>
+        <div
+          v-if="proton.removeError && proton.removeErrorTarget === 'extractLeftover'"
+          class="hint panel-notice"
+          role="alert"
+          data-testid="leftover-remove-error"
+        >
+          {{ proton.removeError }}
         </div>
         <div v-if="proton.extractLeftovers.length" class="leftovers">
           <button
@@ -386,6 +418,14 @@ const statusLine = computed(() => {
 .rescan:hover:not(:disabled) { color: var(--fg-0); border-color: var(--signal-dim); }
 .rescan:disabled { opacity: 0.4; cursor: default; }
 
+.tab { position: relative; }
+.tab-error-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--danger-fg);
+  flex-shrink: 0;
+}
 .pm-scroller {
   flex: 1;
   min-height: 0;
@@ -405,6 +445,7 @@ const statusLine = computed(() => {
 .mapping-summary { margin: 0; }
 
 .tag.distro { color: var(--fg-2); border: 1px solid var(--line); margin-left: var(--space-2); }
+.tag.warn { color: var(--warning-text); background: var(--warning-surface); border: 1px solid var(--warning-border); }
 
 .rm {
   display: inline-flex; align-items: center; justify-content: center; min-height: var(--control-sm);

@@ -6,6 +6,7 @@
 import { computed, type Ref, ref } from "vue";
 import { version as appVersion } from "../../../package.json";
 import type { GameFootprint } from "../../core/footprint";
+import type { CleanupCoverageState } from "../../core/scan/coverage";
 import { projectSupportFacts } from "../../core/support";
 import type { Game, ScanResult } from "../../core/types";
 import { sameContext, watchContext } from "../sameContext";
@@ -31,9 +32,8 @@ interface CleanupSource {
   prefixUnavailable: boolean;
   shaderUnavailable: boolean;
   trashUnavailable: boolean;
-  /** sperrt die löschvorschau; der bericht stuft die coverage damit wie das
-   *  panel als eingeschränkt ein (INV-2). */
-  coverageBlocked: boolean;
+  /** status der cleanup-prüfung für den support-bericht (INV-2). */
+  coverageState: CleanupCoverageState;
   incompleteDeletions: readonly unknown[];
   incompleteDeletionsUnreadable: readonly unknown[];
 }
@@ -83,7 +83,7 @@ export function useSupportCopy(
           prefixUnavailable: cleanup.prefixUnavailable,
           shaderUnavailable: cleanup.shaderUnavailable,
           trashUnavailable: cleanup.trashUnavailable,
-          coverageBlocked: cleanup.coverageBlocked,
+          coverageState: cleanup.coverageState,
           incompleteDeletionsCount: cleanup.incompleteDeletions.length,
           incompleteDeletionsUnreadable: cleanup.incompleteDeletionsUnreadable.length > 0,
         },

@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, watch } from "vue";
 import AppSidebar from "./components/AppSidebar.vue";
 import ConfirmDialogHost from "./components/ConfirmDialogHost.vue";
 import NoticeRail from "./components/NoticeRail.vue";
+import NotificationToast from "./components/NotificationToast.vue";
 import { logError } from "./diagnostics";
 import { locale, t } from "./i18n";
 import { ports } from "./ports";
@@ -104,6 +105,9 @@ watch(
     </div>
   </div>
   <ConfirmDialogHost />
+  <Teleport to="body">
+    <NotificationToast />
+  </Teleport>
 </template>
 
 <style scoped>

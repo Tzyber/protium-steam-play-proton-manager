@@ -247,6 +247,17 @@ pub(super) fn read_verified_libraries(
 /// installierte Spiele, Shortcuts und gesperrte Libraries, danach die
 /// Papierkorb- bzw. Dauerlöschfolge. Code und Fehlerreihenfolge unverändert.
 #[cfg(target_os = "linux")]
+fn parse_canonical_app_id(app_id_str: &str) -> Result<u32, errcode::AppError> {
+    let app_id = crate::commands::scope::parse_app_id(app_id_str)?;
+    if app_id.to_string() != app_id_str {
+        return Err(errcode::AppError::with_detail(
+            errcode::INVALID_VALUE,
+            format!("non-canonical appId: {app_id_str}"),
+        ));
+    }
+    Ok(app_id)
+}
+
 fn inspect_orphan_target<F>(
     context: &DeleteTargetContext<'_>,
     steam_root: &Path,
@@ -264,7 +275,7 @@ where
         crate::commands::scope::parse_compat_id(suffix.split_once('/').ok_or_else(|| {
             errcode::AppError::with_detail(errcode::INVALID_VALUE, "invalid suffix structure")
         })?)?;
-    let app_id = crate::commands::scope::parse_app_id(app_id_str)?;
+    let app_id = parse_canonical_app_id(app_id_str)?;
 
     let libraries = read_verified_libraries(steam_root)?;
 
@@ -503,13 +514,7 @@ fn inspect_game_prefix_target(
             "subpaths inside compatdata are not allowed",
         ));
     }
-    let app_id = crate::commands::scope::parse_app_id(app_id_str)?;
-    if app_id.to_string() != app_id_str {
-        return Err(errcode::AppError::with_detail(
-            errcode::INVALID_VALUE,
-            format!("non-canonical appId: {app_id_str}"),
-        ));
-    }
+    let app_id = parse_canonical_app_id(app_id_str)?;
     if PROTECTED_STEAM_APP_IDS.contains(&app_id) {
         return Err(errcode::AppError::with_detail(
             errcode::BLOCKED,

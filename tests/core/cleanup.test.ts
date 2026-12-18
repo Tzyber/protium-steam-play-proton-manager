@@ -51,6 +51,15 @@ describe("findOrphans", () => {
     expect(paths.every((p) => !p.includes("not_a_dir"))).toBe(true);
   });
 
+  it("ignoriert nicht-kanonische Ordner mit führender Null wie 0620 (C9)", async () => {
+    const { lib2, fs } = await setup();
+    await mkdir(`${lib2}/steamapps/compatdata/0620`, { recursive: true });
+    await mkdir(`${lib2}/steamapps/shadercache/0620`, { recursive: true });
+
+    const { orphans } = await findOrphans([lib2], new Set(), new Set(), fs);
+    expect(orphans.some((o) => o.path.endsWith("/0620"))).toBe(false);
+  });
+
   it("parseInt-overflow (254 ziffern, NAME_MAX) → kein orphan", async () => {
     const { lib2, fs, installedAppIds } = await setup();
     const huge = "9".repeat(254); // max möglicher verzeichnisname

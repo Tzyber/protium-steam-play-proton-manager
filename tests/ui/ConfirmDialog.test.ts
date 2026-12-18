@@ -57,4 +57,23 @@ describe("ConfirmDialog fokus und escape", () => {
     expect(wrapper.emitted("cancel")).toHaveLength(1);
     expect(propagated).toBe(false); // stopPropagation: kein drawer/global-handler
   });
+
+  it("vergibt bei mehreren gleichzeitig gemounteten Dialogen eindeutige aria-IDs", () => {
+    const first = mount(ConfirmDialog, { props: { title: "Erster?" } });
+    const second = mount(ConfirmDialog, { props: { title: "Zweiter?" } });
+
+    const dialogs = document.body.querySelectorAll<HTMLElement>('[role="dialog"]');
+    expect(dialogs).toHaveLength(2);
+    const firstLabel = dialogs[0]?.getAttribute("aria-labelledby");
+    const secondLabel = dialogs[1]?.getAttribute("aria-labelledby");
+    const firstDesc = dialogs[0]?.getAttribute("aria-describedby");
+    const secondDesc = dialogs[1]?.getAttribute("aria-describedby");
+    expect(firstLabel).toBeTruthy();
+    expect(secondLabel).toBeTruthy();
+    expect(firstLabel).not.toBe(secondLabel);
+    expect(firstDesc).not.toBe(secondDesc);
+
+    first.unmount();
+    second.unmount();
+  });
 });

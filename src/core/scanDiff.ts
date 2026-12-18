@@ -236,25 +236,52 @@ export function applyOwnWriteToSnapshot(
   };
 }
 
+const UNAVAILABLE_DIFF: ScanDiffResult = { state: "unavailable", comparedAt: null, changes: [] };
+
+const cacheWriteQueues = new WeakMap<Cache, Promise<void>>();
+
+/** serialisiert alle Lese-/Schreibvorgänge auf demselben `Cache`-Objekt, damit
+ *  Snapshot-Persistierung und Own-Write-Patches sich nie gegenseitig überholen (C7). */
+function enqueueCacheTask<T>(cache: Cache, task: () => Promise<T>): Promise<T> {
+  const previous = cacheWriteQueues.get(cache) ?? Promise.resolve();
+  const next = previous.then(task, task);
+  cacheWriteQueues.set(
+    cache,
+    next.then(
+      () => undefined,
+      () => undefined,
+    ),
+  );
+  return next;
+}
+
 export async function compareAndPersistScanSnapshot(
   cache: Cache,
   result: ScanResult,
   now: () => number = Date.now,
+  options?: { shouldPersist?: () => boolean },
 ): Promise<ScanDiffResult> {
   if (typeof cache?.get !== "function" || typeof cache?.set !== "function") {
-    return { state: "unavailable", comparedAt: null, changes: [] };
+    return UNAVAILABLE_DIFF;
   }
-  try {
-    const previous = parseScanSnapshot(await cache.get(SCAN_SNAPSHOT_CACHE_KEY));
-    const { nextSnapshot, diff } = diffScanSnapshots(previous, result, now());
-    await cache.set(SCAN_SNAPSHOT_CACHE_KEY, JSON.stringify(nextSnapshot));
-    return diff;
-  } catch {
-    return { state: "unavailable", comparedAt: null, changes: [] };
-  }
+  return enqueueCacheTask(cache, async () => {
+    try {
+      if (options?.shouldPersist && !options.shouldPersist()) {
+        return UNAVAILABLE_DIFF;
+      }
+      const previous = parseScanSnapshot(await cache.get(SCAN_SNAPSHOT_CACHE_KEY));
+      // nach asynchronem cache.get erneut prüfen, falls ein rescan diesen lauf abgelöst hat (C7).
+      if (options?.shouldPersist && !options.shouldPersist()) {
+        return UNAVAILABLE_DIFF;
+      }
+      const { nextSnapshot, diff } = diffScanSnapshots(previous, result, now());
+      await cache.set(SCAN_SNAPSHOT_CACHE_KEY, JSON.stringify(nextSnapshot));
+      return diff;
+    } catch {
+      return UNAVAILABLE_DIFF;
+    }
+  });
 }
-
-const cacheWriteQueues = new WeakMap<Cache, Promise<void>>();
 
 /** Ein Cache-Lese-/Schreiblauf für beliebig viele Patches (F3 Bulk): jede
  *  Änderung wird auf den zuletzt berechneten Stand angewandt, geschrieben wird
@@ -267,7 +294,7 @@ export async function recordOwnWritesInCache(
 ): Promise<void> {
   if (patches.length === 0) return;
   if (typeof cache?.get !== "function" || typeof cache?.set !== "function") return;
-  const run = async () => {
+  await enqueueCacheTask(cache, async () => {
     try {
       const snapshot = parseScanSnapshot(await cache.get(SCAN_SNAPSHOT_CACHE_KEY));
       if (!snapshot) return;
@@ -287,11 +314,7 @@ export async function recordOwnWritesInCache(
     } catch {
       // cache-fehler darf einen abgeschlossenen steam-write nicht beeinträchtigen
     }
-  };
-  const previous = cacheWriteQueues.get(cache) ?? Promise.resolve();
-  const next = previous.then(run, run);
-  cacheWriteQueues.set(cache, next);
-  await next;
+  });
 }
 
 export async function recordOwnWriteInCache(

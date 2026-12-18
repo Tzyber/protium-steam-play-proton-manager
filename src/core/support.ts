@@ -2,7 +2,11 @@ import type { FootprintPart, GameFootprint } from "./footprint.js";
 import { hasExternalCompatdata } from "./footprint.js";
 import { isRecord, validAppId, validNonNegativeInteger } from "./guards.js";
 import { deriveProtonCheck, isCompatToolPresent } from "./protoncheck.js";
-import { deriveScanCoverage, effectiveScanCoverage } from "./scan/coverage.js";
+import {
+  type CleanupCoverageState,
+  deriveScanCoverage,
+  effectiveScanCoverage,
+} from "./scan/coverage.js";
 import { isToolName, libraryAlias, projectToolName } from "./supportRedaction.js";
 import {
   asCompatConfigStatus,
@@ -30,12 +34,13 @@ interface SupportCleanupInput {
   trashUnavailable?: boolean;
   incompleteDeletionsCount?: number;
   incompleteDeletionsUnreadable?: boolean;
-  /** sperrt die löschvorschau, obwohl der scan selbst vollständig sein kann. */
-  coverageBlocked?: boolean;
+  /** zustand der cleanup-prüfung; "blocked" stuft vollständige library-coverage auf "limited". */
+  coverageState?: CleanupCoverageState;
 }
 
 interface SupportCleanupFacts {
   scanInProgress: boolean;
+  coverageState: CleanupCoverageState;
   prefixUnavailable: boolean;
   shaderUnavailable: boolean;
   trashUnavailable: boolean;
@@ -160,9 +165,15 @@ function projectFootprint(
   return sizeBytes === null ? { status: "not-measured" } : { status: summary.status, sizeBytes };
 }
 
+function asCleanupCoverageState(value: unknown): CleanupCoverageState {
+  if (value === "complete" || value === "blocked") return value;
+  return "unchecked";
+}
+
 function projectCleanup(input: SupportCleanupInput | undefined): SupportCleanupFacts {
   return {
     scanInProgress: input?.scanning === true || input?.trashScanning === true,
+    coverageState: asCleanupCoverageState(input?.coverageState),
     prefixUnavailable: input?.prefixUnavailable === true,
     shaderUnavailable: input?.shaderUnavailable === true,
     trashUnavailable: input?.trashUnavailable === true,
@@ -194,7 +205,8 @@ export function projectSupportFacts(input: SupportInput): SupportFacts {
   const protonDbTier = asTier(input.game.protonDb?.tier);
   const appId = validAppId(input.game.appId);
   const coverage = deriveScanCoverage(input.result);
-  const scanCoverage = effectiveScanCoverage(coverage, input.cleanup?.coverageBlocked === true);
+  const cleanup = projectCleanup(input.cleanup);
+  const scanCoverage = effectiveScanCoverage(coverage, cleanup.coverageState);
 
   return {
     appId,
@@ -217,6 +229,6 @@ export function projectSupportFacts(input: SupportInput): SupportFacts {
         : hasExternalCompatdata(input.game.launchOptions)
           ? "detected"
           : "not-detected",
-    cleanup: projectCleanup(input.cleanup),
+    cleanup,
   };
 }

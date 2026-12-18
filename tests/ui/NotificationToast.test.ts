@@ -69,6 +69,20 @@ describe("NotificationToast live-region (4.18)", () => {
 
     wrapper.unmount();
   });
+
+  it("erfolgsmeldung nutzt role=status ohne copy-button und ohne warn-icon", () => {
+    const ui = useUiStore();
+    ui.showNotification("gespeichert", "success");
+    const wrapper = mount(NotificationToast);
+
+    const status = wrapper.get('[role="status"]');
+    expect(status.text()).toBe("gespeichert");
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    expect(wrapper.find(".note-copy").exists()).toBe(false);
+    expect(wrapper.get(".note-icon").text()).not.toBe("⚠");
+
+    wrapper.unmount();
+  });
 });
 
 describe("NotificationToast kopier-timer", () => {

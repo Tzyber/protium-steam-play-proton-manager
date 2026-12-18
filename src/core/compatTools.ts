@@ -3,8 +3,7 @@
 // `compat.ts`, hier steht nur Parsing und Zuordnung, dort Dateisystem und
 // Größenmessung.
 
-import { parseSafeAppId } from "./guards.js";
-import { childKeys, getVdfValue } from "./vdfRead.js";
+import { childKeys, getVdfValue, parseVdfTokens, readMappingNames } from "./vdfRead.js";
 
 /** appId → compat-tool-name (interner name, wie in config.vdf). */
 export type CompatToolMapping = Map<number, string>;
@@ -20,6 +19,7 @@ const MAPPING_ROOTS = [
 
 // Ein fehlender teilbaum ergibt eine leere Map; ungültiges VDF wirft.
 export function parseCompatToolMapping(configVdfText: string): CompatToolMapping {
+  const tokens = parseVdfTokens(configVdfText);
   const out: CompatToolMapping = new Map();
   // Beide layout-pfade werden gelesen, in der reihenfolge von MAPPING_ROOTS.
   // Lesepfad ist first-wins: `out.has(appId)` hält die erste zuordnung je
@@ -36,31 +36,24 @@ export function parseCompatToolMapping(configVdfText: string): CompatToolMapping
   // unverändert. Auch diese divergence ist bewusst und hier nur dokumentiert,
   // nicht repariert (P2/5.4).
   for (const path of MAPPING_ROOTS) {
-    for (const key of childKeys(configVdfText, path)) {
-      // "0" ist die globale standard-zuordnung in Steam (scan/tools.ts liest
-      // mapping.get(0)). Alle übrigen keys müssen sichere steam-app-ids sein:
-      // eine reine ziffernprüfung hat keine obergrenze (400 ziffern ergeben in
-      // Number() Infinity), parseSafeAppId prüft 1 <= id <= u32::MAX.
-      const appId = key === "0" ? 0 : parseSafeAppId(key);
-      if (appId === null || out.has(appId)) continue;
-      const name = getVdfValue(configVdfText, [...path, key, "name"]);
-      if (name && name.trim() !== "") out.set(appId, name);
-    }
+    readMappingNames(tokens, path, out);
   }
   return out;
 }
 
-// interner name (key) + display_name aus der tool-vdf.
+// interner name (key) + display_name aus der tool-vdf; hasEntry=false signalisiert
+// eine vdf ohne gültigen compat_tools-eintrag.
 export function readToolVdf(
   text: string,
   fallbackName: string,
-): { internalName: string; displayName: string } {
+): { internalName: string; displayName: string; hasEntry: boolean } {
   let internalName = fallbackName;
   let displayName = fallbackName;
   const keys = childKeys(text, ["compatibilitytools", "compat_tools"]);
   // mehrere einträge machen die identität mehrdeutig; rust lehnt sie ebenso ab
   if (keys.length > 1) throw new Error("compat_tools must contain exactly one tool");
   const internal = keys[0];
+  const hasEntry = Boolean(internal);
   if (internal) {
     internalName = internal;
     const displayNameValue = getVdfValue(text, [
@@ -71,7 +64,7 @@ export function readToolVdf(
     ]);
     if (displayNameValue) displayName = displayNameValue;
   }
-  return { internalName, displayName };
+  return { internalName, displayName, hasEntry };
 }
 
 /** die eine usedBy-regel: appIds, die dem tool über das mapping zugeordnet und
@@ -94,13 +87,13 @@ export function usedBy(
  *  nicht neu gerechnet, sonst zeigt der proton-manager bis zum nächsten rescan
  *  stale spiele-zähler. */
 export function recomputeToolUsedBy(
-  tools: { internalName: string; usedBy: number[] }[],
+  tools: { internalName: string; usedBy: number[]; steamUsable?: boolean }[],
   games: readonly { appId: number; compatTool: string }[],
 ): void {
   const mapping = games.map((game) => [game.appId, game.compatTool] as const);
   const installed = new Set(games.map((game) => game.appId));
   for (const tool of tools) {
-    tool.usedBy = usedBy(tool.internalName, mapping, installed);
+    tool.usedBy = tool.steamUsable === false ? [] : usedBy(tool.internalName, mapping, installed);
   }
 }
 

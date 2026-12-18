@@ -151,18 +151,30 @@ once at a time.
 - **debian package `steam-installer`**: `~/.steam/debian-installation`
 - **discovery**: `discover_steam_environment` resolves only fixed candidates
   from the backend home directory and reads libraries from `libraryfolders.vdf`;
-  webview-supplied library paths are not trusted. a symlink candidate pointing
-  anywhere else is skipped.
-- **symlinks**: root and library symlinks are canonicalised by the backend and
-  checked against the current snapshot for every environment read.
+  webview-supplied library paths are not trusted. a root symlink is only
+  accepted when it points to one of the other fixed candidates under `$HOME`;
+  if it points elsewhere and no valid fixed candidate exists, discovery aborts
+  with `steam-root-symlink-unsupported`.
+- **symlinks**:
+  - **Steam root:** root symlinks are restricted to fixed candidates under `$HOME`;
+    if a link points elsewhere and no valid candidate remains, discovery aborts
+    with `steam-root-symlink-unsupported`.
+  - **`steamapps`:** a symlinked `<root>/steamapps` is skipped (with no other valid
+    candidate: aborts with `steamapps-symlink-unsupported`); library `steamapps` and
+    trash opens also enforce `O_NOFOLLOW`.
+  - **`compatibilitytools.d`:** neither user `compatibilitytools.d` nor system compat
+    roots may be symlinks or sit behind symlinked parent components; affected system
+    roots are skipped and reported in scan coverage. library paths from
+    `libraryfolders.vdf` are canonicalised by the backend and checked against the
+    current snapshot for every environment read.
 
 snap (`~/snap/steam/`) is included from 0.1.7, but only tested against fixtures. nobody has verified it on a real snap system yet.
 
 ### restoring a prefix from the trash
 
-protium deliberately has **no** restore function. once a game is reinstalled, `compatdata/<appId>` exists again, and moving something back automatically would have to decide which state wins. on top of that, a prefix may originate from a different proton version than the one currently selected. those are decisions for a human, not for a tool.
+protium can restore deleted entries atomically from `.protium-trash` back to `compatdata/<appId>` via `renameat2(RENAME_NOREPLACE)` as long as the destination does not already exist (details in [SECURITY.md](SECURITY.md#papierkorb-wiederherstellung-f5-restore_trash_entry)). if `compatdata/<appId>` already exists (for instance after reinstalling the game), protium refuses the restore so two prefix states never collide silently; a restored prefix may also originate from a different proton version than the one currently selected.
 
-by hand it is one `mv`. the trash lives in the same library, the entry is named `compatdata_<appId>_<timestamp>`:
+if needed, the manual fallback is one `mv` in the same library (`compatdata_<appId>_<timestamp>`):
 
 ```sh
 cd /path/to/SteamLibrary/steamapps
@@ -170,7 +182,7 @@ ls .protium-trash                       # find the entry
 mv .protium-trash/compatdata_1477940_1785071505657 compatdata/1477940
 ```
 
-important: the target `compatdata/<appId>` must not already exist. if it does, you have two states. back up the existing one first, then decide. steam recreates a missing prefix on the next launch, then without the old savegames.
+important: manually as well, the target `compatdata/<appId>` must not already exist; back up the existing one first before deciding. steam recreates a missing prefix on the next launch, then without the old savegames.
 
 ## stack
 
@@ -302,9 +314,7 @@ first:
 
 later, if it is worth it:
 
-- remember language and window size, plus a language switch
 - updates from inside the application
-- apply one change to several games at once
 - make the AppImage smaller or stay with the system WebKit
 
 at the very end, and only if it ever happens: an AUR package so Arch users can

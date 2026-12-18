@@ -1,6 +1,6 @@
 // localconfig.vdf (pro steam-account): startoptionen lesen + aktiven user finden (geschrieben wird in rust, vdf_patch.rs).
 import { errText } from "./errtext.js";
-import { NUMERIC_RE, parseSafeAppId } from "./guards.js";
+import { isCanonicalAccountId, parseSafeAppId } from "./guards.js";
 import { paths } from "./paths.js";
 import type { FileSystem } from "./ports.js";
 import { childKeys, getVdfChildFieldValues, getVdfValue } from "./vdfRead.js";
@@ -28,7 +28,7 @@ export function readAppFields(localConfigText: string): {
   const lastPlayed = new Map<number, string>();
   for (const [key, fields] of values) {
     const appId = parseSafeAppId(key);
-    if (appId === null) continue;
+    if (appId === null || String(appId) !== key) continue;
     const launch = fields.get("LaunchOptions");
     if (launch !== undefined) launchOptions.set(appId, launch);
     const played = fields.get("LastPlayed");
@@ -63,7 +63,7 @@ export function readAppNames(
   const { values } = getVdfChildFieldValues(localConfigText, APPS_PATH, ["name"]);
   for (const [key, fields] of values) {
     const appId = parseSafeAppId(key);
-    if (appId === null || !requested.has(appId)) continue;
+    if (appId === null || String(appId) !== key || !requested.has(appId)) continue;
     const name = fields.get("name");
     if (name && name.trim() !== "") result.set(appId, name);
   }
@@ -123,7 +123,13 @@ export async function findActiveUser(
     const dir = paths.userdataDir(steamRoot);
     if (!(await fs.exists(dir))) return { status: "missing" };
     for (const e of await fs.readDir(dir)) {
-      if (!e.isDirectory || !NUMERIC_RE.test(e.name)) continue;
+      if (e.isSymlink) {
+        return {
+          status: "unreadable",
+          detail: `symlink-rejected: ${paths.userdataAccountDir(steamRoot, e.name)}`,
+        };
+      }
+      if (!e.isDirectory || !isCanonicalAccountId(e.name)) continue;
       if (await fs.exists(paths.localConfigVdf(steamRoot, e.name))) candidates.push(e.name);
     }
   } catch (e) {

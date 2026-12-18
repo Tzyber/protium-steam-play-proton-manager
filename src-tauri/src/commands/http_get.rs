@@ -51,7 +51,10 @@ pub(super) fn is_allowed_url(url: &str) -> bool {
         || url
             .strip_prefix(PROTONDB_SUMMARY_PREFIX)
             .and_then(|rest| rest.strip_suffix(".json"))
-            .is_some_and(|id| crate::commands::scope::parse_app_id(id).is_ok())
+            .is_some_and(|id| {
+                crate::commands::scope::parse_app_id(id)
+                    .is_ok_and(|parsed| id == parsed.to_string())
+            })
 }
 
 async fn fetch(
@@ -251,5 +254,18 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(error.code, errcode::INVALID_URL, "{error}");
+    }
+
+    #[test]
+    fn is_allowed_url_rejects_leading_zero_ids() {
+        assert!(is_allowed_url(
+            "https://www.protondb.com/api/v1/reports/summaries/620.json"
+        ));
+        assert!(!is_allowed_url(
+            "https://www.protondb.com/api/v1/reports/summaries/0620.json"
+        ));
+        assert!(!is_allowed_url(
+            "https://www.protondb.com/api/v1/reports/summaries/00.json"
+        ));
     }
 }

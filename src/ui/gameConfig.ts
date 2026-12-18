@@ -131,7 +131,7 @@ export function compatOptions(
   game: Game | null,
 ): { value: string; label: string }[] {
   const builtIns = result?.builtinProtonsInstalled ?? [];
-  const tools = result?.compatToolsInstalled ?? [];
+  const tools = (result?.compatToolsInstalled ?? []).filter((tool) => tool.steamUsable);
   const current = game?.compatTool ?? "";
   const list: { value: string; label: string }[] = [];
 
@@ -150,19 +150,16 @@ export function compatOptions(
     list.push({ value: tool.internalName, label: tool.displayName });
   }
 
-  const customToolByDirectory = new Map(tools.map((tool) => [tool.name, tool]));
   if (
     current &&
     current !== "default" &&
     game?.compatToolSource === "explicit" &&
     !seen.has(current)
   ) {
-    const customTool = customToolByDirectory.get(current);
     const runtimeLabel = availableRuntimes(new Set(result?.blockedAppIds)).get(current);
     list.push({
       value: current,
-      label:
-        customTool?.displayName ?? runtimeLabel ?? t("drawer.notRecognized", { name: current }),
+      label: runtimeLabel ?? t("drawer.notRecognized", { name: current }),
     });
   }
 

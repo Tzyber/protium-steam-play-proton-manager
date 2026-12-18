@@ -58,6 +58,7 @@ describe("cleanupStore papierkorb-restore (F5)", () => {
     expect(store.restoring.size).toBe(0);
     expect(scanOrphansSpy).toHaveBeenCalledTimes(1);
     expect(useUiStore().notification?.message).toBe(t("cleanup.trashRestored", { appId: 620 }));
+    expect(useUiStore().notification?.kind).toBe("success");
   });
 
   it("bricht ohne backend-aufruf ab, wenn der bestätigungsdialog verworfen wird", async () => {

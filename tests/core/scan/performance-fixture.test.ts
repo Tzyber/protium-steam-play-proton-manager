@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Http } from "../../../src/core/ports.js";
+import { PROTONDB_FAILURE_BREAKER } from "../../../src/core/protondb.js";
 import { scanLocal } from "../../../src/core/scan/local.js";
 import { enrichProtondb } from "../../../src/core/scan/protondb.js";
 import { fakeSystem } from "../../support/fakeSteam";
@@ -94,7 +95,7 @@ describe("scan performance fixture", () => {
       const local = await scanLocal(ports, fixture.environment);
       await enrichProtondb(ports, local.games, 0);
 
-      expect(countedHttp.calls).toHaveLength(SCAN_FIXTURE_GAME_COUNT);
+      expect(countedHttp.calls).toHaveLength(PROTONDB_FAILURE_BREAKER);
       expect(local.games).toHaveLength(SCAN_FIXTURE_GAME_COUNT);
       expect(local.games.every((game) => game.protonDb?.tier === "unknown")).toBe(true);
     } finally {

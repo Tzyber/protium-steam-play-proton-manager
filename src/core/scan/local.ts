@@ -67,6 +67,14 @@ export async function scanLocal(
           localConfigBrokenWarning(localConfigDegraded, launchResult.steamUserId),
         ];
 
+  const unavailableSystemCompatDirs = environment.unavailableSystemCompatDirs ?? [];
+  const systemCompatWarnings: ScanWarning[] = unavailableSystemCompatDirs.map((entry) => ({
+    type: "compat-tool",
+    directory: entry.path,
+    reason: "directory-unreadable",
+    detail: entry.code,
+  }));
+
   return {
     libraries: libraryResult.libraries,
     games: gamesResult.games,
@@ -79,13 +87,17 @@ export async function scanLocal(
     launchConfigStatus:
       localConfigDegraded === null ? launchResult.launchConfigStatus : "unreadable",
     manifestCounts: gamesResult.manifestCounts,
-    compatToolCounts: toolsResult.compatToolCounts,
+    compatToolCounts: {
+      read: toolsResult.compatToolCounts.read,
+      failed: toolsResult.compatToolCounts.failed + unavailableSystemCompatDirs.length,
+    },
     blockedAppIds: [...gamesResult.blockedAppIds],
     warnings: [
       ...libraryResult.warnings,
       ...mappingResult.warnings,
       ...launchWarnings,
       ...gamesResult.warnings,
+      ...systemCompatWarnings,
       ...toolsResult.warnings,
     ],
     skippedLibraries: [...libraryResult.skippedLibraries, ...gamesResult.skippedLibraries],

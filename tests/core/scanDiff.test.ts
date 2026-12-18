@@ -13,7 +13,7 @@ import {
   SCAN_SNAPSHOT_CACHE_KEY,
   sha256Hex,
 } from "../../src/core/scanDiff.js";
-import { game, scanResult } from "../support/factories";
+import { deferred, game, scanResult } from "../support/factories";
 import { memCache } from "../support/fakeSteam";
 
 describe("sha256Hex", () => {
@@ -509,5 +509,80 @@ describe("scanDiff", () => {
     expect(snap?.defaultCompatTool).toBe("proton_experimental");
     expect(snap?.games["730"]?.compatTool).toBe("unknown");
     expect(snap?.games["730"]?.compatToolSource).toBe("unavailable");
+  });
+
+  it("serialisiert compareAndPersistScanSnapshot mit recordOwnWriteInCache über dieselbe Queue (C7)", async () => {
+    const store = new Map<string, string>();
+    const holdOwnWrite = deferred<void>();
+    let delayNextGet = false;
+    const cache = {
+      async get(key: string) {
+        if (delayNextGet) {
+          delayNextGet = false;
+          await holdOwnWrite.promise;
+        }
+        return store.get(key) ?? null;
+      },
+      async set(key: string, value: string) {
+        store.set(key, value);
+      },
+    };
+    const initial = scanResult({
+      steamRoot: "/home/alice/.steam",
+      steamUserId: "123",
+      games: [game({ appId: 620, compatTool: "proton_9", compatToolSource: "explicit" })],
+    });
+    await compareAndPersistScanSnapshot(cache, initial, () => 1_000);
+
+    delayNextGet = true;
+    const ownWrite = recordOwnWriteInCache(cache, initial.steamRoot, initial.steamUserId, {
+      appId: 620,
+      compatTool: { value: "GE-Proton9-27", source: "explicit" },
+    });
+    const afterRescan = scanResult({
+      steamRoot: "/home/alice/.steam",
+      steamUserId: "123",
+      games: [game({ appId: 620, compatTool: "GE-Proton9-27", compatToolSource: "explicit" })],
+    });
+    const compareRun = compareAndPersistScanSnapshot(cache, afterRescan, () => 2_000);
+
+    holdOwnWrite.resolve();
+    await ownWrite;
+    const diff = await compareRun;
+
+    expect(diff.state).toBe("compared");
+    expect(diff.changes).toEqual([]);
+  });
+
+  it("überspringt cache.set, wenn shouldPersist false liefert oder während cache.get kippt (C7)", async () => {
+    const cache = memCache();
+    const setSpy = vi.spyOn(cache, "set");
+    const diff = await compareAndPersistScanSnapshot(cache, scanResult(), () => 1_000, {
+      shouldPersist: () => false,
+    });
+
+    expect(setSpy).not.toHaveBeenCalled();
+    expect(diff).toEqual({ state: "unavailable", comparedAt: null, changes: [] });
+
+    let allow = true;
+    const delayedCache = {
+      async get(key: string) {
+        const value = await cache.get(key);
+        allow = false;
+        return value;
+      },
+      set: cache.set,
+    };
+    const delayedDiff = await compareAndPersistScanSnapshot(
+      delayedCache,
+      scanResult(),
+      () => 2_000,
+      {
+        shouldPersist: () => allow,
+      },
+    );
+
+    expect(setSpy).not.toHaveBeenCalled();
+    expect(delayedDiff).toEqual({ state: "unavailable", comparedAt: null, changes: [] });
   });
 });

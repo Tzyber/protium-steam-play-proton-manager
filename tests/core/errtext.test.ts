@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SteamRunningError } from "../../src/core/errors.js";
+import { ProtiumError, SteamRunningError } from "../../src/core/errors.js";
 import { errText, parseError } from "../../src/core/errtext.js";
 
 describe("errtext und parseError (B1)", () => {
@@ -156,5 +156,32 @@ describe("errText", () => {
   it("erkennt den bereits existierenden zielordner am Code", () => {
     expect(parseError("tool-already-exists: target directory").code).toBe("tool-already-exists");
     expect(parseError("install kaputt").code).toBe("unknown");
+  });
+
+  it("klassifiziert spezifische write- und rename-fehlercodes (R1)", () => {
+    expect(parseError("cross-device").kind).toBe("blocked");
+    expect(parseError("no-space").kind).toBe("unavailable");
+    expect(parseError("permission-denied").kind).toBe("blocked");
+    expect(parseError("read-only-fs").kind).toBe("blocked");
+    expect(parseError("rename-unsupported").kind).toBe("blocked");
+  });
+
+  it("bewahrt ProtiumError-Details und klassifiziert alle TS-only-Codes (C1)", () => {
+    expect(errText(new ProtiumError("unreadable", "vdf-limit", "vdf-limit", "too deep"))).toBe(
+      "vdf-limit: too deep",
+    );
+    expect(errText(new ProtiumError("unreadable", "vdf-limit", "vdf-limit"))).toBe("vdf-limit");
+    expect(errText(new ProtiumError("unreadable", "vdf-limit", "vdf-limit", ""))).toBe("vdf-limit");
+
+    expect(parseError("vdf-limit: too deep")).toEqual({
+      kind: "unreadable",
+      code: "vdf-limit",
+      detail: "too deep",
+      message: "vdf-limit: too deep",
+    });
+    expect(parseError("invalid-environment-snapshot").kind).toBe("unreadable");
+    expect(parseError("manifest-invalid-vdf").kind).toBe("unreadable");
+    expect(parseError("no-scan-result").kind).toBe("not-found");
+    expect(parseError("no-steam-account").kind).toBe("not-found");
   });
 });

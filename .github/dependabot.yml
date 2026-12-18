@@ -13,12 +13,31 @@ updates:
       # wieder aufnehmen, sobald der fix (PR #6214) released ist.
       - dependency-name: "vitest"
         versions: ["5.x"]
+    groups:
+      dev-dependencies:
+        patterns: ["*"]
+        dependency-type: "development"
+        update-types:
+          - "minor"
+          - "patch"
+      production-dependencies:
+        patterns: ["*"]
+        dependency-type: "production"
+        update-types:
+          - "minor"
+          - "patch"
 
   # Rust / Tauri backend dependencies
   - package-ecosystem: "cargo"
     directory: "/src-tauri"
     schedule:
       interval: "weekly"
+    groups:
+      cargo-dependencies:
+        patterns: ["*"]
+        update-types:
+          - "minor"
+          - "patch"
 
   # GitHub Actions workflows
   - package-ecosystem: "github-actions"

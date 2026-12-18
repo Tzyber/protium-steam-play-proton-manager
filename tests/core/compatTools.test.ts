@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { parseCompatToolMapping, readToolVdf } from "../../src/core/compatTools.js";
 import { MAX_APP_ID } from "../../src/core/guards.js";
+import * as vdfRead from "../../src/core/vdfRead.js";
 
 describe("parseCompatToolMapping (case-insensitive traversal)", () => {
   it("liest mapping trotz gemischter groß-/kleinschreibung", () => {
@@ -171,8 +172,7 @@ describe("parseCompatToolMapping (case-insensitive traversal)", () => {
     expect(parseCompatToolMapping(cfg).get(0)).toBe("proton-cachyos-slr");
   });
 
-  // führende nullen sind ziffern-rein und bleiben bewusst akzeptiert
-  it("akzeptiert führende nullen (ziffern-reine keys)", () => {
+  it("ignoriert nicht-kanonische keys mit führender null wie 007 oder 0620 (C9)", () => {
     const cfg = `"InstallConfigStore"
 {
 	"Software"
@@ -187,12 +187,16 @@ describe("parseCompatToolMapping (case-insensitive traversal)", () => {
 					{
 						"name"	"bond"
 					}
+					"0620"
+					{
+						"name"	"GE-Proton9-27"
+					}
 				}
 			}
 		}
 	}
 }`;
-    expect(parseCompatToolMapping(cfg).get(7)).toBe("bond");
+    expect(parseCompatToolMapping(cfg).size).toBe(0);
   });
 });
 
@@ -306,7 +310,11 @@ describe("readToolVdf", () => {
 }`,
       "fallback",
     );
-    expect(tool).toEqual({ internalName: "tool", displayName: String.raw`Say "Hi" C:\logs` });
+    expect(tool).toEqual({
+      internalName: "tool",
+      displayName: String.raw`Say "Hi" C:\logs`,
+      hasEntry: true,
+    });
   });
 
   it("lässt 007 und true als display_name stehen", () => {
@@ -314,13 +322,18 @@ describe("readToolVdf", () => {
       `"compatibilitytools"\n{\n\t"compat_tools"\n\t{\n\t\t"tool"\n\t\t{\n\t\t\t"display_name"\t\t"007"\n\t\t}\n\t}\n}`,
       "fallback",
     );
-    expect(numeric).toEqual({ internalName: "tool", displayName: "007" });
+    expect(numeric).toEqual({ internalName: "tool", displayName: "007", hasEntry: true });
 
     const flag = readToolVdf(
       `"compatibilitytools"\n{\n\t"compat_tools"\n\t{\n\t\t"tool"\n\t\t{\n\t\t\t"display_name"\t\t"true"\n\t\t}\n\t}\n}`,
       "fallback",
     );
-    expect(flag).toEqual({ internalName: "tool", displayName: "true" });
+    expect(flag).toEqual({ internalName: "tool", displayName: "true", hasEntry: true });
+  });
+
+  it("meldet hasEntry: false bei fehlendem oder leerem compat_tools-block", () => {
+    const empty = readToolVdf(`"compatibilitytools"\n{\n\t"compat_tools"\n\t{\n\t}\n}`, "fallback");
+    expect(empty).toEqual({ internalName: "fallback", displayName: "fallback", hasEntry: false });
   });
 
   it("wirft bei mehr als einem eintrag unter compat_tools", () => {
@@ -402,5 +415,73 @@ describe("parseCompatToolMapping liest das reduzierte config.vdf ohne flaches la
     expect(mapping.get(0)).toBe("proton_experimental");
     expect(mapping.get(620)).toBe("GE-Proton9-1");
     expect(mapping.size).toBe(2);
+  });
+});
+
+describe("parseCompatToolMapping Einpass-Tokenisierung (C2)", () => {
+  it("hält Randfälle für Skalar-Überschattung, ungültige Keys und beide Roots ein", () => {
+    const edgeCases = `"InstallConfigStore"
+{
+\t"Software"
+\t{
+\t\t"Valve"
+\t\t{
+\t\t\t"Steam"
+\t\t\t{
+\t\t\t\t"CompatToolMapping"
+\t\t\t\t{
+\t\t\t\t\t"0"\t\t{ "name" "proton_experimental" }
+\t\t\t\t\t"100"\t"scalar-shadows-block"
+\t\t\t\t\t"100"\t{ "name" "should-be-shadowed" }
+\t\t\t\t\t"bad"\t{ "broken" }
+\t\t\t\t\t"200"\t{ "name" "first-wins" }
+\t\t\t\t\t"200"\t{ "name" "second-ignored" }
+\t\t\t\t\t"300"\t{ "name" "   " }
+\t\t\t\t}
+\t\t\t}
+\t\t}
+\t}
+}
+"Software"
+{
+\t"Valve"
+\t{
+\t\t"Steam"
+\t\t{
+\t\t\t"CompatToolMapping"
+\t\t\t{
+\t\t\t\t"200"\t{ "name" "flat-ignored-because-classic-won" }
+\t\t\t\t"300"\t{ "name" "flat-fills-empty-classic" }
+\t\t\t\t"400"\t{ "name" "proton_9" }
+\t\t\t}
+\t\t}
+\t}
+}`;
+
+    expect(parseCompatToolMapping(edgeCases)).toEqual(
+      new Map([
+        [0, "proton_experimental"],
+        [200, "first-wins"],
+        [300, "flat-fills-empty-classic"],
+        [400, "proton_9"],
+      ]),
+    );
+  });
+
+  it("tokenisiert bei 500 Mapping-Einträgen genau einmal", () => {
+    const entries = Array.from(
+      { length: 500 },
+      (_, idx) => `\t\t\t\t\t"${1000 + idx}"\t{ "name" "proton_9" }`,
+    ).join("\n");
+    const vdf = `"InstallConfigStore"\n{\n\t"Software"\n\t{\n\t\t"Valve"\n\t\t{\n\t\t\t"Steam"\n\t\t\t{\n\t\t\t\t"CompatToolMapping"\n\t\t\t\t{\n${entries}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}`;
+
+    const spy = vi.spyOn(vdfRead, "parseVdfTokens");
+    try {
+      const mapping = parseCompatToolMapping(vdf);
+      expect(mapping.size).toBe(500);
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

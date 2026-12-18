@@ -7,6 +7,8 @@ import {
   getVdfChildFieldValues,
   getVdfValue,
   isBlock,
+  parseVdfTokens,
+  readMappingNames,
   VdfPatchError,
 } from "../../src/core/vdfRead.js";
 
@@ -454,5 +456,39 @@ describe("cross-parser-vertrag Rust -> vdfRead", () => {
       'WINEDLLOVERRIDES="dinput8=n,b" PROTON_LOG_DIR=Z:\\home\\logs gamemoderun %command%',
     );
     expect(getVdfValue(RUST_OUTPUT, [...APPS, "730", "LaunchOptions"])).toBe("-novid -high");
+  });
+});
+
+describe("parseVdfTokens und readMappingNames", () => {
+  it("liefert fehlenden Pfad als leere bzw. unveränderte Map zurück", () => {
+    const tokens = parseVdfTokens('"Root"\n{\n\t"Scalar"\t"v"\n}');
+    const preset = new Map([[42, "keep"]]);
+    expect(readMappingNames(tokens, ["Root", "Missing"], preset)).toBe(preset);
+    expect(preset).toEqual(new Map([[42, "keep"]]));
+  });
+
+  it("beachtet Skalar-Schattung, First-Wins, nicht-leere Namen und block-Werte für name", () => {
+    const text = `"Root"
+{
+\t"Map"
+\t{
+\t\t"10"\t"scalar"
+\t\t"10"\t{ "name" "shadowed" }
+\t\t"20"\t{ "name" { "nested" "block" } }
+\t\t"20"\t{ "name" "ignored-after-block-name" }
+\t\t"30"\t{ "name" "\t " }
+\t\t"40"\t{ "NAME" "proton_experimental" }
+\t\t"bad"\t{ "dangling" }
+\t}
+}`;
+    const tokens = parseVdfTokens(text);
+    expect(readMappingNames(tokens, ["Root", "Map"])).toEqual(
+      new Map([[40, "proton_experimental"]]),
+    );
+  });
+
+  it("wirft bei strukturellem Defekt im VDF-Block wie getVdfValue", () => {
+    const tokens = parseVdfTokens('"Root"\n{\n\t"Dangling"\n}');
+    expect(() => readMappingNames(tokens, ["Root"])).toThrow(VdfPatchError);
   });
 });

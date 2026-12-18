@@ -31,6 +31,10 @@ describe("ProtiumError und Fehlersemantik (B1)", () => {
     const invalid = new ManifestParseError("manifest-invalid-appid", "invalid");
     expect(invalid.kind).toBe("incomplete");
     expect(invalid.code).toBe("manifest-invalid-appid");
+
+    const invalidVdf = new ManifestParseError("manifest-invalid-vdf", "unterminated");
+    expect(invalidVdf.kind).toBe("unreadable");
+    expect(invalidVdf.code).toBe("manifest-invalid-vdf");
   });
 
   it("parseManifest wirft ManifestParseError", () => {

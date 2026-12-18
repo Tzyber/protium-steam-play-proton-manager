@@ -144,6 +144,7 @@ describe("protonStore.remove", () => {
       sizeBytes: 1000,
       source: "user",
       usedBy: [],
+      steamUsable: true,
     });
 
     expect(prepareSpy).toHaveBeenCalledTimes(1);
@@ -335,6 +336,7 @@ describe("protonStore.remove", () => {
       sizeBytes: 1000,
       source: "user",
       usedBy: [],
+      steamUsable: true,
     });
     expect(prepareSpy).not.toHaveBeenCalled();
     expect(executeSpy).not.toHaveBeenCalled();

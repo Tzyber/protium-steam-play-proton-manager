@@ -8,7 +8,7 @@ use crate::commands::libraryfolders::read_library_folders_with_failures;
 use crate::commands::path::{is_descendant_of, is_safe_path};
 use crate::commands::scope::{
     prepare_app_dir, reject_symlink_components, EnvironmentSnapshot, LibraryUnavailable,
-    LibraryUnavailableReason, SYSTEM_COMPAT_DIRS,
+    LibraryUnavailableReason, UnavailableSystemCompatDir, SYSTEM_COMPAT_DIRS,
 };
 use crate::commands::steam_layout;
 
@@ -62,6 +62,19 @@ pub(crate) fn build_environment_snapshot(
     app_cache_dir: &Path,
     app_config_dir: &Path,
 ) -> Result<EnvironmentSnapshot, errcode::AppError> {
+    let fixed: [&Path; 2] = [
+        Path::new(SYSTEM_COMPAT_DIRS[0]),
+        Path::new(SYSTEM_COMPAT_DIRS[1]),
+    ];
+    build_environment_snapshot_with(home, app_cache_dir, app_config_dir, &fixed)
+}
+
+pub(crate) fn build_environment_snapshot_with(
+    home: &Path,
+    app_cache_dir: &Path,
+    app_config_dir: &Path,
+    system_compat_roots: &[&Path],
+) -> Result<EnvironmentSnapshot, errcode::AppError> {
     let home = fs::canonicalize(home)
         .map_err(|error| errcode::AppError::label_error("home canonicalize", &error))?;
     let fixed_candidates: Vec<PathBuf> = ROOT_CANDIDATES
@@ -70,6 +83,7 @@ pub(crate) fn build_environment_snapshot(
         .collect();
     let mut steam_root = None;
     let mut skipped_symlink_target: Option<PathBuf> = None;
+    let mut skipped_steamapps_symlink: Option<PathBuf> = None;
     for relative in ROOT_CANDIDATES {
         let candidate = home.join(relative);
         if !candidate.exists() {
@@ -90,20 +104,32 @@ pub(crate) fn build_environment_snapshot(
         let Ok(metadata) = fs::symlink_metadata(&steamapps) else {
             continue;
         };
-        if !metadata.file_type().is_symlink() && metadata.is_dir() {
+        if metadata.file_type().is_symlink() {
+            skipped_steamapps_symlink.get_or_insert(steamapps);
+            continue;
+        }
+        if metadata.is_dir() {
             steam_root = Some(canonical);
             break;
         }
     }
-    let steam_root = steam_root.ok_or_else(|| match skipped_symlink_target {
-        Some(target) => errcode::AppError::with_detail(
-            errcode::STEAM_ROOT_SYMLINK_UNSUPPORTED,
-            format!(
-                "steam root symlink points outside supported candidates ({})",
-                target.display()
-            ),
-        ),
-        None => errcode::AppError::new(errcode::STEAM_NOT_FOUND),
+    let steam_root = steam_root.ok_or_else(|| {
+        if let Some(steamapps) = skipped_steamapps_symlink {
+            errcode::AppError::with_detail(
+                errcode::STEAMAPPS_SYMLINK_UNSUPPORTED,
+                format!("steamapps is a symbolic link ({})", steamapps.display()),
+            )
+        } else if let Some(target) = skipped_symlink_target {
+            errcode::AppError::with_detail(
+                errcode::STEAM_ROOT_SYMLINK_UNSUPPORTED,
+                format!(
+                    "steam root symlink points outside supported candidates ({})",
+                    target.display()
+                ),
+            )
+        } else {
+            errcode::AppError::new(errcode::STEAM_NOT_FOUND)
+        }
     })?;
 
     let (unique, mut unavailable_libraries) = read_library_folders_with_failures(&steam_root)?;
@@ -138,11 +164,26 @@ pub(crate) fn build_environment_snapshot(
     }
 
     let mut system_compat_dirs = Vec::new();
-    for fixed in SYSTEM_COMPAT_DIRS {
-        let path = Path::new(fixed);
-        if let Some(canonical) = build_fixed_system_compat_root(path)? {
-            if !system_compat_dirs.contains(&canonical) {
-                system_compat_dirs.push(canonical);
+    let mut unavailable_system_compat_dirs = Vec::new();
+    for path in system_compat_roots {
+        match build_fixed_system_compat_root(path) {
+            Ok(Some(canonical)) => {
+                if !system_compat_dirs.contains(&canonical) {
+                    system_compat_dirs.push(canonical);
+                }
+            }
+            Ok(None) => {}
+            Err(error) => {
+                let raw = path.to_string_lossy().into_owned();
+                if !unavailable_system_compat_dirs
+                    .iter()
+                    .any(|entry: &UnavailableSystemCompatDir| entry.path == raw)
+                {
+                    unavailable_system_compat_dirs.push(UnavailableSystemCompatDir {
+                        path: raw,
+                        code: error.code.to_string(),
+                    });
+                }
             }
         }
     }
@@ -153,6 +194,7 @@ pub(crate) fn build_environment_snapshot(
         libraries,
         unavailable_libraries,
         system_compat_dirs,
+        unavailable_system_compat_dirs,
         app_cache_dir,
         app_config_dir,
     })

@@ -3,7 +3,7 @@
 import { mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import ScanChangesPanel from "../../src/ui/components/ScanChangesPanel.vue";
-import { setLocale } from "../../src/ui/i18n";
+import { setLocale, t } from "../../src/ui/i18n";
 
 vi.mock("../../src/ui/stores/uiStore", () => ({
   useUiStore: () => ({
@@ -91,6 +91,39 @@ describe("ScanChangesPanel", () => {
       expect(wrapper.findAll(".changes li")).toHaveLength(0);
       expect(wrapper.find('[role="alert"]').exists()).toBe(false);
       expect(wrapper.find(".empty").exists()).toBe(true);
+    }
+  });
+
+  it("nutzt t('library.unknownApp') für fehlenden Spielnamen bei compat-tool und launch-options", () => {
+    for (const loc of ["de", "en"] as const) {
+      setLocale(loc);
+      const wrapper = mount(ScanChangesPanel, {
+        props: {
+          diff: {
+            state: "compared",
+            comparedAt: 1_700_000_000_000,
+            changes: [
+              {
+                kind: "compat-tool",
+                appId: 440,
+                gameName: "",
+                before: "proton_9",
+                after: "proton_10",
+              },
+              {
+                kind: "launch-options",
+                appId: 440,
+                gameName: "",
+              },
+            ],
+          },
+        },
+      });
+      const expectedLabel = t("library.unknownApp", { appId: 440 });
+      const items = wrapper.findAll(".changes li");
+      expect(items).toHaveLength(2);
+      expect(items[0]?.text()).toContain(expectedLabel);
+      expect(items[1]?.text()).toContain(expectedLabel);
     }
   });
 });

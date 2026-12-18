@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import ScanCoveragePanel from "../../src/ui/components/ScanCoveragePanel.vue";
 import { formatLibraryReason } from "../../src/ui/coverageText";
 import { setLocale, t } from "../../src/ui/i18n";
+import { useCleanupStore } from "../../src/ui/stores/cleanupStore";
 import { useScanStore } from "../../src/ui/stores/scanStore";
 import { scanResult } from "../support/factories";
 
@@ -253,5 +254,42 @@ describe("ScanCoveragePanel: Karten aus der Gruppenliste", () => {
     expect(row).toContain(t("errors.codes.blockedLocation"));
     expect(row).not.toContain("raw internal permission text");
     expect(items[2]).toContain(formatLibraryReason("read-failed"));
+  });
+
+  it("zeigt ohne Cleanup-Lauf 'not checked' bei unverändertem Library-Verdict complete", () => {
+    const scan = useScanStore();
+    scan.result = scanResult({
+      libraries: ["/home/u/.steam"],
+      compatConfigStatus: "available",
+      launchConfigStatus: "available",
+      manifestCounts: { read: 2, failed: 0 },
+      compatToolCounts: { read: 1, failed: 0 },
+    });
+    scan.status = "done";
+
+    const wrapper = mount(ScanCoveragePanel);
+    expect(wrapper.get(".coverage").classes()).toContain("coverage--complete");
+    expect(wrapper.get('[data-testid="coverage-cleanup"]').text()).toBe(
+      t("library.coverageCleanupUnchecked"),
+    );
+
+    useCleanupStore().orphanScanCompleted = true;
+    return wrapper.vm.$nextTick().then(() => {
+      expect(wrapper.get(".coverage").classes()).toContain("coverage--complete");
+      expect(wrapper.get('[data-testid="coverage-cleanup"]').text()).toBe(
+        t("library.coverageCleanupComplete"),
+      );
+    });
+  });
+
+  it("zeigt den ProtonDB-Abbruchhinweis auch bei eingeklappten Details sichtbar an (C6)", () => {
+    const scan = useScanStore();
+    scan.protonDbBreakerTripped = true;
+
+    const wrapper = mount(ScanCoveragePanel);
+    const notice = wrapper.get('[data-testid="protondb-breaker-notice"]');
+    expect(notice.isVisible()).toBe(true);
+    expect(notice.element.closest(".coverage-details")).toBeNull();
+    expect(notice.text()).toBeTruthy();
   });
 });

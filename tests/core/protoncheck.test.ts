@@ -60,7 +60,7 @@ describe("deriveProtonCheck", () => {
     ]);
   });
 
-  it("erkennt custom-tools über internalName und verzeichnisname", () => {
+  it("erkennt custom-tools nur über internalName, nicht über den verzeichnisnamen (C3)", () => {
     const checks = deriveProtonCheck(
       result(
         [
@@ -72,7 +72,31 @@ describe("deriveProtonCheck", () => {
       ),
     );
 
-    expect(checks).toEqual([{ appId: 3, reasons: ["tool-not-recognized"] }]);
+    expect(checks).toEqual([
+      { appId: 2, reasons: ["tool-not-recognized"] },
+      { appId: 3, reasons: ["tool-not-recognized"] },
+    ]);
+  });
+
+  it("meldet unbrauchbares tool (steamUsable: false) als tool-not-recognized und unterdrückt nicht bei vdf-missing", () => {
+    const unusable = { ...customTool("no-vdf", "no-vdf"), steamUsable: false };
+    const checks = deriveProtonCheck(
+      result(
+        [game(1, null, "no-vdf", "explicit")],
+        [unusable],
+        [],
+        [
+          {
+            type: "compat-tool",
+            directory: "/steam/compatibilitytools.d",
+            toolName: "no-vdf",
+            reason: "vdf-missing",
+          },
+        ],
+      ),
+    );
+
+    expect(checks).toEqual([{ appId: 1, reasons: ["tool-not-recognized"] }]);
   });
 
   it("erkennt built-in protons nur über internalName", () => {

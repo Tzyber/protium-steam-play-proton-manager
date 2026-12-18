@@ -242,9 +242,8 @@ fn build_client(
     reqwest::Client::builder()
         .redirect(policy)
         .connect_timeout(std::time::Duration::from_secs(30))
-        // ohne user-agent verweigert githubs edge (fastly) h2-streams
-        // ("refused stream before processing any application logic")
-        // intermittierend, daher die send-fehler nach retries/cancels
+        // expliziter user-agent verhindert ablehnungen am github-/fastly-cdn
+        // bei anfragen ohne client-kennung
         .user_agent(concat!("protium/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|e| errcode::AppError::with_detail(errcode::UNAVAILABLE, e))
@@ -329,7 +328,7 @@ pub(super) async fn download_stream_in_directory(
         #[cfg(test)]
         storage.before_open,
     )
-    .map_err(|e| errcode::AppError::with_detail(errcode::code_for_io(&e), e))?;
+    .map_err(|e| errcode::AppError::with_detail(errcode::code_for_write_io(&e), e))?;
     let mut file = tokio::fs::File::from_std(std_file);
     let mut hasher = Sha512::new();
     let content_length = resp.content_length();
@@ -359,16 +358,16 @@ pub(super) async fn download_stream_in_directory(
                 }
 
                 hasher.update(&chunk);
-                file.write_all(&chunk)
-                    .await
-                    .map_err(|e| errcode::AppError::with_detail(errcode::code_for_io(&e), e))?;
+                file.write_all(&chunk).await.map_err(|e| {
+                    errcode::AppError::with_detail(errcode::code_for_write_io(&e), e)
+                })?;
                 on_progress(downloaded, content_length);
             }
         }
     }
     file.flush()
         .await
-        .map_err(|e| errcode::AppError::with_detail(errcode::code_for_io(&e), e))?;
+        .map_err(|e| errcode::AppError::with_detail(errcode::code_for_write_io(&e), e))?;
     let hash = crate::commands::fd::hex_lower(&hasher.finalize());
     Ok(DownloadedFile {
         hash,

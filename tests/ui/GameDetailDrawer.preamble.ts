@@ -9,6 +9,7 @@ import type { FootprintPart, GameFootprint } from "../../src/core/footprint";
 import type { WriteResult } from "../../src/core/ports";
 import type { PrefixDriftResult } from "../../src/core/prefixDrift";
 import type { ProtonCheck } from "../../src/core/protoncheck";
+import type { CleanupCoverageState } from "../../src/core/scan/coverage";
 import type { ScanResult } from "../../src/core/types";
 import { setLocale } from "../../src/ui/i18n";
 import type { PrefixMetaLoadStatus } from "../../src/ui/stores/scanStore";
@@ -51,6 +52,7 @@ const {
     prefixUnavailable: false,
     shaderUnavailable: false,
     trashUnavailable: false,
+    coverageState: "unchecked" as CleanupCoverageState,
     incompleteDeletions: [] as { type: string }[],
     incompleteDeletionsUnreadable: [] as string[],
     scanTrash: vi.fn(async () => {}),
@@ -72,13 +74,20 @@ const uiState = reactive(rawUiState);
 const cleanupState = reactive(rawCleanupState);
 const confirmState = reactive(rawConfirmState);
 
+const mountedWrappers: { unmount: () => void }[] = [];
+
 /** Setzt die geteilten Zustände beider Drawer-Testdateien auf den
  *  Ausgangsstand zurück (D-02); die identischen beforeEach-Blöcke liegen
  *  hier an einer Stelle. */
 export function resetDrawerMocks(): void {
+  for (const wrapper of mountedWrappers.splice(0)) wrapper.unmount();
   setLocale("de");
   uiState.selectedAppId = 42;
   uiState.inertMain = false;
+  uiState.closeGame.mockReset();
+  uiState.showNotification.mockReset();
+  uiState.openExplanation.mockReset();
+  uiState.closeExplanation.mockReset();
   scanState.result = null;
   scanState.protonChecks = [];
   scanState.prefixDrifts = {};
@@ -220,6 +229,7 @@ export function mountDrawer(scanResult: ScanResult, reasons: ProtonCheck["reason
   scanState.result = scanResult;
   scanState.protonChecks = [{ appId: scanResult.games[0]?.appId ?? 42, reasons }];
   const wrapper = mount(GameDetailDrawer, { attachTo: document.body });
+  mountedWrappers.push(wrapper);
   routeQueriesToBody(wrapper);
   return wrapper;
 }

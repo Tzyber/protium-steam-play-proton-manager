@@ -435,4 +435,72 @@ describe("LibraryView Mehrfachauswahl und Bulk-Aktionen (F3)", () => {
     const focusBoxBlock = ruleBlock(source, ".card-select-input:focus-visible + .card-select-box");
     expect(declarationValue(focusBoxBlock, "outline")).toContain("var(--signal)");
   });
+
+  it("behält Auswahlmodus und Auswahl bei aktivem prefixDiffers-Filter während eines Rescans (U8)", async () => {
+    const scan = useScanStore();
+    const lib = useLibraryStore();
+    scan.result = bulkScanResult();
+    scan.status = "done";
+    scan.prefixMetaStatus = "ready";
+    scan.prefixMetaByAppId = {
+      730: { appId: 730, library: "/home/u/.steam", state: "ok", toolDir: "GE-Proton9-27" },
+    };
+    lib.prefixDiffers = true;
+
+    const wrapper = mountView();
+    await nextTick();
+    await enterSelectionMode(wrapper);
+
+    const boxes = wrapper.findAll('[data-testid="game-select-checkbox"]');
+    expect(boxes).toHaveLength(1);
+    await boxes[0]?.trigger("change");
+    await flushPromises();
+    expect(wrapper.get('[data-testid="bulk-selected-count"]').text()).toBe(
+      t("bulk.selectedCount", { n: 1 }),
+    );
+
+    // Rescan beginnt: prefixMeta wird zunächst geleert -> sichtbare Treffer werden 0.
+    // Die Bulk-Leiste ist bei 0 Treffern ausgeblendet, selectionMode + Auswahl bleiben aber erhalten.
+    scan.status = "scanning";
+    scan.prefixMetaStatus = "idle";
+    scan.prefixMetaByAppId = {};
+    await nextTick();
+    expect(wrapper.find('[data-testid="bulk-action-bar"]').exists()).toBe(false);
+
+    // Scan fertig, Prefix-Metadaten laden noch asynchron.
+    scan.status = "done";
+    scan.prefixMetaStatus = "loading";
+    await nextTick();
+    expect(wrapper.find('[data-testid="bulk-action-bar"]').exists()).toBe(false);
+
+    // Metadaten wieder da mit demselben Abweichler -> Leiste und Auswahl erscheinen wieder unverändert.
+    scan.prefixMetaStatus = "ready";
+    scan.prefixMetaByAppId = {
+      730: { appId: 730, library: "/home/u/.steam", state: "ok", toolDir: "GE-Proton9-27" },
+    };
+    await nextTick();
+    expect(wrapper.get('[data-testid="bulk-mode-toggle"]').attributes("aria-pressed")).toBe("true");
+    expect(wrapper.find('[data-testid="bulk-action-bar"]').exists()).toBe(true);
+    expect(wrapper.get('[data-testid="bulk-selected-count"]').text()).toBe(
+      t("bulk.selectedCount", { n: 1 }),
+    );
+
+    // Wenn die fertigen Prefix-Daten dann tatsächlich keine Treffer liefern -> zurücksetzen.
+    scan.prefixMetaByAppId = {};
+    await nextTick();
+    expect(wrapper.find('[data-testid="bulk-action-bar"]').exists()).toBe(false);
+
+    // Bei erneuten Treffern ist selectionMode beendet und die frühere Auswahl geleert.
+    scan.prefixMetaByAppId = {
+      730: { appId: 730, library: "/home/u/.steam", state: "ok", toolDir: "GE-Proton9-27" },
+    };
+    await nextTick();
+    expect(wrapper.get('[data-testid="bulk-mode-toggle"]').attributes("aria-pressed")).toBe(
+      "false",
+    );
+    await enterSelectionMode(wrapper);
+    expect(wrapper.get('[data-testid="bulk-selected-count"]').text()).toBe(
+      t("bulk.selectedCount", { n: 0 }),
+    );
+  });
 });

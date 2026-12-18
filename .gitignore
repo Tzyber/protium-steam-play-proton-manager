@@ -1,41 +1,23 @@
+# build-, test- und tooling-artefakte
 node_modules/
 dist/
 src-tauri/target/
 src-tauri/gen/
+reports/
+.stryker-tmp/
 *.log
-.idea/vcs.xml
-.idea/Protium.iml
-.idea/modules.xml
-.opencode/phase4-step5.md
-phase5-plan.md
-befunde
-TODO.md
-CODE_REVIEW_PLAN.md
-CODE_REVIEW_BEFUNDE.md
-SECURITY_SPEC.md
-SECURITY_SPEC_REVIEW.md
-PROTIUM_STATUS.md
-SECURITY_AUDIT_REPORT.md
-SECURITY_FINDINGS_A.json
-SECURITY_FINDINGS_B.json
-SECURITY_FINDINGS_C.json
-SECURITY_FINDINGS_D.json
-SECURITY_FINDINGS_E.json
-SECURITY_FINDINGS_F.json
-SECURITY_PLAN_REVIEW.md
-SECURITY_PLAN.md
-REFACTORING_BATCH_REPORT.md
-REFACTORING_REPORT.md
-.idea
-docs/SMOKE.md
+
+# allgemeine agent- und editor-konfigurationen
 .claude/
-docs/superpowers/plans/2026-07-30-politur-1-2-plan.md
-docs/superpowers/specs/2026-07-30-politur-1-2-design.md
-BEFUNDE_2026-07-29.md
-tagesbericht-2026-07-31.md
-docs/notizen/
-docs/reviews/
-.cursor/rules/caveman.mdc
+CLAUDE.md
+AGENTS.md
+HANDOFF.md
+.mcp.json
+.cursor/
+.clinerules/
+.windsurf/
+.commandcode/
+.github/copilot-instructions.md
 
 # sandbox-artefakte: /dev/null-char-devices, die der bash-sandbox-lauf im
 # repo-root anlegt (crw 1,3). nicht committen.
@@ -43,49 +25,8 @@ docs/reviews/
 .bashrc
 .gitconfig
 .gitmodules
-.mcp.json
 .profile
 .ripgreprc
 .vscode
 .zprofile
 .zshrc
-
-# stryker-mutationstesting: artefakte (html-report, temp-verzeichnis)
-reports/
-.stryker-tmp/
-.obsidian/workspace.json
-.obsidian/graph.json
-.obsidian/core-plugins.json
-.obsidian/appearance.json
-.obsidian/app.json
-.clinerules/caveman.md
-
-# lokale editor-/agent-konfigurationen und arbeitsartefakte
-.clinerules/
-.windsurf/
-.github/copilot-instructions.md
-CLAUDE.md
-# abgeschlossene planungsstände, seit 2026-09-12 unter docs/archiv/
-docs/archiv/
-docs/mutation-report-2026-08-08.md
-docs/wiki-entwurf/
-HANDOFF.md
-AGENTS.md
-
-# temporäre Superdesign-Komponenten- und Markenassets
-.superdesign/tmp/
-/.superdesign
-docs/Protium-Aenderungen-v0.4.0-bis-v0.5.0.md
-docs/Protium-Aenderungen-v0.6.2-audit-fixes.md
-# interne roadmap (Produkt-/Release-Plan), gehoert nicht ins oeffentliche repo
-docs/protium-roadmap.md
-docs/protium-roadmap-post-v0.5.md
-docs/Protium-Scan-v0.7.0-2026-08-31.md
-docs/protium-v0.6.2-sdd-truth-deletion-hardening.md
-docs/Protium-Backend-Audit-vor-v0.8-2026-09-03.md
-
-# release-anweisung fuer den release-agenten, gehoert nicht ins release
-docs/archiv/RELEASE-HANDOFF-*.md
-
-# Command Code (taste/learnings), lokale agent-konfiguration
-.commandcode/

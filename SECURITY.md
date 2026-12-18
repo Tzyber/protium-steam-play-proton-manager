@@ -28,13 +28,20 @@ festen Steam-Root-Kandidaten aus dem Backend-Home auf, liest
 Environment-Snapshot. Zeigt ein bestehender Root-Kandidat per Symlink auf ein
 Ziel außerhalb der festen Kandidaten unter `$HOME` und wird kein gültiger
 Kandidat gefunden, bricht Discovery mit `steam-root-symlink-unsupported` (samt
-Zielpfad im Detail) ab. Steam-Root, Libraries und System-Compat-Tools sind
+Zielpfad im Detail) ab. Ist unter einem gefundenen Kandidaten `steamapps` selbst
+ein Symlink und existiert kein gültiger Kandidat, bricht Discovery mit
+`steamapps-symlink-unsupported` ab (Priorität vor `steam-root-symlink-unsupported`).
+Steam-Root, Libraries und System-Compat-Tools sind
 danach ausschließlich über snapshotautorisierte Backend-Reads erreichbar.
 
 Die einzigen System-Compat-Wurzeln sind
 `/usr/share/steam/compatibilitytools.d` und
 `/usr/local/share/steam/compatibilitytools.d`; beliebige Custom-Tool-Wurzeln
-oder Webview-Pfadclaims werden nicht akzeptiert. Eine neue Discovery
+oder Webview-Pfadclaims werden nicht akzeptiert. Ist ein System-Compat-Root
+unbrauchbar (etwa durch eine Symlink-Komponente wie `/usr/local`, einen
+Blatt-Symlink oder ein Nicht-Verzeichnis), überspringt Discovery nur diesen Root
+und meldet ihn in `unavailableSystemCompatDirs`, statt den gesamten Start
+abzubrechen. Eine neue Discovery
 widerruft die Autorität alter externer Libraries. `exists` liefert nur bei
 einem tatsächlichen `NotFound` innerhalb eines aktuellen autorisierten Roots
 `false`; ein nicht autorisierter Pfad bleibt ein Fehler.
@@ -152,8 +159,8 @@ fail-closed `unclear` beziehungsweise `unknown`.
   nicht-reguläre, nicht-UTF-8- oder unlesbare Dateien `unreadable`.
 - **`inspect_orphan_saves`:** Batch-Cap von 512 Einträgen (`size-limit-exceeded`).
   Steigt unter `steamapps/compatdata/<appId>/pfx/drive_c/users/steamuser`
-  ausschließlich in die vier festen Unterbäume `Documents`, `AppData/Roaming`,
-  `AppData/Local` und `Saved Games` ab. Der Walk ist pro Orphan auf maximal
+  ausschließlich in die fünf festen Unterbäume `Documents`, `AppData/Roaming`,
+  `AppData/Local`, `AppData/LocalLow` und `Saved Games` ab. Der Walk ist pro Orphan auf maximal
   5000 besuchte Einträge und Tiefe 8 gedeckelt; jeder Eintrag wird per
   `fstatat(AT_SYMLINK_NOFOLLOW)` klassifiziert. Die Antwort enthält
   ausschließlich `appId`, `library`, `state` (`found`, `empty`, `unknown`),
@@ -217,7 +224,10 @@ Darstellung und keine manipulationssichere Vertrauensgrenze. Eine
 kompromittierte Webview könnte ein gültiges Token selbst an `execute_delete`
 übergeben; Backend-Revalidierung, Claim und Replay-Schutz bleiben die
 Sicherheitsgrenzen. Zustandsdrift oder defekte Live-Daten vor dem Claim
-beenden den Vorgang ohne Mutation. Tokens verwenden 128 Bit OS-Zufall, haben
+beenden den Vorgang ohne Mutation. Bei `appmanifest_*.acf`-Dateien überliest
+die Installationsprüfung fremde Namen außerhalb reiner ASCII-Ziffern (wie der
+Bibliotheksscan); rein numerische ungültige IDs (`0`, Überlauf) schlagen weiter
+fail-closed fehl. Tokens verwenden 128 Bit OS-Zufall, haben
 300 Sekunden TTL und werden in einer Registry mit maximal 32 aktiven Einträgen
 gehalten; bei voller Registry verdrängt ein neues Prepare atomar den ältesten
 aktiven Eintrag.
@@ -271,7 +281,15 @@ Symlink-Freiheit, das segmentierte PID-/Suffix-Muster aus `EXTRACT_PREFIX` und
 GE-Installation (`ACTIVE_GE_INSTALLS`). Vor dem Verschieben von `compatdata` in
 `.protium-trash` prüft das Backend zusätzlich `MAX_ENTRIES` und Systemgrenzen;
 bei Überschreitung bricht es vor dem Trash-Move mit `too-large-for-trash` ab und
-benennt den Claim über `ClaimRestoreGuard` zurück.
+benennt den Claim über `ClaimRestoreGuard` zurück. Für Papierkorb-Ziele (`Orphan`
+mit `compatdata` und `GamePrefix`) prüft bereits `prepare_delete` per
+gebundenem Stat ohne Anlegen von `.protium-trash` (`steamapps` bzw. bestehendes
+`.protium-trash`), ob Prefix und Papierkorb auf demselben Dateisystem
+(`st_dev`) liegen, und lehnt Wechsel vor einem Claim mit `cross-device` ab.
+Schreib- und Rename-Pfade trennen `ENOSPC`/`EDQUOT` (`no-space`),
+`EACCES`/`EPERM` (`permission-denied`), `EROFS` (`read-only-fs`), `EXDEV`
+(`cross-device`) und `EINVAL`/`ENOSYS` bei `renameat2(RENAME_NOREPLACE)`
+(`rename-unsupported`) von generischen Lesefehlern (`unreadable`).
 
 Es gibt kein separates Confirm-Fenster, keine `confirm_window_*`-Commands und
 keine dedizierte Confirm-Capability. `tauri-plugin-dialog` bleibt ausschließlich
@@ -309,8 +327,10 @@ harte Auflagen (`E-1` bis `E-3`):
 
 - `inspect_game_prefix_target` akzeptiert ausschließlich ein reguläres
   Verzeichnis `<listed_lib>/steamapps/compatdata/<appId>` mit kanonischer
-  AppID ohne führende Nullen und ohne `0` (`scope::parse_app_id`), ohne
-  Unterpfad wie `/pfx` und ohne `shadercache`.
+  AppID (`scope::parse_app_id` prüft Ziffern, `> 0`, `<= u32::MAX`;
+  führende Nullen lehnt `inspect_game_prefix_target` über
+  `app_id.to_string() != app_id_str` ab), ohne Unterpfad wie `/pfx` und ohne
+  `shadercache`.
 - `PROTECTED_STEAM_APP_IDS` in `delete_inspect.rs` spiegelt alle 21
   geschützten Steam-AppIDs aus `src/core/blocklist.ts` (gepinnt in
   `tests/security/mirrored-constants.test.ts`) und lehnt Treffer auch mit
@@ -535,7 +555,7 @@ nichtnegative Zahlen, die Paketversion und berichtsbezogene Aliase
 - `BLOCKLIST` in `src/core/blocklist.ts`: Der erste Eintrag der Kategorie
   `proton-builtin` mit exakt passendem internem `toolName` liefert sein festes
   `label`. `proton_11` ergibt „Proton 11.0“, ohne Architekturannahme.
-- `MANAGED_GE_NAME_RE` in `src/core/geproton.ts`: Ein vollständiger Treffer
+- `MANAGED_GE_NAME_RE` in `src/core/geprotonNames.ts`: Ein vollständiger Treffer
   erlaubt den GE-Namen unverändert. Das Muster begrenzt die Form, belegt aber
   weder Herkunft, veröffentlichtes Release noch Installation. Auch selbst
   benannte Tools und Kennungen innerhalb der Ziffernsegmente können passen;

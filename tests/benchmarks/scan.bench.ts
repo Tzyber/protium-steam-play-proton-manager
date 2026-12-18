@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { afterAll, describe, expect, it } from "vitest";
+import { PROTONDB_FAILURE_BREAKER } from "../../src/core/protondb.js";
 import { scanGames } from "../../src/core/scan/games.js";
 import { scanLocal } from "../../src/core/scan/local.js";
 import { enrichProtondb } from "../../src/core/scan/protondb.js";
@@ -148,7 +149,13 @@ async function measureScenario(scenario: ScanPerformanceScenario): Promise<void>
 
       const expectedTier = scenario === "offline" ? "unknown" : "gold";
       expect(local.games.every((game) => game.protonDb?.tier === expectedTier)).toBe(true);
-      expect(countedHttp.urls).toHaveLength(scenario === "warm" ? 0 : fixture.appIds.length);
+      expect(countedHttp.urls).toHaveLength(
+        scenario === "warm"
+          ? 0
+          : scenario === "offline"
+            ? PROTONDB_FAILURE_BREAKER
+            : fixture.appIds.length,
+      );
       expect(new Set(countedHttp.urls)).toHaveLength(countedHttp.urls.length);
     } finally {
       await fixture.cleanup();

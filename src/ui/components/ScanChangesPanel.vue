@@ -17,13 +17,13 @@ function formatChange(entry: ScanChangeEntry): string {
       });
     case "compat-tool":
       return t("history.scanChangesCompatTool", {
-        game: entry.gameName || `App ${entry.appId}`,
+        game: entry.gameName || t("library.unknownApp", { appId: entry.appId }),
         before: entry.before,
         after: entry.after,
       });
     case "launch-options":
       return t("history.scanChangesLaunchOptions", {
-        game: entry.gameName || `App ${entry.appId}`,
+        game: entry.gameName || t("library.unknownApp", { appId: entry.appId }),
       });
   }
 }

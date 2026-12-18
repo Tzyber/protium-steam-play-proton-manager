@@ -44,6 +44,7 @@ vi.mock("../../src/core/scan/protondb", () => ({
   enrichProtondb: mockEnrichProtondb,
 }));
 
+import { useCleanupStore } from "../../src/ui/stores/cleanupStore";
 import { useLibraryStore } from "../../src/ui/stores/libraryStore";
 import { useScanStore } from "../../src/ui/stores/scanStore";
 
@@ -620,6 +621,7 @@ describe("scanStore.runScan", () => {
               displayName: "GE-Proton9-27",
               usedBy: [],
               source: "user",
+              steamUsable: true,
             },
             {
               name: "GE-Proton10-1",
@@ -627,6 +629,7 @@ describe("scanStore.runScan", () => {
               displayName: "GE-Proton10-1",
               usedBy: [620, 730],
               source: "user",
+              steamUsable: true,
             },
           ],
         }),
@@ -678,5 +681,147 @@ describe("scanStore.runScan", () => {
     await store.runScan();
     expect(mockReadPrefixVersions).not.toHaveBeenCalled();
     expect(store.prefixMetaStatus).toBe("unavailable");
+  });
+
+  it("behält vorhandene ProtonDB-Tiers über Rescans bei, bis Enrichment sie ersetzt", async () => {
+    mockScanLocal.mockResolvedValueOnce(
+      fakeLocalResult(scanResult({ games: [game({ appId: 620, protonDb: null })] })),
+    );
+    mockEnrichProtondb.mockImplementationOnce(async (_ports, games) => {
+      if (games[0]) games[0].protonDb = { tier: "gold", confidence: "strong" };
+    });
+
+    const store = useScanStore();
+    await store.runScan();
+    expect(store.result?.games.find((g) => g.appId === 620)?.protonDb?.tier).toBe("gold");
+
+    const pendingEnrich = deferred<void>();
+    mockScanLocal.mockResolvedValueOnce(
+      fakeLocalResult(scanResult({ games: [game({ appId: 620, protonDb: null })] })),
+    );
+    mockEnrichProtondb.mockReturnValueOnce(pendingEnrich.promise);
+
+    await store.runScan();
+    expect(store.result?.games.find((g) => g.appId === 620)?.protonDb?.tier).toBe("gold");
+
+    pendingEnrich.resolve();
+    await Promise.resolve();
+  });
+
+  it("lässt ein im Rescan neu erschienenes Spiel bis zum Enrichment unbekannt", async () => {
+    mockScanLocal.mockResolvedValueOnce(
+      fakeLocalResult(scanResult({ games: [game({ appId: 620, protonDb: null })] })),
+    );
+    mockEnrichProtondb.mockImplementationOnce(async (_ports, games) => {
+      if (games[0]) games[0].protonDb = { tier: "gold", confidence: "strong" };
+    });
+
+    const store = useScanStore();
+    await store.runScan();
+
+    const pendingEnrich = deferred<void>();
+    mockScanLocal.mockResolvedValueOnce(
+      fakeLocalResult(
+        scanResult({
+          games: [game({ appId: 620, protonDb: null }), game({ appId: 730, protonDb: null })],
+        }),
+      ),
+    );
+    mockEnrichProtondb.mockReturnValueOnce(pendingEnrich.promise);
+
+    await store.runScan();
+    expect(store.result?.games.find((g) => g.appId === 620)?.protonDb?.tier).toBe("gold");
+    expect(store.result?.games.find((g) => g.appId === 730)?.protonDb).toBeNull();
+
+    pendingEnrich.resolve();
+    await Promise.resolve();
+  });
+
+  it("setzt veraltete Cleanup-Flags beim neuen Library-Scan auf unchecked zurück", async () => {
+    const cleanup = useCleanupStore();
+    cleanup.orphanScanCompleted = true;
+    cleanup.shortcutUnreadable = true;
+    expect(cleanup.coverageState).toBe("blocked");
+
+    const store = useScanStore();
+    await store.runScan();
+
+    expect(cleanup.shortcutUnreadable).toBe(false);
+    expect(cleanup.coverageState).toBe("unchecked");
+  });
+
+  it("führt protonDbBreakerTripped nur für aktuellen Scan und setzt Flag beim Rescan zurück (C6)", async () => {
+    let firstOptions: Parameters<typeof enrichProtondb>[3] | undefined;
+    let secondOptions: Parameters<typeof enrichProtondb>[3] | undefined;
+    mockEnrichProtondb
+      .mockImplementationOnce(async (_ports, _games, _delay, options) => {
+        firstOptions = options;
+      })
+      .mockImplementationOnce(async (_ports, _games, _delay, options) => {
+        secondOptions = options;
+      });
+    const store = useScanStore();
+    expect(store.protonDbBreakerTripped).toBe(false);
+
+    await store.runScan();
+    firstOptions?.onBreakerTripped?.();
+    expect(store.protonDbBreakerTripped).toBe(true);
+
+    await store.runScan();
+    expect(store.protonDbBreakerTripped).toBe(false);
+
+    firstOptions?.onBreakerTripped?.();
+    expect(store.protonDbBreakerTripped).toBe(false);
+
+    secondOptions?.onBreakerTripped?.();
+    expect(store.protonDbBreakerTripped).toBe(true);
+  });
+
+  it("überholter Scan persistiert seinen Snapshot nicht in den Cache (C7)", async () => {
+    const { SCAN_SNAPSHOT_CACHE_KEY } = await import("../../src/core/scanDiff");
+    const store = useScanStore();
+    const firstHold = deferred<string | null>();
+    const cacheAdapter = (await import("../../src/core/adapters/tauri")).tauriPorts.cache;
+    const getSpy = vi.spyOn(cacheAdapter, "get").mockClear();
+    const setSpy = vi.spyOn(cacheAdapter, "set").mockClear();
+
+    getSpy.mockImplementationOnce(() => firstHold.promise);
+    mockScanLocal
+      .mockResolvedValueOnce(
+        fakeLocalResult(
+          scanResult({
+            steamRoot: "/stale-root",
+            games: [game({ appId: 100, name: "Stale" })],
+          }),
+        ),
+      )
+      .mockResolvedValueOnce(
+        fakeLocalResult(
+          scanResult({
+            steamRoot: "/fresh-root",
+            games: [game({ appId: 200, name: "Fresh" })],
+          }),
+        ),
+      );
+
+    try {
+      const staleRun = store.runScan();
+      await vi.waitFor(() => expect(getSpy).toHaveBeenCalledTimes(1));
+
+      const freshRun = store.runScan();
+      await vi.waitFor(() => expect(mockScanLocal).toHaveBeenCalledTimes(2));
+
+      firstHold.resolve(null);
+      await Promise.all([staleRun, freshRun]);
+
+      expect(store.result?.games.map((entry) => entry.appId)).toEqual([200]);
+      expect(setSpy).toHaveBeenCalledTimes(1);
+      const persisted = cacheMap.get(SCAN_SNAPSHOT_CACHE_KEY) ?? "";
+      expect(persisted).toContain('"200"');
+      expect(persisted).not.toContain('"100"');
+    } finally {
+      getSpy.mockRestore();
+      setSpy.mockRestore();
+    }
   });
 });

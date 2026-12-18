@@ -71,14 +71,23 @@ onBeforeUnmount(() => {
 
 <template>
   <transition name="toast" mode="out-in">
-        <div v-if="ui.notification" :key="ui.notification.message" class="note toast">
-          <span class="note-icon" aria-hidden="true">⚠</span>
+        <div
+          v-if="ui.notification"
+          :key="ui.notification.id"
+          class="note toast"
+          :class="{ 'toast--success': ui.notification.kind === 'success' }"
+        >
+          <span class="note-icon" aria-hidden="true">{{ ui.notification.kind === "success" ? "✓" : "⚠" }}</span>
           <!-- die live-rolle sitzt am text: die knöpfe daneben sind bedienung,
                keine meldung (FR-3, audit 4.18). -->
-          <span class="note-msg" role="alert">{{ ui.notification.message }}</span>
+          <span
+            class="note-msg"
+            :role="ui.notification.kind === 'success' ? 'status' : 'alert'"
+          >{{ ui.notification.message }}</span>
           <!-- der knopf kopiert weiterhin: sein name bleibt die aktion, nicht
                der fehlertext. der fehlschlag lebt in der live-region (U-14). -->
           <button
+            v-if="ui.notification.kind === 'error'"
             class="note-copy"
             type="button"
             :aria-label="copyState === 'copied' ? t('app.copied') : t('app.copyError')"
@@ -86,28 +95,42 @@ onBeforeUnmount(() => {
           >
             {{ copyState === "copied" ? "✓" : copyState === "failed" ? "⚠" : "📋" }}
           </button>
-          <span v-if="copyState === 'failed'" class="sr-only" role="alert">{{ t("app.copyFailed") }}</span>
+          <span
+            v-if="ui.notification.kind === 'error' && copyState === 'failed'"
+            class="sr-only"
+            role="alert"
+          >{{ t("app.copyFailed") }}</span>
           <button class="note-close" type="button" :aria-label="t('app.dismissNotification')" @click="ui.dismissNotification()">✕</button>
         </div>
       </transition>
 </template>
 
 <style scoped>
-/* app-weite meldung (store-notification, nicht der frühere drawer-toast): oben
-   in der NoticeRail, copy-button, kein auto-dismiss im view (der store räumt nach 30s auf) */
+/* app-weite meldung (store-notification): per Teleport auf body über
+   Drawer und Dialogen (--z-toast), kein auto-dismiss im view (store räumt nach 30s auf). */
 .note.toast {
-  position: relative;
+  position: fixed;
+  top: var(--space-4);
+  right: var(--space-4);
+  z-index: var(--z-toast);
+  max-width: min(520px, calc(100vw - 2 * var(--space-4)));
   display: flex;
   align-items: flex-start;
   gap: var(--space-2);
   padding: var(--space-3);
-  margin: var(--space-2) var(--space-3) 0;
+  margin: 0;
   background: var(--error-surface);
   border: 1px solid var(--error-border);
   border-radius: var(--r-sm);
+  box-shadow: var(--shadow-e3);
   font-family: var(--font-body);
 }
+.note.toast.toast--success {
+  background: var(--success-surface);
+  border-color: var(--success-border);
+}
 .note-icon { color: var(--danger-fg); font-size: var(--text-md); flex-shrink: 0; margin-top: var(--space-1); }
+.toast--success .note-icon { color: var(--success-text); }
 .note-msg { flex: 1; color: var(--fg-0); font-size: var(--text-md); line-height: var(--leading-body); word-break: break-word; }
 .note-copy, .note-close {
   flex-shrink: 0;

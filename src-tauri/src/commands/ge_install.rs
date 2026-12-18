@@ -864,6 +864,34 @@ struct InstallPhasePayload {
 /// würde die IPC fluten (r-11: die Schwelle war ein Literal).
 const PROGRESS_EMIT_STEP_BYTES: u64 = 1_000_000;
 
+struct RegisteredDownload<'a> {
+    registry: &'a CancelRegistry,
+    id: String,
+}
+
+impl<'a> RegisteredDownload<'a> {
+    fn register(
+        registry: &'a CancelRegistry,
+        id: &str,
+    ) -> Result<(Arc<CancelSignal>, Self), errcode::AppError> {
+        let cancel = crate::commands::download::register_download(registry, id)?;
+        Ok((
+            cancel,
+            Self {
+                registry,
+                id: id.to_owned(),
+            },
+        ))
+    }
+}
+
+impl Drop for RegisteredDownload<'_> {
+    fn drop(&mut self) {
+        // Auch bei Unwind/Cancel abräumen, damit DOWNLOAD_ACTIVE nicht hängen bleibt.
+        clear_registered_download(self.registry, &self.id);
+    }
+}
+
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn install_ge_proton(
@@ -895,7 +923,7 @@ pub async fn install_ge_proton(
         )
     })?;
 
-    let cancel_flag = crate::commands::download::register_download(&state, &download_id)?;
+    let (cancel_flag, _download_guard) = RegisteredDownload::register(&state, &download_id)?;
     let cancel_flag_clone = Arc::clone(&cancel_flag);
     let app_handle = app.clone();
     let app_handle_phase = app.clone();
@@ -904,7 +932,7 @@ pub async fn install_ge_proton(
     let dl_id_phase = download_id.clone();
     let mut last_emit: u64 = 0;
 
-    let res = install_ge_proton_inner(
+    install_ge_proton_inner(
         InstallJob {
             steam_root: &steam_root,
             target_arch,
@@ -947,13 +975,7 @@ pub async fn install_ge_proton(
             },
         },
     )
-    .await;
-
-    // der eintrag muss auch nach einem poison weg: sonst bleibt DOWNLOAD_ACTIVE
-    // bis zum neustart stehen und der nächste download scheitert dauerhaft.
-    clear_registered_download(&state, &download_id);
-
-    res
+    .await
 }
 
 #[cfg(test)]

@@ -79,10 +79,7 @@ export function useCover(getGame: () => Game | null, rootEl?: Ref<HTMLElement | 
   }
 
   watch(
-    () => {
-      const game = getGame();
-      return [game?.appId, game?.localHeader, game?.headerImage] as const;
-    },
+    [() => getGame()?.appId, () => getGame()?.localHeader, () => getGame()?.headerImage],
     () => {
       if (!visible.value) return;
       void load();

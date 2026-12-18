@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -73,10 +73,10 @@ describe("findActiveUser", () => {
 
   it("reservierter account 0 (steamID64 = BASE) entscheidet MostRecent nicht", async () => {
     // steamID64 76561197960265728 ist account 0 (reserviert). `>=` statt `>`
-    // in accountIdOf würde ihn als "0" zurückgeben und hier als eindeutige
-    // MostRecent-wahl durchgehen; korrekt bleibt nur der ambiguous-fallback.
+    // in accountIdOf würde ihn als "0" zurückgeben; userdata/0 wird ohnehin als
+    // nicht-kanonisch ignoriert und löst keine eindeutige Wahl aus.
     const root = await mkdtemp(join(tmpdir(), "protium-baseuser-"));
-    for (const id of ["0", "2"]) {
+    for (const id of ["0", "2", "3"]) {
       await mkdir(join(root, "userdata", id, "config"), { recursive: true });
       await writeFile(
         join(root, "userdata", id, "config", "localconfig.vdf"),
@@ -91,8 +91,43 @@ describe("findActiveUser", () => {
       "utf8",
     );
     const found = await findActiveUser(nodeFs(), root);
-    expect(found).toEqual({ status: "selected", userId: "0", selection: "ambiguous" });
+    expect(found).toEqual({ status: "selected", userId: "2", selection: "ambiguous" });
   });
+
+  it("ignoriert userdata/0 und userdata/0123 als nicht-kanonisch (C4)", async () => {
+    const root = await mkdtemp(join(tmpdir(), "protium-noncanon-user-"));
+    for (const id of ["0", "0123"]) {
+      await mkdir(join(root, "userdata", id, "config"), { recursive: true });
+      await writeFile(
+        join(root, "userdata", id, "config", "localconfig.vdf"),
+        `"UserLocalConfigStore"\n{\n}\n`,
+        "utf8",
+      );
+    }
+    expect(await findActiveUser(nodeFs(), root)).toEqual({ status: "missing" });
+  });
+
+  it.each(["113451388", "not-numeric"])(
+    "weist symlink-eintrag %s unter userdata fail-closed als unreadable ab (C4)",
+    async (linkName) => {
+      const root = await mkdtemp(join(tmpdir(), "protium-userlink-"));
+      const target = join(root, "outside");
+      await mkdir(join(root, "userdata"), { recursive: true });
+      await mkdir(join(target, "config"), { recursive: true });
+      await writeFile(
+        join(target, "config", "localconfig.vdf"),
+        `"UserLocalConfigStore"\n{\n}\n`,
+        "utf8",
+      );
+      await symlink(target, join(root, "userdata", linkName));
+
+      const found = await findActiveUser(nodeFs(), root);
+      expect(found.status).toBe("unreadable");
+      if (found.status === "unreadable") {
+        expect(found.detail).toContain("symlink-rejected");
+      }
+    },
+  );
 });
 
 describe("readAppFields", () => {
@@ -133,6 +168,30 @@ describe("readAppFields", () => {
         [620, "1757000000"],
         [730, "0"],
       ]),
+      firstError: null,
+    });
+  });
+
+  it("ignoriert nicht-kanonische App-Keys mit führender Null wie 0620 (C9)", () => {
+    const text = `"UserLocalConfigStore"
+{
+\t"Software"
+\t{
+\t\t"Valve"
+\t\t{
+\t\t\t"Steam"
+\t\t\t{
+\t\t\t\t"Apps"
+\t\t\t\t{
+\t\t\t\t\t"0620"\t{ "LaunchOptions" "-novid" "LastPlayed" "100" }
+\t\t\t\t}
+\t\t\t}
+\t\t}
+\t}
+}`;
+    expect(readAppFields(text)).toEqual({
+      launchOptions: new Map(),
+      lastPlayed: new Map(),
       firstError: null,
     });
   });
@@ -319,5 +378,25 @@ describe("readAppNames", () => {
         [730, "Counter-Strike 2"],
       ]),
     );
+  });
+
+  it("ignoriert nicht-kanonische App-Keys mit führender Null wie 0620 (C9)", () => {
+    const text = `"UserLocalConfigStore"
+{
+\t"Software"
+\t{
+\t\t"Valve"
+\t\t{
+\t\t\t"Steam"
+\t\t\t{
+\t\t\t\t"Apps"
+\t\t\t\t{
+\t\t\t\t\t"0620"\t{ "name" "Portal 2" }
+\t\t\t\t}
+\t\t\t}
+\t\t}
+\t}
+}`;
+    expect(readAppNames(text, [620])).toEqual(new Map());
   });
 });

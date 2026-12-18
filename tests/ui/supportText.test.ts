@@ -146,7 +146,7 @@ describe("formatSupportFacts", () => {
       const facts = projectSupportFacts({
         game: currentGame,
         result: result({ games: [currentGame] }),
-        cleanup: { coverageBlocked: true },
+        cleanup: { coverageState: "blocked" },
       });
 
       expect(facts.scanCoverage).toBe("limited");
@@ -185,7 +185,7 @@ describe.each(["de", "en"] as const)("kompakter Support-Beleg in %s", (locale) =
         compatToolsInstalled: [customTool("GE-Proton10-12")],
       }),
       footprint: { summary: { status: "complete", sizeBytes: 50_358_491_546 } },
-      cleanup: { incompleteDeletionsCount: 0 },
+      cleanup: { incompleteDeletionsCount: 0, coverageState: "complete" },
     });
     expect(text).toMatchSnapshot();
     expect(text.split("\n\n")).toHaveLength(3);
@@ -455,7 +455,10 @@ describe.each(["de", "en"] as const)("kompakter Support-Beleg in %s", (locale) =
     "fasst den Cleanup-Block bei Claim-Anzahl %s ohne Befund auf eine Zeile zusammen",
     (count) => {
       const text = render({
-        cleanup: count === undefined ? {} : { incompleteDeletionsCount: count },
+        cleanup:
+          count === undefined
+            ? { coverageState: "complete" }
+            : { incompleteDeletionsCount: count, coverageState: "complete" },
       });
       expect(text).toContain(
         locale === "de"
@@ -470,6 +473,17 @@ describe.each(["de", "en"] as const)("kompakter Support-Beleg in %s", (locale) =
       );
     },
   );
+
+  it("meldet cleanup als ungeprüft bei fehlendem oder unchecked Status", () => {
+    for (const cleanup of [undefined, {}, { coverageState: "unchecked" as const }]) {
+      const text = render(cleanup === undefined ? {} : { cleanup });
+      expect(text).toContain(
+        locale === "de"
+          ? "Bereinigung: in dieser Sitzung noch nicht geprüft"
+          : "Cleanup: not checked in this session",
+      );
+    }
+  });
 
   it.each([
     ["available", "STEAM_COMPAT_DATA_PATH=/private/prefix %command%", "vorhanden", "detected"],

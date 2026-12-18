@@ -403,3 +403,17 @@ fn missing_app_non_dir_pfx_appdata_symlink_empty_batch_and_wire_variants() {
         );
     }
 }
+
+#[test]
+fn locallow_files_count_as_possible_saves() {
+    let fixture = Fixture::new("locallow-saves");
+    let locallow_dir = fixture.steamuser_dir(700).join("AppData/LocalLow/Co/Game");
+    Fixture::write_file_with_mtime(&locallow_dir.join("save.dat"), b"save-bytes", 1_750_000_000);
+
+    let results =
+        inspect_orphan_saves_with_state(&fixture.state, vec![fixture.request(700)]).unwrap();
+    assert_eq!(results.len(), 1);
+    assert_ne!(results[0].state, OrphanSaveState::Empty, "{results:?}");
+    assert_eq!(results[0].state, OrphanSaveState::Found);
+    assert_eq!(results[0].file_count, 1);
+}

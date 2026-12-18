@@ -66,6 +66,7 @@ export function environment(overrides: Partial<EnvironmentSnapshot> = {}): Envir
     libraries: ["/home/u/.steam"],
     unavailableLibraries: [],
     systemCompatDirs: [],
+    unavailableSystemCompatDirs: [],
     ...overrides,
   };
 }
@@ -78,6 +79,7 @@ export function customTool(name: string, overrides: Partial<CompatTool> = {}): C
     sizeBytes: 100,
     usedBy: [],
     source: "user",
+    steamUsable: true,
     ...overrides,
   };
 }

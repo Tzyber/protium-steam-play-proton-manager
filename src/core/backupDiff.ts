@@ -50,7 +50,9 @@ function explicitCompatValue(game: Game | undefined): string {
 
 function availableTools(scan: ScanResult): Set<string> {
   const names = new Set<string>();
-  for (const tool of scan.compatToolsInstalled) names.add(tool.internalName);
+  for (const tool of scan.compatToolsInstalled) {
+    if (tool.steamUsable) names.add(tool.internalName);
+  }
   for (const proton of scan.builtinProtonsInstalled) names.add(proton.internalName);
   return names;
 }

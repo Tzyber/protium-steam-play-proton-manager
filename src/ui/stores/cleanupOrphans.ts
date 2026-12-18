@@ -27,18 +27,10 @@ import { readAllShortcutAppIds, type ShortcutResult } from "../../core/shortcuts
 import type { OrphanEntry, ScanResult } from "../../core/types";
 import { localizeConsequences } from "../consequences";
 import { logError, logEvent } from "../diagnostics";
-import { formatError } from "../formatError";
 import { t } from "../i18n";
 import { ports } from "../ports";
-import {
-  attachSizes,
-  batchInfoLines,
-  batchTooLargeText,
-  combineErrors,
-  confirmTitle,
-  loadOrphanSaveHints,
-} from "./cleanupHelpers";
-import { MAX_PENDING_DELETES } from "./cleanupStore";
+import { attachSizes, batchInfoLines, confirmTitle, loadOrphanSaveHints } from "./cleanupHelpers";
+import { MAX_PENDING_DELETES, type OrphanErrorSource } from "./cleanupStore";
 import { runDeleteFlow } from "./deleteFlow";
 import { useScanStore } from "./scanStore";
 
@@ -62,13 +54,16 @@ interface OrphanStore {
   shortcutUnreadablePaths: string[];
   shortcutUnreadableDetail: string | null;
   scanning: boolean;
+  orphanScanCompleted: boolean;
   deleting: Set<string>;
   orphanError: string | null;
   _orphanScanError: string | null;
+  _orphanErrorSource: OrphanErrorSource | null;
+  _orphanScanErrorSource: OrphanErrorSource | null;
   _orphanScanGeneration: number;
   clearOrphanState(): void;
-  setOrphanError(message: string | null): void;
-  setOrphanScanError(message: string): void;
+  setOrphanError(message: OrphanErrorSource | string | null): void;
+  setOrphanScanError(message: OrphanErrorSource | string): void;
   orphanDeleteBlocked(type: OrphanEntry["type"]): boolean;
   readOrphanNames(result: ScanResult): Promise<Record<string, string>>;
   loadIgnoredMissing(isCurrent: () => boolean): Promise<void>;
@@ -115,7 +110,7 @@ export async function scanOrphans(store: OrphanStore): Promise<void> {
   if (!result) {
     // gleiches verhalten wie scanTrash: klick vor scan-ende darf nicht
     // lautlos ins leere laufen.
-    store.setOrphanScanError(t("errors.noScanResult"));
+    store.setOrphanScanError({ key: "errors.noScanResult" });
     return;
   }
 
@@ -142,12 +137,15 @@ export async function scanOrphans(store: OrphanStore): Promise<void> {
     const blockers = scanBlockers(result);
     if (blockers === null) {
       store.blockedBySkipped = true;
-      store.setOrphanScanError(t("errors.scanContractMissing"));
+      store.setOrphanScanError({ key: "errors.scanContractMissing" });
       return;
     }
     if (blockers.length > 0) {
       store.blockedBySkipped = true;
-      store.setOrphanScanError(t("errors.scanIncomplete", { paths: blockers.join(", ") }));
+      store.setOrphanScanError({
+        key: "errors.scanIncomplete",
+        params: { paths: blockers.join(", ") },
+      });
       return;
     }
     store.blockedBySkipped = false;
@@ -164,8 +162,7 @@ export async function scanOrphans(store: OrphanStore): Promise<void> {
     const steamRunning = await ports.system.isSteamRunning();
     if (!isCurrent()) return;
     if (steamRunning) {
-      const steamError = t("errors.steamRunningCleanup");
-      store.setOrphanScanError(steamError);
+      store.setOrphanScanError({ key: "errors.steamRunningCleanup" });
       return;
     }
 
@@ -215,7 +212,10 @@ export async function scanOrphans(store: OrphanStore): Promise<void> {
 
     // größen für beide listen in einem aufruf; ohne orphans, aber mit
     // steam-eigenen prefixes darf nicht vorzeitig abgebrochen werden.
-    if (store.orphans.length === 0 && store.steamOwnedPrefixes.length === 0) return;
+    if (store.orphans.length === 0 && store.steamOwnedPrefixes.length === 0) {
+      store.orphanScanCompleted = true;
+      return;
+    }
 
     const paths = [
       ...store.orphans.map((o) => o.path),
@@ -230,9 +230,10 @@ export async function scanOrphans(store: OrphanStore): Promise<void> {
     if (saveHints !== null && isCurrent()) {
       store.orphanSaveHints = saveHints;
     }
+    if (isCurrent()) store.orphanScanCompleted = true;
   } catch (e) {
     logError("Orphan-Scan fehlgeschlagen", e);
-    if (isCurrent()) store.setOrphanScanError(formatError(e));
+    if (isCurrent()) store.setOrphanScanError({ error: e });
   } finally {
     if (isCurrent()) store.scanning = false;
   }
@@ -245,11 +246,14 @@ export async function deleteOrphans(
   onConfirmed?: (paths: string[]) => void,
 ): Promise<void> {
   if (entries.length > MAX_PENDING_DELETES) {
+    const batchTooLarge: OrphanErrorSource = {
+      key: "errors.deleteBatchTooLarge",
+      params: { n: entries.length, max: MAX_PENDING_DELETES },
+    };
     store.setOrphanError(
-      combineErrors([
-        store._orphanScanError,
-        batchTooLargeText(entries.length, MAX_PENDING_DELETES),
-      ]),
+      store._orphanScanErrorSource
+        ? { parts: [store._orphanScanErrorSource, batchTooLarge] }
+        : batchTooLarge,
     );
     return;
   }
@@ -271,15 +275,19 @@ export async function deleteOrphans(
         blockedTypes,
       );
       if (reason?.kind === "unreadable-dirs") {
-        store.setOrphanError(t("cleanup.unreadableDirs", { paths: reason.paths.join(", ") }));
+        store.setOrphanError({
+          key: "cleanup.unreadableDirs",
+          params: { paths: reason.paths.join(", ") },
+        });
       } else if (reason?.kind === "claims-unreadable") {
-        store.setOrphanError(
-          t("errors.incompleteDeletionsUnreadable", { paths: reason.paths.join(", ") }),
-        );
+        store.setOrphanError({
+          key: "errors.incompleteDeletionsUnreadable",
+          params: { paths: reason.paths.join(", ") },
+        });
       } else if (reason?.kind === "incomplete-deletions") {
-        store.setOrphanError(t("cleanup.incompleteDeletionsTitle"));
+        store.setOrphanError({ key: "cleanup.incompleteDeletionsTitle" });
       } else if (reason?.kind === "scan-error") {
-        store.setOrphanError(reason.message);
+        store.setOrphanError(store._orphanScanErrorSource ?? reason.message);
       }
     }
     return;
@@ -291,36 +299,36 @@ export async function deleteOrphans(
     () => store._orphanScanGeneration,
   );
   if (!result) {
-    store.setOrphanError(t("errors.noScanResult"));
+    store.setOrphanError({ key: "errors.noScanResult" });
     return;
   }
 
   const blockers = scanBlockers(result);
   if (blockers === null) {
     store.blockedBySkipped = true;
-    store.setOrphanError(t("errors.scanContractMissing"));
+    store.setOrphanError({ key: "errors.scanContractMissing" });
     return;
   }
   if (blockers.length > 0) {
     store.blockedBySkipped = true;
-    store.setOrphanError(t("errors.scanIncomplete", { paths: blockers.join(", ") }));
+    store.setOrphanError({ key: "errors.scanIncomplete", params: { paths: blockers.join(", ") } });
     return;
   }
 
   let shortcutResult: ShortcutResult;
   try {
     if (await ports.system.isSteamRunning()) {
-      if (isCurrent()) store.setOrphanError(t("errors.steamRunningCleanup"));
+      if (isCurrent()) store.setOrphanError({ key: "errors.steamRunningCleanup" });
       return;
     }
     shortcutResult = await readAllShortcutAppIds(ports.fs, result.steamRoot);
   } catch (e) {
     logError("Loeschen vorbereiten fehlgeschlagen", e);
-    if (isCurrent()) store.setOrphanError(formatError(e));
+    if (isCurrent()) store.setOrphanError({ error: e });
     return;
   }
   const installedAppIds = collectInstalledAppIds(result, shortcutResult);
-  const errors: string[] = [];
+  const errors: OrphanErrorSource[] = [];
   // compatdata wird nicht gelöscht, sondern in den papierkorb VERSCHOBEN; ohne
   // refresh danach bliebe die papierkorb-sektion auf dem stand vom öffnen der ansicht.
   let trashedCompatdata = false;
@@ -330,11 +338,17 @@ export async function deleteOrphans(
     isCurrent,
     prepareItem: async (entry) => {
       if (shortcutResult.status === "unreadable" && entry.type === "compatdata") {
-        errors.push(t("errors.errorShortcutUnreadable", { type: entry.type, appId: entry.appId }));
+        errors.push({
+          key: "errors.errorShortcutUnreadable",
+          params: { type: entry.type, appId: entry.appId },
+        });
         return null;
       }
       if (installedAppIds.has(entry.appId)) {
-        errors.push(t("errors.errorNowInstalled", { type: entry.type, appId: entry.appId }));
+        errors.push({
+          key: "errors.errorNowInstalled",
+          params: { type: entry.type, appId: entry.appId },
+        });
         return null;
       }
       store.deleting.add(entry.path);
@@ -360,11 +374,11 @@ export async function deleteOrphans(
     },
     onPrepareError: (entry, e) => {
       logEvent("error", `Loeschen vorbereiten fehlgeschlagen (${entry.type}/${entry.appId})`);
-      errors.push(`${entry.type}/${entry.appId}: ${formatError(e)}`);
+      errors.push({ prefix: `${entry.type}/${entry.appId}: `, inner: { error: e } });
     },
     beforeConfirm: () => {
       // immer setzen: ein neuer versuch ersetzt die fehler des letzten.
-      store.setOrphanError(errors.join("; ") || null);
+      store.setOrphanError(errors.length ? { parts: errors } : null);
     },
     buildDialog: (prepared) => ({
       title: confirmTitle(
@@ -392,7 +406,7 @@ export async function deleteOrphans(
     },
     onExecuteError: (p, e) => {
       logError(`Löschen fehlgeschlagen (${p.type}/${p.path})`, e);
-      if (isCurrent()) errors.push(`${p.type}/${p.path}: ${formatError(e)}`);
+      if (isCurrent()) errors.push({ prefix: `${p.type}/${p.path}: `, inner: { error: e } });
     },
     onItemSettled: (p) => {
       store.deleting.delete(p.path);
@@ -409,13 +423,16 @@ export async function deleteOrphans(
       await store.scanOrphans();
       if (store._orphanScanGeneration === refreshGeneration && errors.length) {
         // der rescan-fehler bleibt sichtbar (INV-2), der löschtext kommt dazu.
-        store.setOrphanError(combineErrors([store.orphanError, errors.join("; ")]));
+        const execSource: OrphanErrorSource = { parts: errors };
+        store.setOrphanError(
+          store._orphanErrorSource ? { parts: [store._orphanErrorSource, execSource] } : execSource,
+        );
       }
     },
     onUnexpectedError: (e) => {
       logError("Loeschen fehlgeschlagen", e);
-      errors.push(formatError(e));
-      store.setOrphanError(errors.join("; "));
+      errors.push({ error: e });
+      store.setOrphanError({ parts: errors });
     },
     onCleanup: (prepared) => {
       for (const p of prepared) store.deleting.delete(p.path);

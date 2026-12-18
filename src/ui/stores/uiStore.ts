@@ -3,10 +3,12 @@ import { useLibraryStore } from "./libraryStore";
 
 export type ViewId = "library" | "proton" | "cleanup" | "history";
 export type ProtonTabId = "installed" | "releases" | "builtin";
+export type NotificationKind = "error" | "success";
 
 // Timer-handle lebt bewusst außerhalb des reaktiven Zustands (U-16): ein
 // Timer-Objekt gehört nicht in den Snapshot, und nur eine Stelle schreibt ihn.
 let notificationTimer: ReturnType<typeof setTimeout> | null = null;
+let nextNotificationId = 0;
 
 const NOTIFICATION_AUTO_DISMISS_MS = 30_000;
 
@@ -31,7 +33,7 @@ export const useUiStore = defineStore("ui", {
     /** modal/drawer/dialog offen → hauptinhalt + sidebar via inert stillgelegt */
     inertMain: false,
     /** globale notification-toast. neueste überschreibt, auto-dismiss als fallback. */
-    notification: null as { message: string } | null,
+    notification: null as { id: number; message: string; kind: NotificationKind } | null,
     /** aktiver tab im proton-manager innerhalb der session. */
     protonTab: "installed" as ProtonTabId,
   }),
@@ -69,11 +71,13 @@ export const useUiStore = defineStore("ui", {
       lib.compatTools = [internalName];
       this.activeView = "library";
     },
-    /** fehler als kopierbare notification anzeigen. auto-dismiss nur als
-     *  fallback: ohne timer klebte eine alte meldung dauerhaft. */
-    showNotification(message: string) {
+    /** meldung als notification anzeigen. fehler bleiben kopierbar, erfolge
+     *  erscheinen ohne copy-knopf. auto-dismiss nur als fallback: ohne timer
+     *  klebte eine alte meldung dauerhaft. */
+    showNotification(message: string, kind: NotificationKind = "error") {
       if (notificationTimer) clearTimeout(notificationTimer);
-      this.notification = { message };
+      nextNotificationId += 1;
+      this.notification = { id: nextNotificationId, message, kind };
       notificationTimer = setTimeout(() => {
         this.dismissNotification();
       }, NOTIFICATION_AUTO_DISMISS_MS);

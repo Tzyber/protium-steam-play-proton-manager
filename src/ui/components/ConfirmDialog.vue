@@ -1,9 +1,11 @@
+<script lang="ts">
+let dialogCount = 0;
+</script>
+
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { focusFirstFocusable, restoreFocus, trapFocus } from "../a11y";
 import { t } from "../i18n";
-
-let dialogCount = 0;
 
 const {
   title,

@@ -7,12 +7,12 @@ import { paths } from "./paths.js";
 import type { DirEntry, FileSystem, PathIdentity, System } from "./ports.js";
 import type { CompatTool, ReadFailedCounts, ScanWarning } from "./types.js";
 
-/** präfix der temporären extraktionsverzeichnisse: entsteht in
- *  `src-tauri/src/commands/extract.rs:411-415` und wird dort erst nach
- *  erfolgreichem entpacken auf den zielnamen umbenannt. die zweite
- *  literal-kopie in `ge_install.rs:619` prüft auf liegengebliebene reste.
- *  solche reste sind kein tool und werden still übersprungen (befund 5.2);
- *  den installationspfad meldet `ge_install.rs` bereits als `INCOMPLETE`. */
+/** präfix der temporären extraktionsverzeichnisse: entsteht beim entpacken in
+ *  `extract.rs` und wird erst nach abschluss umbenannt (auf rust-seite
+ *  geteilt über `steam_layout::EXTRACT_PREFIX`, gepinnt in
+ *  `mirrored-constants.test.ts`). liegengebliebene reste prüft `ge_install.rs`
+ *  und meldet den installationspfad bereits als `INCOMPLETE`, weshalb der
+ *  compat-scan sie still überspringt. */
 export const EXTRACT_TEMP_PREFIX = ".protium-extract-";
 
 interface CompatToolScanResult {
@@ -92,7 +92,13 @@ async function readCompatToolInfo(
   entry: DirEntry,
   warnings: ScanWarning[],
   counts: ReadFailedCounts,
-): Promise<{ name: string; internalName: string; displayName: string; sizeBytes?: number } | null> {
+): Promise<{
+  name: string;
+  internalName: string;
+  displayName: string;
+  sizeBytes?: number;
+  steamUsable: boolean;
+} | null> {
   if (entry.isSymlink) {
     // ein symlink in compatibilitytools.d kann nach ausserhalb zeigen und
     // wird deshalb nicht als Tool geführt und als Warnung gemeldet,
@@ -111,6 +117,7 @@ async function readCompatToolInfo(
   const name = entry.name;
   let internalName = name;
   let displayName = name;
+  let steamUsable = true;
   const vdfPath = paths.compatToolVdfIn(dir, name);
   let hasVdf: boolean;
   try {
@@ -127,12 +134,36 @@ async function readCompatToolInfo(
       failCompatTool(warnings, counts, "vdf-unreadable", errText(e), dir, name);
       return null;
     }
+    let hasEntry: boolean;
     try {
-      ({ internalName, displayName } = readToolVdf(text, name));
+      ({ internalName, displayName, hasEntry } = readToolVdf(text, name));
     } catch (e) {
       failCompatTool(warnings, counts, "vdf-invalid", errText(e), dir, name);
       return null;
     }
+    if (!hasEntry) {
+      failCompatTool(
+        warnings,
+        counts,
+        "vdf-missing",
+        `compatibilitytool.vdf in "${dir}/${name}" has no compat_tools entry`,
+        dir,
+        name,
+      );
+      steamUsable = false;
+    }
+  } else {
+    // ohne compatibilitytool.vdf ignoriert steam den ordner; im manager
+    // bleibt er mit seiner gemessenen größe sichtbar und löschbar (C3).
+    failCompatTool(
+      warnings,
+      counts,
+      "vdf-missing",
+      `compatibilitytool.vdf missing in "${dir}/${name}"`,
+      dir,
+      name,
+    );
+    steamUsable = false;
   }
 
   let sizeBytes: number | undefined;
@@ -157,7 +188,7 @@ async function readCompatToolInfo(
     // falschen tool-not-recognized erzeugen (protoncheck.ts).
   }
 
-  return { name, internalName, displayName, sizeBytes };
+  return { name, internalName, displayName, sizeBytes, steamUsable };
 }
 
 export async function listCompatTools(
@@ -194,6 +225,21 @@ export async function listCompatTools(
       const info = await readCompatToolInfo(fs, system, dir, entry, warnings, counts);
       if (info === null) continue;
 
+      if (!info.steamUsable) {
+        // unbrauchbare ordner bleiben fürs löschen sichtbar, belegen aber weder
+        // `counts.read` noch `seenInternal` (damit kein gültiges system-tool verdeckt wird).
+        tools.push({
+          name: info.name,
+          internalName: info.internalName,
+          displayName: info.displayName,
+          sizeBytes: info.sizeBytes,
+          usedBy: [],
+          source,
+          steamUsable: false,
+        });
+        continue;
+      }
+
       counts.read += 1;
       if (seenInternal.has(info.internalName)) continue; // aus höher-priorisierter quelle
       seenInternal.add(info.internalName);
@@ -210,6 +256,7 @@ export async function listCompatTools(
         sizeBytes: info.sizeBytes,
         usedBy: usedByApps,
         source,
+        steamUsable: true,
       });
     }
   }

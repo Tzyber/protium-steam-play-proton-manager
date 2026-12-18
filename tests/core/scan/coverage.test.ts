@@ -138,15 +138,18 @@ describe("deriveScanCoverage", () => {
 
 describe("effectiveScanCoverage", () => {
   it.each([
-    ["complete", false, "complete"],
-    ["complete", true, "limited"],
-    ["limited", false, "limited"],
-    ["limited", true, "limited"],
-    ["incomplete", false, "incomplete"],
-    ["incomplete", true, "incomplete"],
-  ] as const)("stuft %s mit cleanupBlocked=%s als %s ein", (state, cleanupBlocked, expected) => {
+    ["complete", "unchecked", "complete"],
+    ["complete", "complete", "complete"],
+    ["complete", "blocked", "limited"],
+    ["limited", "unchecked", "limited"],
+    ["limited", "complete", "limited"],
+    ["limited", "blocked", "limited"],
+    ["incomplete", "unchecked", "incomplete"],
+    ["incomplete", "complete", "incomplete"],
+    ["incomplete", "blocked", "incomplete"],
+  ] as const)("stuft %s mit cleanup=%s als %s ein", (state, cleanupState, expected) => {
     const coverage = { ...deriveScanCoverage(result()), state };
 
-    expect(effectiveScanCoverage(coverage, cleanupBlocked)).toBe(expected);
+    expect(effectiveScanCoverage(coverage, cleanupState)).toBe(expected);
   });
 });

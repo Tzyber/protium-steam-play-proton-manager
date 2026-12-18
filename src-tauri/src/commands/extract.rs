@@ -341,7 +341,11 @@ fn find_tar_limit_error(error: &std::io::Error) -> Option<TarStreamLimitError> {
     None
 }
 
-fn map_tar_io_error(error: &std::io::Error, context: &str) -> errcode::AppError {
+fn map_tar_error(
+    error: &std::io::Error,
+    context: &str,
+    fallback: fn(&std::io::Error) -> &'static str,
+) -> errcode::AppError {
     match find_tar_limit_error(error) {
         Some(TarStreamLimitError::MetadataLimit) => errcode::AppError::with_detail(
             errcode::SIZE_LIMIT,
@@ -355,11 +359,16 @@ fn map_tar_io_error(error: &std::io::Error, context: &str) -> errcode::AppError 
             errcode::INCOMPLETE,
             "archive contains unsupported entry type: GNUSparse",
         ),
-        None => errcode::AppError::with_detail(
-            errcode::code_for_io(error),
-            format!("{context}: {error}"),
-        ),
+        None => errcode::AppError::with_detail(fallback(error), format!("{context}: {error}")),
     }
+}
+
+fn map_tar_io_error(error: &std::io::Error, context: &str) -> errcode::AppError {
+    map_tar_error(error, context, errcode::code_for_io)
+}
+
+fn map_tar_write_io_error(error: &std::io::Error, context: &str) -> errcode::AppError {
+    map_tar_error(error, context, errcode::code_for_write_io)
 }
 
 enum StreamPhase {
@@ -746,7 +755,7 @@ pub(super) fn extract_blocking_with_tag_with_hook(
     }
     fs::create_dir_all(dest).map_err(|error| {
         errcode::AppError::with_detail(
-            errcode::code_for_io(&error),
+            errcode::code_for_write_io(&error),
             format!("create extract destination: {error}"),
         )
     })?;
@@ -861,7 +870,7 @@ fn extract_archive_into_bound_parent_with_limits(
         .join(&temp_name);
     fs::create_dir(&temp_path).map_err(|error| {
         errcode::AppError::with_detail(
-            errcode::code_for_io(&error),
+            errcode::code_for_write_io(&error),
             format!("create extract temp directory: {error}"),
         )
     })?;
@@ -899,7 +908,7 @@ fn extract_archive_into_bound_parent_with_limits(
             }
             entry
                 .unpack_in(&temp_path)
-                .map_err(|error| map_tar_io_error(&error, "unpack archive entry"))?;
+                .map_err(|error| map_tar_write_io_error(&error, "unpack archive entry"))?;
         }
         if cancel.is_cancelled() {
             return Err(errcode::AppError::new(errcode::CANCELLED));
@@ -929,7 +938,7 @@ fn extract_archive_into_bound_parent_with_limits(
             )
             .map_err(|error| {
                 errcode::AppError::with_detail(
-                    errcode::code_for_io(&error),
+                    errcode::code_for_rename_io(&error),
                     format!("atomically install extracted tool: {error}"),
                 )
             })

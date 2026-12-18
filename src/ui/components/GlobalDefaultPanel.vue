@@ -61,7 +61,7 @@ async function saveDefault() {
         defaultSaving.value = true;
         try {
           await config.saveGlobalDefaultCompatTool(next);
-          ui.showNotification(t("proton.defaultSaved"));
+          ui.showNotification(t("proton.defaultSaved"), "success");
         } catch (e: unknown) {
           defaultError.value = formatError(e);
         } finally {

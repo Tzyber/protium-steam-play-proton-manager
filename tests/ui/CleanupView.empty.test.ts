@@ -52,7 +52,7 @@ describe("CleanupView incomplete deletions", () => {
     vi.spyOn(store, "scanOrphans").mockResolvedValue(undefined);
     vi.spyOn(store, "scanTrash").mockResolvedValue(undefined);
     store.blockedBySkipped = true;
-    store.orphanError = t("errors.scanIncomplete", { paths: "/lib" });
+    store.setOrphanError({ key: "errors.scanIncomplete", params: { paths: "/lib" } });
 
     const wrapper = mount(CleanupView);
     await wrapper.vm.$nextTick();

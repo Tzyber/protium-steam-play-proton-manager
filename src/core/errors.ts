@@ -32,13 +32,16 @@ export class SteamRunningError extends ProtiumError {
   }
 }
 
-type ManifestParseErrorCode = "manifest-missing-appstate" | "manifest-invalid-appid";
+type ManifestParseErrorCode =
+  | "manifest-missing-appstate"
+  | "manifest-invalid-appid"
+  | "manifest-invalid-vdf";
 
 export class ManifestParseError extends ProtiumError {
   /** `detail` trägt die diagnostik; die Anzeige kommt aus dem Code über
-   *  `errors.codes.manifestMissingAppstate`/`manifestInvalidAppid` (K-09). */
+   *  `errors.codes.manifestMissingAppstate`/`manifestInvalidAppid`/`manifestInvalidVdf` (K-09). */
   constructor(code: ManifestParseErrorCode, detail?: string) {
-    super(code === "manifest-missing-appstate" ? "unreadable" : "incomplete", code, code, detail);
+    super(code === "manifest-invalid-appid" ? "incomplete" : "unreadable", code, code, detail);
     this.name = "ManifestParseError";
   }
 }
