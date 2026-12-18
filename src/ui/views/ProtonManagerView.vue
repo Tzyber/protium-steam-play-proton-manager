@@ -244,7 +244,7 @@ const statusLine = computed(() => {
           {{ proton.removeError }}
         </div>
         <ul v-if="proton.installedTools.length" class="list" :aria-busy="proton.loading">
-          <li v-for="tt in proton.installedTools" :key="tt.name">
+          <li v-for="tt in proton.installedTools" :key="`${tt.source}:${tt.name}`">
             <div class="row">
               <div class="rmain">
                 <div class="rname">

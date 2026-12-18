@@ -62,8 +62,8 @@ interface OrphanStore {
   _orphanScanErrorSource: OrphanErrorSource | null;
   _orphanScanGeneration: number;
   clearOrphanState(): void;
-  setOrphanError(message: OrphanErrorSource | string | null): void;
-  setOrphanScanError(message: OrphanErrorSource | string): void;
+  setOrphanError(message: OrphanErrorSource | null): void;
+  setOrphanScanError(message: OrphanErrorSource): void;
   orphanDeleteBlocked(type: OrphanEntry["type"]): boolean;
   readOrphanNames(result: ScanResult): Promise<Record<string, string>>;
   loadIgnoredMissing(isCurrent: () => boolean): Promise<void>;
@@ -287,7 +287,11 @@ export async function deleteOrphans(
       } else if (reason?.kind === "incomplete-deletions") {
         store.setOrphanError({ key: "cleanup.incompleteDeletionsTitle" });
       } else if (reason?.kind === "scan-error") {
-        store.setOrphanError(store._orphanScanErrorSource ?? reason.message);
+        // reason.kind "scan-error" setzt einen gerenderten scan-fehler voraus,
+        // die quelle ist damit belegt: kein rückfall auf den text, sonst bliebe
+        // die meldung in der sprache des aufrufs stehen.
+        const source = store._orphanScanErrorSource;
+        if (source !== null) store.setOrphanError(source);
       }
     }
     return;

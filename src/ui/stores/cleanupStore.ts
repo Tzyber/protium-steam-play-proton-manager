@@ -20,13 +20,7 @@ export type OrphanErrorSource =
   | { key: Key; params?: Record<string, string | number> }
   | { error: unknown }
   | { prefix: string; inner: OrphanErrorSource }
-  | { parts: OrphanErrorSource[] }
-  | { text: string };
-
-function toOrphanErrorSource(input: OrphanErrorSource | string | null): OrphanErrorSource | null {
-  if (input === null) return null;
-  return typeof input === "string" ? { text: input } : input;
-}
+  | { parts: OrphanErrorSource[] };
 
 function renderOrphanError(source: OrphanErrorSource | null): string | null {
   if (source === null) return null;
@@ -36,10 +30,7 @@ function renderOrphanError(source: OrphanErrorSource | null): string | null {
     const inner = renderOrphanError(source.inner);
     return inner !== null ? `${source.prefix}${inner}` : null;
   }
-  if ("parts" in source) {
-    return combineErrors(source.parts.map(renderOrphanError));
-  }
-  return source.text;
+  return combineErrors(source.parts.map(renderOrphanError));
 }
 
 /** cache-key für die dauerhaft ignorierten toten library-pfade */
@@ -182,18 +173,17 @@ export const useCleanupStore = defineStore("cleanup", {
     },
   },
   actions: {
-    setOrphanError(message: OrphanErrorSource | string | null) {
-      this._orphanErrorSource = toOrphanErrorSource(message);
+    setOrphanError(message: OrphanErrorSource | null) {
+      this._orphanErrorSource = message;
     },
 
     setTrashError(message: string | null) {
       this.trashError = message;
     },
 
-    setOrphanScanError(message: OrphanErrorSource | string) {
-      const source = toOrphanErrorSource(message);
-      this._orphanScanErrorSource = source;
-      this._orphanErrorSource = source;
+    setOrphanScanError(message: OrphanErrorSource) {
+      this._orphanScanErrorSource = message;
+      this._orphanErrorSource = message;
     },
 
     setTrashScanError(message: string) {

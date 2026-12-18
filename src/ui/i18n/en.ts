@@ -73,7 +73,6 @@ export const en = {
     coverageLibraryRead: "read: {path}",
     coverageLibraryUnavailable: "unavailable: {path}",
     coverageConfiguration: "steam configuration",
-    coverageCleanup: "cleanup lock",
     coverageCleanupUnchecked: "cleanup: not checked",
     coverageCleanupComplete: "cleanup: complete",
     coverageCleanupBlocked: "cleanup: limited",
@@ -118,7 +117,7 @@ export const en = {
     nothingFound: "nothing found, ",
     resetFilter: "reset filters",
     selectGame: "select {name} for bulk edit",
-    unknownApp: "App {appId}",
+    unknownApp: "unknown app {appId}",
   },
   bulk: {
     enterMode: "select",
@@ -639,6 +638,7 @@ export const en = {
     cleanupNoFindings:
       "Cleanup: no findings in the displayed state (no blockade, no incomplete deletion; freshness and clearance unknown)",
     cleanupUnchecked: "Cleanup: not checked in this session",
+    cleanupBlockedState: "Cleanup: blocked",
     anonymized:
       "Game names and paths are omitted. Steam libraries and tool names outside the allowlist rules are shown as aliases.",
     unknown: "unknown",

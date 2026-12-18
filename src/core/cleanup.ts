@@ -104,7 +104,7 @@ async function forEachCompatEntry(
         // Löschung und werden von findIncompleteDeletions gemeldet.
         if (entry.name.startsWith(DELETE_CLAIM_PREFIX)) continue;
         // parseSafeAppId prüft dasselbe zahlenformat und zusätzlich den bereich;
-        // nur kanonische Keys ohne führende Nullen gehören zu Steam-Prefixes (C9).
+        // nur kanonische Keys ohne führende Nullen gehören zu Steam-Prefixes.
         const appId = parseSafeAppId(entry.name);
         if (appId === null || String(appId) !== entry.name) continue;
         if (!accept(appId)) continue;

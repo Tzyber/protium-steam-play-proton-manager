@@ -10,13 +10,13 @@ interface EnrichProtondbOptions {
   shouldApply?: () => boolean;
   onSettled?: (game: Game) => void;
   onBreakerTripped?: () => void;
-  // option nur für den test (tests/core/scan/protondb.test.ts; K-13).
+  // option nur für den test: der test steuert die pause ohne echten timer.
   sleep?: (ms: number) => Promise<void>;
 }
 
 /** wendet ein Lookup-Ergebnis auf das Spiel an; bei `failed` bleibt ein
- *  bereits vorgefülltes Tier (U5) erhalten statt mit `unknown` überschrieben
- *  zu werden (C6). Rückgabe: `true` genau dann, wenn ein gültiger Cache-Treffer vorlag. */
+ *  bereits vorgefülltes Tier erhalten statt mit `unknown` überschrieben zu
+ *  werden. Rückgabe: `true` genau dann, wenn ein gültiger Cache-Treffer vorlag. */
 function applyProtonDbLookup(game: Game, lookup: ProtonDbLookup): boolean {
   if (lookup.kind === "summary") {
     const { summary } = lookup;
@@ -71,7 +71,7 @@ export async function enrichProtondb(
         }
       } else if (!fromCache) {
         // nur echter HTTP-Kontakt (200 oder 404) belegt Erreichbarkeit; Cache-Treffer
-        // darf eine laufende Ausfallserie nicht verdecken (C6).
+        // darf eine laufende Ausfallserie nicht verdecken.
         consecutiveFailures = 0;
       }
     }

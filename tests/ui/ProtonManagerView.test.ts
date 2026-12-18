@@ -3,6 +3,7 @@
 import { mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { VNode } from "vue";
 import type { GeRelease } from "../../src/core/geprotonReleases";
 import type { CompatTool } from "../../src/core/types";
 import { customTool, game, scanResult } from "../support/factories";
@@ -59,6 +60,50 @@ function mountView(options?: Parameters<typeof mount>[1]) {
   const wrapper = mount(ProtonManagerView, options);
   mounted.push(wrapper);
   return wrapper;
+}
+
+/** child-vnodes eines knotens; ein ul mit v-for trägt seine zeilen in einem
+ *  fragment, deshalb läuft die suche rekursiv über children und sub-tree. */
+function childVNodes(vnode: VNode): VNode[] {
+  const out: VNode[] = [];
+  const children = vnode.children;
+  if (Array.isArray(children)) {
+    for (const child of children) {
+      if (child !== null && typeof child === "object" && "type" in child) out.push(child as VNode);
+    }
+  }
+  const subTree = vnode.component?.subTree;
+  if (subTree) out.push(subTree);
+  return out;
+}
+
+function findInstalledList(vnode: VNode): VNode | null {
+  if (vnode.type === "ul" && String(vnode.props?.class ?? "").includes("list")) return vnode;
+  for (const child of childVNodes(vnode)) {
+    const found = findInstalledList(child);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** die keys der gezeichneten listenzeilen: im DOM sind sie nicht sichtbar,
+ *  doppelte keys würden dort still die falsche zeile wiederverwenden. */
+function installedListKeys(wrapper: ReturnType<typeof mountView>): unknown[] {
+  const list = findInstalledList(wrapper.vm.$.subTree);
+  const keys: unknown[] = [];
+  const collect = (nodes: unknown): void => {
+    if (nodes === null || nodes === undefined) return;
+    if (Array.isArray(nodes)) {
+      for (const node of nodes) collect(node);
+      return;
+    }
+    if (typeof nodes !== "object" || !("type" in nodes)) return;
+    const node = nodes as VNode;
+    if (node.type === "li") keys.push(node.key);
+    collect(node.children);
+  };
+  collect(list?.children);
+  return keys;
 }
 
 beforeEach(() => {
@@ -186,6 +231,22 @@ describe("ProtonManagerView release install status", () => {
     expect(row.get('[data-testid="tool-unusable"]').text()).toBe(t("proton.unusableVdf"));
     expect(row.text()).toContain("2.0 KB");
     expect(row.find("button.rm").exists()).toBe(true);
+  });
+
+  it("unterscheidet gleichnamige nutzer- und system-tools im listen-key", () => {
+    const scan = useScanStore();
+    scan.result = scanResult({
+      compatToolsInstalled: [
+        { ...makeInstalledTool("Proton Gleicher Name"), source: "user" },
+        { ...makeInstalledTool("Proton Gleicher Name"), source: "system" },
+      ],
+    });
+
+    const wrapper = mountView();
+    const keys = installedListKeys(wrapper);
+
+    expect(keys).toHaveLength(2);
+    expect(new Set(keys).size).toBe(2);
   });
 
   it("sperrt alle GE-entfernungen bei einer offenen dialog-reservierung", () => {

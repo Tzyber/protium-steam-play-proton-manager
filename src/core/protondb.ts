@@ -78,7 +78,7 @@ export class ProtonDbClient {
       }
       const ttl = entry.noReport === true ? NOT_FOUND_TTL_MS : TTL_MS;
       const age = this.now() - entry.fetchedAt;
-      // negativer abstand = zeitstempel aus der zukunft (clock skew): wie miss behandeln (C5).
+      // negativer abstand = zeitstempel aus der zukunft (clock skew): wie miss behandeln.
       if (!(age >= 0 && age < ttl)) return null;
       if (entry.noReport === true) {
         return { kind: "no-report", fromCache: true };
@@ -98,7 +98,7 @@ export class ProtonDbClient {
   }
 
   /** unterscheidet Report (`summary`), belegtes 404 (`no-report`) und
-   *  Transport-/Server-/Parse-Fehler (`failed`) für den Failure-Breaker (C6). */
+   *  Transport-/Server-/Parse-Fehler (`failed`) für den Failure-Breaker. */
   async getSummary(appId: number): Promise<ProtonDbLookup> {
     const cached = await this.getCachedSummary(appId);
     if (cached !== null) return cached;

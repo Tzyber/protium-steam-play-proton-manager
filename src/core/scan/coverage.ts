@@ -33,15 +33,7 @@ export function deriveScanCoverage(result: ScanResult): ScanCoverage {
   };
 }
 
+/** Eigene Zeile neben dem Library-Verdict: Cleanup ist nicht Teil des
+ *  Library-Scans, sein Zustand darf `ScanCoverage["state"]` deshalb nicht
+ *  verändern; Panel und Support-Bericht zeigen ihn getrennt (INV-2). */
 export type CleanupCoverageState = "unchecked" | "complete" | "blocked";
-
-/** Ein vollständiger Scan belegt nur die Bestandsaufnahme, nicht die
- *  Löschvorschau: ist das Cleanup gesperrt, ist die Coverage eingeschränkt,
- *  sonst widersprechen sich Panel und Support-Bericht (INV-2). Ein noch nicht
- *  geprüftes Cleanup lässt das Library-Verdict unberührt. */
-export function effectiveScanCoverage(
-  coverage: ScanCoverage,
-  cleanup: CleanupCoverageState,
-): ScanCoverage["state"] {
-  return coverage.state === "complete" && cleanup === "blocked" ? "limited" : coverage.state;
-}
