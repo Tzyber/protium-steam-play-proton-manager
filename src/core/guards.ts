@@ -35,6 +35,14 @@ export function parseSafeAppId(str: string): number | null {
   return appId;
 }
 
+/** kanonischer AppID-key in einer VDF (`"620"`), wie Steam ihn schreibt:
+ *  `parseSafeAppId` akzeptiert auch `"0620"`; ein key gilt nur, wenn seine
+ *  dezimalform ihn unverändert wiedergibt. */
+export function parseCanonicalAppIdKey(key: string): number | null {
+  const appId = parseSafeAppId(key);
+  return appId !== null && String(appId) === key ? appId : null;
+}
+
 /** appId, die im bericht genannt werden darf; alles andere wird verworfen. */
 export function validAppId(value: unknown): number | null {
   return typeof value === "number" &&

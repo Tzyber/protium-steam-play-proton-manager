@@ -1,9 +1,26 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { parseCompatToolMapping, readToolVdf } from "../../src/core/compatTools.js";
+import {
+  parseCompatToolMapping,
+  readToolVdf,
+  steamUsableTools,
+} from "../../src/core/compatTools.js";
 import { MAX_APP_ID } from "../../src/core/guards.js";
 import * as vdfRead from "../../src/core/vdfRead.js";
+import { customTool } from "../support/factories";
+
+describe("steamUsableTools", () => {
+  it("behält nur tools mit nutzbarer VDF, in quellreihenfolge", () => {
+    const first = customTool("GE-Proton9-27");
+    const broken = customTool("GE-Proton8-1", { steamUsable: false });
+    const second = customTool("GE-Proton10-1", { source: "system" });
+
+    expect(steamUsableTools([first, broken, second])).toEqual([first, second]);
+    expect(steamUsableTools([broken])).toEqual([]);
+    expect(steamUsableTools([])).toEqual([]);
+  });
+});
 
 describe("parseCompatToolMapping (case-insensitive traversal)", () => {
   it("liest mapping trotz gemischter groß-/kleinschreibung", () => {

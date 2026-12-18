@@ -1,5 +1,5 @@
 import { parseError } from "./errtext.js";
-import { parseSafeAppId } from "./guards.js";
+import { parseCanonicalAppIdKey } from "./guards.js";
 import { paths } from "./paths.js";
 import type { DirEntry, FileSystem } from "./ports.js";
 import { SHORTCUT_ID_THRESHOLD } from "./shortcuts.js";
@@ -103,11 +103,9 @@ async function forEachCompatEntry(
         // Claim-Reste sind keine Orphans: sie gehören zu einer abgebrochenen
         // Löschung und werden von findIncompleteDeletions gemeldet.
         if (entry.name.startsWith(DELETE_CLAIM_PREFIX)) continue;
-        // parseSafeAppId prüft dasselbe zahlenformat und zusätzlich den bereich;
         // nur kanonische Keys ohne führende Nullen gehören zu Steam-Prefixes.
-        const appId = parseSafeAppId(entry.name);
-        if (appId === null || String(appId) !== entry.name) continue;
-        if (!accept(appId)) continue;
+        const appId = parseCanonicalAppIdKey(entry.name);
+        if (appId === null || !accept(appId)) continue;
         handle({ library: lib, type, appId, name: entry.name });
       }
     }

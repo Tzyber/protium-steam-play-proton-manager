@@ -1,4 +1,5 @@
 import { availableRuntimes, isManifestToolName } from "./blocklist.js";
+import { steamUsableTools } from "./compatTools.js";
 import type { ScanResult, ScanWarning } from "./types.js";
 
 type ProtonCheckReason = "tier-bronze" | "tier-borked" | "tool-not-recognized";
@@ -22,12 +23,8 @@ type ToolInventory = Pick<
  *  App-Manifest im Scan liegt. */
 function presentToolNames(result: ToolInventory): Set<string> {
   const names = new Set(availableRuntimes(new Set(result.blockedAppIds)).keys());
-  for (const tool of result.compatToolsInstalled) {
-    // nur steams echter tool-schlüssel (`internalName`) aus nutzbarer VDF zählt;
-    // der bloße ordnername wird von steam nicht im mapping aufgelöst.
-    if (!tool.steamUsable) continue;
-    names.add(tool.internalName);
-  }
+  // der bloße ordnername wird von steam nicht im mapping aufgelöst.
+  for (const tool of steamUsableTools(result.compatToolsInstalled)) names.add(tool.internalName);
   for (const tool of result.builtinProtonsInstalled) names.add(tool.internalName);
   return names;
 }

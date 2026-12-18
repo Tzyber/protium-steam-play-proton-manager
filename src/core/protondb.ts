@@ -64,7 +64,7 @@ export class ProtonDbClient {
   ) {}
 
   /** reiner cache-zugriff ohne netzwerk: liefert gültigen treffer oder null bei
-   *  miss, ablauf, defekt oder zukunfts-zeitstempel (C5, C6). */
+   *  miss, ablauf, defekt oder zukunfts-zeitstempel. */
   async getCachedSummary(appId: number): Promise<CachedProtonDbLookup | null> {
     const key = `protondb:${appId}`;
     try {
