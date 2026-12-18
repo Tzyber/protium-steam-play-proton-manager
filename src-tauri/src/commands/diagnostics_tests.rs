@@ -727,16 +727,18 @@ fn vorabcheck_produktion_ohne_probe_wurzel() {
     let source = include_str!("delete_ops.rs");
     let signature = "fn probed_dev(actual: u64) -> u64 {";
 
-    let production = crate::commands::test_util::funktion_body(source, signature);
-    assert_eq!(production.trim(), "actual");
-
-    assert!(source.contains(signature), "produktions-signatur fehlt");
+    let at = source.find(signature).expect("produktions-signatur fehlt");
     assert!(
-        source.contains("#[cfg(all(not(test), target_os = \"linux\"))]"),
+        source[..at]
+            .trim_end()
+            .ends_with("#[cfg(all(not(test), target_os = \"linux\"))]"),
         "die Produktions-signatur ist nicht auf not(test) gegated"
     );
+
+    let production = crate::commands::test_util::funktion_body(source, signature);
+    assert_eq!(production.trim(), "actual");
     assert!(
-        !source.contains("let _ = root"),
+        !production.contains("let _ = root"),
         "der Produktionspfad trägt eine ungenutzte Probe-Wurzel"
     );
 }
