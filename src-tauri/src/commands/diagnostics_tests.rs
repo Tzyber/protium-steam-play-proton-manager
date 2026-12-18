@@ -687,3 +687,36 @@ fn run_chained_calls_first_then_second() {
     );
     assert_eq!(*order.borrow(), vec!["first:boom", "second:boom"]);
 }
+
+/// S-13-Pin: der installierte Hook verkettet den vorherigen Hook. Der Pin liest
+/// den Quelltext, weil `set_hook` prozessweit gilt und die Tests parallel
+/// laufen. Er schlägt an, wenn `take_hook()` fehlt, die Argumente von
+/// `run_chained` vertauscht sind oder der Aufruf des alten Hooks entfällt.
+#[test]
+fn install_panic_hook_verkettet_den_vorherigen_hook() {
+    let source = include_str!("diagnostics.rs");
+    let start = source
+        .find("pub fn install_panic_hook(")
+        .expect("install_panic_hook fehlt");
+    let body = &source[start..];
+    let body = &body[..body.find("\n}").expect("ende von install_panic_hook fehlt")];
+
+    let taken = body.find("take_hook()").expect("kein take_hook()");
+    let installed = body.find("set_hook(").expect("kein set_hook(");
+    assert!(
+        taken < installed,
+        "der vorherige Hook muss vor set_hook genommen werden"
+    );
+
+    let chained = body.find("run_chained(").expect("kein run_chained(");
+    let logged = body
+        .find("append_panic_entry(")
+        .expect("kein append_panic_entry(");
+    let previous_called = body
+        .rfind("previous(panic_info)")
+        .expect("der vorherige Hook wird nicht aufgerufen");
+    assert!(
+        chained < logged && logged < previous_called,
+        "der vorherige Hook muss nach dem Log-Eintrag laufen: {body}"
+    );
+}

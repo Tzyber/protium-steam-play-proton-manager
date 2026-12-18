@@ -3160,7 +3160,10 @@ fn prepare_rejects_trash_move_across_devices_before_claim() {
 
     // 1. Orphan-Compatdata (soll in den Papierkorb)
     let orphan_req = orphan_request(&steam);
-    let _probe = set_trash_dev_probe(u64::MAX);
+    let _probe = set_trash_dev_probe(TrashDevProbeValues {
+        trash: u64::MAX,
+        steamapps: u64::MAX,
+    });
     let orphan_err = prepare_with_snapshot(&registry, &orphan_req, || Ok(false)).unwrap_err();
     assert!(orphan_err.has_code(errcode::CROSS_DEVICE), "{orphan_err}");
 
@@ -3193,6 +3196,76 @@ fn prepare_rejects_trash_move_across_devices_before_claim() {
             .any(|name| name.starts_with(".protium-delete-claim-")),
         "claim-verzeichnis darf vor dem execute nicht angelegt werden: {compat_names:?}"
     );
+
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// `st_dev` eines fixture-pfads. Die Probe muss davon abweichen, sonst belegt
+/// der Pin nicht, welche Vergleichswurzel der Vorabcheck benutzt.
+#[cfg(target_os = "linux")]
+fn fixture_dev(path: &Path) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::symlink_metadata(path).unwrap().dev()
+}
+
+/// Pin: existiert `.protium-trash`, vergleicht der Vorabcheck das Ziel gegen den
+/// Papierkorb. Die Probe gibt beiden Wurzeln verschiedene `st_dev`, damit eine
+/// falsch gewählte Wurzel das Ergebnis dreht.
+#[cfg(target_os = "linux")]
+#[test]
+fn preflight_vergleicht_gegen_protium_trash_wenn_es_existiert() {
+    let (root, steam) = orphan_fixture("preflight-trash-root");
+    let real_dev = fixture_dev(&steam.join("steamapps/compatdata/999999"));
+    std::fs::create_dir_all(steam.join("steamapps").join(TRASH_DIR_NAME)).unwrap();
+    let registry = PendingDeleteRegistry::default();
+    let req = orphan_request(&steam);
+
+    let _probe = set_trash_dev_probe(TrashDevProbeValues {
+        trash: real_dev,
+        steamapps: real_dev ^ 1,
+    });
+    prepare_with_snapshot(&registry, &req, || Ok(false))
+        .expect("vorhandener papierkorb muss die vergleichswurzel sein");
+    drop(_probe);
+
+    // Umkehrung: nur die steamapps-probe kaeme durch, wenn gegen `steamapps`
+    // verglichen würde.
+    let _probe = set_trash_dev_probe(TrashDevProbeValues {
+        trash: real_dev ^ 1,
+        steamapps: real_dev,
+    });
+    let err = prepare_with_snapshot(&registry, &req, || Ok(false)).unwrap_err();
+    drop(_probe);
+    assert!(err.has_code(errcode::CROSS_DEVICE), "{err}");
+
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// Pin: ohne `.protium-trash` ist `steamapps` die Vergleichswurzel; ein
+/// passender Papierkorb-Wert allein darf den Vorabcheck nicht bestehen lassen.
+#[cfg(target_os = "linux")]
+#[test]
+fn preflight_vergleicht_gegen_steamapps_ohne_protium_trash() {
+    let (root, steam) = orphan_fixture("preflight-steamapps-root");
+    let real_dev = fixture_dev(&steam.join("steamapps/compatdata/999999"));
+    let registry = PendingDeleteRegistry::default();
+    let req = orphan_request(&steam);
+
+    let _probe = set_trash_dev_probe(TrashDevProbeValues {
+        trash: real_dev ^ 1,
+        steamapps: real_dev,
+    });
+    prepare_with_snapshot(&registry, &req, || Ok(false))
+        .expect("fehlender papierkorb muss auf steamapps zurückfallen");
+    drop(_probe);
+
+    let _probe = set_trash_dev_probe(TrashDevProbeValues {
+        trash: real_dev,
+        steamapps: real_dev ^ 1,
+    });
+    let err = prepare_with_snapshot(&registry, &req, || Ok(false)).unwrap_err();
+    drop(_probe);
+    assert!(err.has_code(errcode::CROSS_DEVICE), "{err}");
 
     let _ = std::fs::remove_dir_all(root);
 }

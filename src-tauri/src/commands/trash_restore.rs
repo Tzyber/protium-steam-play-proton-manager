@@ -26,6 +26,10 @@ pub struct RestoreTrashResult {
     pub app_id: u32,
 }
 
+/// Die eine Regel für fehlgeschlagene Verzeichnis-Opens dieses Commands:
+/// `ELOOP`/`ENOTDIR`/`ENOENT` behalten ihren Code, alles andere trägt den
+/// io-Code des Aufrufers (`code_for_io` beim Lesen, `code_for_write_io` beim
+/// Anlegen) samt Label.
 #[cfg(target_os = "linux")]
 fn map_dir_io_error(
     label: &str,
@@ -38,11 +42,6 @@ fn map_dir_io_error(
         Some(libc::ENOENT) => errcode::AppError::new(errcode::NOT_FOUND),
         _ => errcode::AppError::with_detail(io_code(&error), format!("{label}: {error}")),
     }
-}
-
-#[cfg(target_os = "linux")]
-fn map_dir_open_error(label: &str, error: io::Error) -> errcode::AppError {
-    map_dir_io_error(label, error, errcode::code_for_io)
 }
 
 #[cfg(target_os = "linux")]
@@ -186,7 +185,7 @@ fn ensure_existing_dir_entry(
     label: &str,
 ) -> Result<(), errcode::AppError> {
     let snap = crate::commands::fd::entry_snapshot_at(parent_fd, name)
-        .map_err(|error| map_dir_open_error(label, error))?;
+        .map_err(|error| map_dir_io_error(label, error, errcode::code_for_io))?;
     match snap.kind {
         crate::commands::fd::DirEntryKind::Directory => Ok(()),
         crate::commands::fd::DirEntryKind::Symlink => {
@@ -215,7 +214,7 @@ fn ensure_target_parent_not_symlink(
             }
         },
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(map_dir_open_error(label, error)),
+        Err(error) => Err(map_dir_io_error(label, error, errcode::code_for_io)),
     }
 }
 

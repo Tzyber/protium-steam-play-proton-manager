@@ -62,10 +62,9 @@ pub(crate) fn build_environment_snapshot(
     app_cache_dir: &Path,
     app_config_dir: &Path,
 ) -> Result<EnvironmentSnapshot, errcode::AppError> {
-    let fixed: [&Path; 2] = [
-        Path::new(SYSTEM_COMPAT_DIRS[0]),
-        Path::new(SYSTEM_COMPAT_DIRS[1]),
-    ];
+    // `map` statt einer handgeschriebenen Indexliste: eine weitere feste wurzel
+    // darf nicht still wegfallen.
+    let fixed = SYSTEM_COMPAT_DIRS.map(Path::new);
     build_environment_snapshot_with(home, app_cache_dir, app_config_dir, &fixed)
 }
 
