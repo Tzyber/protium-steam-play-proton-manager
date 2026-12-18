@@ -11,7 +11,11 @@ vi.mock("@tauri-apps/plugin-fs", () => ({
 
 import { invoke } from "@tauri-apps/api/core";
 import { exists as fsExists, mkdir, readTextFile, writeTextFile } from "@tauri-apps/plugin-fs";
-import { parseEnvironmentSnapshot, tauriPorts } from "../../../src/core/adapters/tauri";
+import {
+  parseConfigBackupValues,
+  parseEnvironmentSnapshot,
+  tauriPorts,
+} from "../../../src/core/adapters/tauri";
 import { ProtiumError } from "../../../src/core/errors";
 
 // S-02: kein webview-fetch mehr; url und etag gehen an den rust-command.
@@ -321,6 +325,27 @@ describe("discoverSteamEnvironment IPC", () => {
       systemCompatDirs: [],
       unavailableSystemCompatDirs: [],
     });
+  });
+});
+
+describe("parseConfigBackupValues", () => {
+  // die kanonizität der AppID-keys gilt für beide varianten; ein key mit
+  // führender null würde sonst als gültige ID durchgehen.
+  it.each([
+    { kind: "config", globalDefault: null, compatMappings: { "0620": "x" } },
+    { kind: "localconfig", accountId: "113451388", launchOptions: { "0620": "x" } },
+  ])("lehnt einen nicht-kanonischen AppID-Key fail-closed ab (%j)", (raw) => {
+    expect(() => parseConfigBackupValues(raw)).toThrow("invalid config backup values");
+  });
+
+  it("nimmt den kanonischen AppID-Key unverändert an", () => {
+    expect(
+      parseConfigBackupValues({
+        kind: "config",
+        globalDefault: null,
+        compatMappings: { "620": "x" },
+      }),
+    ).toEqual({ kind: "config", globalDefault: null, compatMappings: { "620": "x" } });
   });
 });
 

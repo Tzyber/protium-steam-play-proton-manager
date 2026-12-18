@@ -140,25 +140,16 @@ describe("buildBackupDiff (compat)", () => {
   });
 
   it("filtert nicht-kanonische oder zu große App-Keys aus dem Backup-Objekt", () => {
-    const scan = scanResult({
-      steamUserId: "113451388",
-      games: [
-        game({
-          appId: 620,
-          name: "Portal 2",
-          compatTool: "GE-Proton9-27",
-          compatToolSource: "explicit",
-          launchOptions: "-novid",
-        }),
-      ],
-    });
+    // kein spiel mit 620 im scan und kein kanonischer "620"-key: die AppID 620
+    // stammt allein aus dem key "0620". parst der key ungeprüft, entsteht eine
+    // zeile für ein unbekanntes spiel und der lautlose durchlauf fällt auf.
+    const scan = scanResult({ steamUserId: "113451388", games: [] });
     const compatDiff = buildBackupDiff(
       configValues({
         compatMappings: {
           "620abc": "GE-Proton9-28",
           "0620": "GE-Proton9-28",
           "9999999999999": "GE-Proton9-28",
-          "620": "GE-Proton9-27",
         },
       }),
       scan,
@@ -171,7 +162,6 @@ describe("buildBackupDiff (compat)", () => {
           "620abc": "-dx11",
           "0620": "-dx11",
           "9999999999999": "-dx11",
-          "620": "-novid",
         },
       }),
       scan,
