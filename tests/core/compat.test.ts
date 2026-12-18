@@ -15,8 +15,8 @@ import { MOCK_TOKEN_TTL_MS } from "../support/mockTokenTtl";
 describe("recomputeToolUsedBy", () => {
   it("rechnet usedBy aus dem spielstand neu (wechsel + entfernen)", () => {
     const tools = [
-      { name: "GE-Proton9-27", internalName: "GE-Proton9-27", usedBy: [42] },
-      { name: "GE-Proton10-1", internalName: "GE-Proton10-1", usedBy: [] },
+      { name: "GE-Proton9-27", internalName: "GE-Proton9-27", usedBy: [42], steamUsable: true },
+      { name: "GE-Proton10-1", internalName: "GE-Proton10-1", usedBy: [], steamUsable: true },
     ];
     const games = [
       { appId: 42, compatTool: "GE-Proton10-1" },
@@ -31,7 +31,9 @@ describe("recomputeToolUsedBy", () => {
   });
 
   it("zählt nur den internen namen, nicht den abweichenden verzeichnisnamen", () => {
-    const tools = [{ name: "dir-name", internalName: "real-internal", usedBy: [] }];
+    const tools = [
+      { name: "dir-name", internalName: "real-internal", usedBy: [], steamUsable: true },
+    ];
     const games = [
       { appId: 5, compatTool: "dir-name" },
       { appId: 6, compatTool: "real-internal" },
@@ -44,6 +46,24 @@ describe("recomputeToolUsedBy", () => {
     // die zählung ihn mitnehmen, zeigte der proton-manager eine zahl, die die
     // library nach dem klick nicht einlöst (audit U-1).
     expect(tools[0]?.usedBy).toEqual([6]);
+  });
+
+  it("lässt usedBy für ein nicht steam-nutzbares tool leer, auch wenn ein spiel darauf zeigt", () => {
+    const tools = [
+      { name: "broken", internalName: "broken", usedBy: [42], steamUsable: false },
+      { name: "healthy", internalName: "healthy", usedBy: [], steamUsable: true },
+    ];
+    const games = [
+      { appId: 42, compatTool: "broken" },
+      { appId: 43, compatTool: "healthy" },
+    ];
+
+    recomputeToolUsedBy(tools, games);
+
+    // steam ignoriert den ordner ohne gültige tool-vdf: ein zähler darauf würde
+    // spiele versprechen, die die library nicht einlöst.
+    expect(tools[0]?.usedBy).toEqual([]);
+    expect(tools[1]?.usedBy).toEqual([43]);
   });
 });
 
@@ -131,6 +151,7 @@ describe("listCompatTools", () => {
         libraries: ["/fake/steam"],
         unavailableLibraries: [],
         systemCompatDirs: [],
+        unavailableSystemCompatDirs: [],
       })),
       listTrashEntries: vi.fn(async (library: string) => ({
         dir: `${library}/steamapps/.protium-trash`,
@@ -528,7 +549,8 @@ describe("listCompatTools", () => {
       "/system",
     ]);
 
-    expect(result.counts).toEqual({ read: 1, failed: 2 });
+    // beide ordner sind belegte, nicht fehlgeschlagene zustände: `failed` bleibt 0.
+    expect(result.counts).toEqual({ read: 1, failed: 0 });
     expect(result.warnings).toEqual([
       expect.objectContaining({
         type: "compat-tool",
@@ -571,6 +593,37 @@ describe("listCompatTools", () => {
         source: "system",
         steamUsable: true,
       },
+    ]);
+  });
+
+  it("zählt einen ordner ohne nutzbare tool-vdf als belegten zustand, nicht als lesefehler", async () => {
+    const entries: DirEntry[] = [
+      { name: "no-vdf", isDirectory: true, isSymlink: false },
+      { name: "empty-vdf", isDirectory: true, isSymlink: false },
+    ];
+    const fs: FileSystem = {
+      exists: vi.fn(async (path: string) => !path.endsWith("compatibilitytool.vdf")),
+      readFile: vi.fn(async () => new Uint8Array()),
+      readDir: vi.fn(async () => entries),
+      readTextFile: vi.fn(async () => `"compatibilitytools"\n{\n\t"compat_tools"\n\t{\n\t}\n}`),
+    };
+    const system = {
+      pathIdentity: vi.fn(async () => ({ realpath: "/compat", dev: "1", ino: "1" })),
+      dirSize: vi.fn(async () => ({ status: "measured" as const, sizeBytes: 512 })),
+    } as unknown as System;
+
+    const result = await listCompatTools(fs, system, "/steam", new Map(), new Set());
+
+    // ein bekannter, unbrauchbarer ordner ist kein unbekannter zustand: die
+    // coverage darf nicht auf `incomplete` kippen (warnung bleibt).
+    expect(result.counts).toEqual({ read: 0, failed: 0 });
+    expect(result.tools.map((tool) => [tool.name, tool.steamUsable])).toEqual([
+      ["no-vdf", false],
+      ["empty-vdf", false],
+    ]);
+    expect(result.warnings.map((warning) => warning.reason)).toEqual([
+      "vdf-missing",
+      "vdf-missing",
     ]);
   });
 

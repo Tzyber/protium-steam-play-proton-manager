@@ -1,4 +1,4 @@
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { deriveProtonCheck } from "../../../src/core/protoncheck.js";
@@ -179,7 +179,7 @@ describe("scanLocal", () => {
       },
     );
 
-    expect(result.compatToolCounts.failed).toBeGreaterThanOrEqual(1);
+    expect(result.compatToolCounts.failed).toBe(1);
     expect(result.warnings).toContainEqual({
       type: "compat-tool",
       directory: unavailableDir,
@@ -191,5 +191,23 @@ describe("scanLocal", () => {
     expect(deriveScanCoverage(scanResultFull).state).toBe("incomplete");
     const checks = deriveProtonCheck(scanResultFull);
     expect(checks.find((c) => c.appId === 620)?.reasons ?? []).not.toContain("tool-not-recognized");
+  });
+
+  it("hält coverage complete, wenn nur ein ordner ohne nutzbare tool-vdf vorliegt", async () => {
+    const { root, environment } = await buildFakeSteam();
+    // ohne das korrupte manifest gibt es keinen zweiten grund für eine
+    // eingeschränkte coverage: der unbrauchbare tool-ordner ist der einzige.
+    await rm(join(root, "steamapps/appmanifest_9999.acf"));
+    await mkdir(join(root, "compatibilitytools.d/Unusable"), { recursive: true });
+
+    const result = await scanLocal({ fs: nodeFs(), system: fakeSystem() }, environment);
+
+    expect(result.compatToolCounts).toEqual({ read: 3, failed: 0 });
+    expect(result.compatToolsInstalled).toContainEqual(
+      expect.objectContaining({ name: "Unusable", steamUsable: false }),
+    );
+    expect(deriveScanCoverage({ steamRoot: environment.steamRoot, ...result }).state).toBe(
+      "complete",
+    );
   });
 });

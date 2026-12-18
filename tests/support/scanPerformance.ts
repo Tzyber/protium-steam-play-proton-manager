@@ -173,6 +173,7 @@ export async function buildScanPerformanceFixture(options?: {
       libraries: [root],
       unavailableLibraries: [],
       systemCompatDirs: [],
+      unavailableSystemCompatDirs: [],
     },
     appIds,
     headerAppIds,

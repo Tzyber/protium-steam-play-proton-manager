@@ -54,7 +54,9 @@ export interface EnvironmentSnapshot {
   /** Discovery-Fehler des Backends; `libraries` enthält nur die erfolgreichen Pfade. */
   unavailableLibraries: SkippedLibrary[];
   systemCompatDirs: string[];
-  unavailableSystemCompatDirs?: UnavailableSystemCompatDir[];
+  /** system-compat-verzeichnisse, die das backend verworfen hat; das feld ist
+   *  Pflicht, weil der wire-snapshot es immer serialisiert. */
+  unavailableSystemCompatDirs: UnavailableSystemCompatDir[];
 }
 
 /** Phase eines GE-Installationslaufs, wie sie das Backend meldet. */
