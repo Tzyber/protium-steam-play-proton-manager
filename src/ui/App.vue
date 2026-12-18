@@ -105,6 +105,9 @@ watch(
     </div>
   </div>
   <ConfirmDialogHost />
+  <!-- bekannter grenzfall: solange `trapFocus` einen dialog hält, erreicht die
+       tastatur den toast nicht per tab; er wird über seine live-region
+       angesagt und ist nach dem schließen des dialogs bedienbar. -->
   <Teleport to="body">
     <NotificationToast />
   </Teleport>

@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { effectiveScanCoverage } from "../../core/scan/coverage";
 import type { SkipReason } from "../../core/types";
 import { filterWarningsByType } from "../coverageFilter";
 import {
@@ -22,12 +21,10 @@ const cleanup = useCleanupStore();
 const showWarnings = ref(false);
 const coverageDetailsId = "library-coverage-details";
 const coverageTitleId = "library-coverage-title";
-/** Ein vollständiger Scan belegt nur die Bestandsaufnahme, nicht die
- *  Löschvorschau: die gemeinsame Regel liegt in `effectiveScanCoverage`, damit
- *  Panel und Support-Bericht sich nicht widersprechen (INV-2). */
-const coverageState = computed(() =>
-  scan.coverage ? effectiveScanCoverage(scan.coverage, cleanup.coverageState) : "",
-);
+/** Das Library-Verdict hängt nur am Library-Scan. Die Cleanup-Prüfung hat
+ *  ihre eigene Zeile darunter; sie darf hier nicht als zweite Aussage
+ *  auftauchen (INV-2). */
+const coverageState = computed(() => scan.coverage?.state ?? "");
 const cleanupCoverageLabel = computed(() => {
   switch (cleanup.coverageState) {
     case "blocked":
@@ -65,7 +62,6 @@ const attentionGroups = computed(() => {
     [configNeedsAttention.value, "library.coverageConfiguration"],
     [manifestNeedsAttention.value, "library.coverageManifests"],
     [toolNeedsAttention.value, "library.coverageTools"],
-    [cleanup.coverageState === "blocked", "library.coverageCleanup"],
   ];
   return groups
     .filter(([on]) => on)

@@ -138,9 +138,12 @@ describe("formatSupportFacts", () => {
       expect(text).toContain(counts);
     },
   );
-  it.each(limitedOutput)(
-    "exportiert einen vollständigen Scan mit gesperrtem Cleanup als eingeschränkt in %s",
-    (locale, limited, counts) => {
+  it.each([
+    ["de", "Scan-Abdeckung: vollständig", "Bereinigung: gesperrt"],
+    ["en", "Scan coverage: complete", "Cleanup: blocked"],
+  ] as const)(
+    "lässt einen vollständigen Scan trotz gesperrtem Cleanup vollständig und nennt die Sperre separat in %s",
+    (locale, complete, blocked) => {
       setLocale(locale);
       const currentGame = portal2();
       const facts = projectSupportFacts({
@@ -149,10 +152,15 @@ describe("formatSupportFacts", () => {
         cleanup: { coverageState: "blocked" },
       });
 
-      expect(facts.scanCoverage).toBe("limited");
+      expect(facts.scanCoverage).toBe("complete");
       const text = formatSupportFacts(facts, "0.7.1");
-      expect(text).toContain(limited);
-      expect(text).toContain(counts);
+      expect(text).toContain(complete);
+      expect(text).toContain(blocked);
+      expect(text).not.toContain(
+        locale === "de"
+          ? "kein Befund im vorhandenen Anzeigestand"
+          : "no findings in the displayed state",
+      );
     },
   );
 });

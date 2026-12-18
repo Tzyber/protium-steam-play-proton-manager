@@ -2,11 +2,7 @@ import type { FootprintPart, GameFootprint } from "./footprint.js";
 import { hasExternalCompatdata } from "./footprint.js";
 import { isRecord, validAppId, validNonNegativeInteger } from "./guards.js";
 import { deriveProtonCheck, isCompatToolPresent } from "./protoncheck.js";
-import {
-  type CleanupCoverageState,
-  deriveScanCoverage,
-  effectiveScanCoverage,
-} from "./scan/coverage.js";
+import { type CleanupCoverageState, deriveScanCoverage } from "./scan/coverage.js";
 import { isToolName, libraryAlias, projectToolName } from "./supportRedaction.js";
 import {
   asCompatConfigStatus,
@@ -34,7 +30,8 @@ interface SupportCleanupInput {
   trashUnavailable?: boolean;
   incompleteDeletionsCount?: number;
   incompleteDeletionsUnreadable?: boolean;
-  /** zustand der cleanup-prüfung; "blocked" stuft vollständige library-coverage auf "limited". */
+  /** zustand der cleanup-prüfung; steht im bericht als eigene zeile und
+   *  ändert den library-befund nicht. */
   coverageState?: CleanupCoverageState;
 }
 
@@ -206,7 +203,7 @@ export function projectSupportFacts(input: SupportInput): SupportFacts {
   const appId = validAppId(input.game.appId);
   const coverage = deriveScanCoverage(input.result);
   const cleanup = projectCleanup(input.cleanup);
-  const scanCoverage = effectiveScanCoverage(coverage, cleanup.coverageState);
+  const scanCoverage = coverage.state;
 
   return {
     appId,

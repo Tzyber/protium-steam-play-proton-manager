@@ -3,7 +3,7 @@
 import { mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import ScanChangesPanel from "../../src/ui/components/ScanChangesPanel.vue";
-import { setLocale, t } from "../../src/ui/i18n";
+import { setLocale } from "../../src/ui/i18n";
 
 vi.mock("../../src/ui/stores/uiStore", () => ({
   useUiStore: () => ({
@@ -94,7 +94,7 @@ describe("ScanChangesPanel", () => {
     }
   });
 
-  it("nutzt t('library.unknownApp') für fehlenden Spielnamen bei compat-tool und launch-options", () => {
+  it("zeigt für fehlenden Spielnamen das sprachspezifische unknownApp-label", () => {
     for (const loc of ["de", "en"] as const) {
       setLocale(loc);
       const wrapper = mount(ScanChangesPanel, {
@@ -119,7 +119,7 @@ describe("ScanChangesPanel", () => {
           },
         },
       });
-      const expectedLabel = t("library.unknownApp", { appId: 440 });
+      const expectedLabel = loc === "de" ? "unbekannte app 440" : "unknown app 440";
       const items = wrapper.findAll(".changes li");
       expect(items).toHaveLength(2);
       expect(items[0]?.text()).toContain(expectedLabel);

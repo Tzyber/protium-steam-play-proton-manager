@@ -521,4 +521,25 @@ describe("cleanupStore scan, gates & cache", () => {
     expect(store._orphanScanError).toBe(t("errors.steamRunningCleanup"));
     expect(store.error).toBe(t("errors.steamRunningCleanup"));
   });
+
+  it("meldet eine scan-sperre beim löschen in der aktuellen sprache", async () => {
+    const scanStore = useScanStore();
+    scanStore.result = fakeScan();
+    const store = useCleanupStore();
+    setLocale("de");
+    store.setOrphanScanError({ key: "errors.steamRunningCleanup" });
+    // löschfehler-kanal frei, die sperre bleibt über den scan-fehler bestehen
+    store.setOrphanError(null);
+    store.pathMissingLibs = ["/gone/lib"];
+
+    await store.deleteOrphans([
+      { appId: 1, type: "compatdata", path: "/fake/1", library: STEAM_ROOT },
+    ]);
+
+    expect(mockPrepareDelete).not.toHaveBeenCalled();
+    expect(store.orphanError).toBe(t("errors.steamRunningCleanup"));
+
+    setLocale("en");
+    expect(store.orphanError).toBe(t("errors.steamRunningCleanup"));
+  });
 });

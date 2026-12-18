@@ -322,7 +322,7 @@ describe("projectSupportFacts", () => {
         result: scan,
         cleanup: { coverageState: "blocked" },
       }),
-    ).toMatchObject({ scanCoverage: "limited", cleanup: { coverageState: "blocked" } });
+    ).toMatchObject({ scanCoverage: "complete", cleanup: { coverageState: "blocked" } });
     expect(
       projectSupportFacts({
         game: currentGame,

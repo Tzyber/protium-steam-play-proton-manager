@@ -261,10 +261,10 @@ describe("cleanupStore orphan-löschung, confirm & batching", () => {
     clearDirEntries(paths.shadercacheDir(STEAM_ROOT));
     failVfsPath(paths.compatdataDir(STEAM_ROOT), new Error("unreadable"));
     await store.scanOrphans();
-    store.setOrphanScanError("unlesbarer scan");
+    store.setOrphanScanError({ key: "errors.steamRunningCleanup" });
     execGate.reject(new Error("alter fehler"));
     await pendingConfirm;
-    expect(store.error).toContain("unlesbarer scan");
+    expect(store.error).toContain(t("errors.steamRunningCleanup"));
     expect(store.error).not.toContain("alter fehler");
     expect(store.deleting.size).toBe(0);
   });

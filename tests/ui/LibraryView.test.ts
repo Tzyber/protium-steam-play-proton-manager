@@ -229,19 +229,22 @@ describe("LibraryView proton-check und ProtonDB-Nachlauf", () => {
     );
   });
 
-  it("zeigt vollständige coverage bei blockiertem cleanup als eingeschränkt", async () => {
-    // der scan selbst ist vollständig, aber der cleanup gesperrt: coverage und
-    // löschdialog dürfen sich nicht widersprechen, deshalb limited.
+  it("lässt vollständige coverage bei blockiertem cleanup vollständig und nennt die sperre separat", async () => {
+    // der library-befund hängt nur am library-scan; der cleanup hat eine
+    // eigene zeile und darf das verdict nicht auf limited drücken.
     useCleanupStore().shortcutUnreadable = true;
     const wrapper = mount(LibraryView);
-    const label = t("library.coverageLimited", { groups: t("library.coverageCleanup") });
 
-    expect(wrapper.get(".coverage").classes()).toContain("coverage--limited");
-    expect(wrapper.get(".coverage-summary").text()).toBe(label);
-    expect(wrapper.get('.coverage [role="status"]').text()).toContain(label);
+    expect(wrapper.get(".coverage").classes()).toContain("coverage--complete");
+    expect(wrapper.get(".coverage-summary").text()).toBe(
+      t("library.coverageComplete", { libraries: 1, games: 2 }),
+    );
+    expect(wrapper.get('[data-testid="coverage-cleanup"]').text()).toBe(
+      t("library.coverageCleanupBlocked"),
+    );
 
     await wrapper.get(".coverage-toggle").trigger("click");
-    // die sperre ist eine aufmerksamkeitsgruppe, keine fünfte karte
+    // die sperre ist keine fünfte karte
     expect(wrapper.findAll(".coverage-card")).toHaveLength(4);
   });
 

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { setLocale } from "../../src/ui/i18n";
 import { useLibraryStore } from "../../src/ui/stores/libraryStore";
 import { useScanStore } from "../../src/ui/stores/scanStore";
-import { game, scanResult, scanResultWithGame } from "../support/factories";
+import { customTool, game, scanResult, scanResultWithGame } from "../support/factories";
 
 // applyGameConfig und coverage fassen den store direkt an: sie setzen
 // `store.result` selbst und lesen nur abgeleitete werte. kein lauf braucht den
@@ -145,5 +145,34 @@ describe("scanStore.coverage", () => {
     expect(store.coverage).toEqual(before);
     store.protonDbRemaining = 0;
     expect(store.coverage).toEqual(before);
+  });
+});
+
+describe("scanStore.prefixDrifts", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    setLocale("en");
+  });
+
+  it("wertet ein von steam ignoriertes Tool nicht als belegten Prefix-match", () => {
+    const store = useScanStore();
+    store.result = scanResult({
+      games: [game({ compatTool: "custom-tool-internal", compatToolSource: "explicit" })],
+      compatToolsInstalled: [
+        customTool("custom-tool-dir", {
+          internalName: "custom-tool-internal",
+          steamUsable: false,
+        }),
+      ],
+    });
+    store.prefixMetaByAppId = {
+      42: { appId: 42, library: "/home/u/.steam", state: "ok", toolDir: "custom-tool-dir" },
+    };
+    store.prefixMetaStatus = "ready";
+
+    expect(store.prefixDrifts[42]).toMatchObject({
+      status: "unknown",
+      reason: "unmappable-version",
+    });
   });
 });

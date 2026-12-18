@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deriveScanCoverage, effectiveScanCoverage } from "../../../src/core/scan/coverage.js";
+import { deriveScanCoverage } from "../../../src/core/scan/coverage.js";
 import type { ScanResult } from "../../../src/core/types.js";
 import { scanResult } from "../../support/factories.js";
 
@@ -133,23 +133,5 @@ describe("deriveScanCoverage", () => {
     );
 
     expect(coverage.state).toBe("complete");
-  });
-});
-
-describe("effectiveScanCoverage", () => {
-  it.each([
-    ["complete", "unchecked", "complete"],
-    ["complete", "complete", "complete"],
-    ["complete", "blocked", "limited"],
-    ["limited", "unchecked", "limited"],
-    ["limited", "complete", "limited"],
-    ["limited", "blocked", "limited"],
-    ["incomplete", "unchecked", "incomplete"],
-    ["incomplete", "complete", "incomplete"],
-    ["incomplete", "blocked", "incomplete"],
-  ] as const)("stuft %s mit cleanup=%s als %s ein", (state, cleanupState, expected) => {
-    const coverage = { ...deriveScanCoverage(result()), state };
-
-    expect(effectiveScanCoverage(coverage, cleanupState)).toBe(expected);
   });
 });

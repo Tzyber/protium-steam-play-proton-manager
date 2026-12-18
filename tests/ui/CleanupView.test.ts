@@ -112,7 +112,7 @@ describe("CleanupView incomplete deletions", () => {
       { appId: 1, type: "shadercache", path: "/lib/shadercache/1", library: "/lib" },
       { appId: 2, type: "compatdata", path: "/lib/compatdata/2", library: "/lib" },
     ];
-    store.setOrphanScanError("größenmessung fehlgeschlagen");
+    store.setOrphanScanError({ error: "größenmessung fehlgeschlagen" });
 
     const wrapper = mount(CleanupView);
     await wrapper.vm.$nextTick();

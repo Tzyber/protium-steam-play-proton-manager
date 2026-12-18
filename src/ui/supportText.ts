@@ -91,10 +91,13 @@ function cleanupLines(facts: SupportFacts): string[] {
     !(cleanup.incompleteDeletionsCount !== null && cleanup.incompleteDeletionsCount > 0) &&
     !cleanup.incompleteDeletionsUnreadable
   ) {
+    // die sperre hat eine eigene zeile; der library-befund bleibt davon unberührt.
     return [
       cleanup.coverageState === "unchecked"
         ? t("support.cleanupUnchecked")
-        : t("support.cleanupNoFindings"),
+        : cleanup.coverageState === "blocked"
+          ? t("support.cleanupBlockedState")
+          : t("support.cleanupNoFindings"),
     ];
   }
   const lines = [t("support.cleanupDisplayedState")];

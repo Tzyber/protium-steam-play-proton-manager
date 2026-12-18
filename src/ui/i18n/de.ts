@@ -68,7 +68,6 @@ export const de = {
     coverageLibraryRead: "gelesen: {path}",
     coverageLibraryUnavailable: "nicht verfügbar: {path}",
     coverageConfiguration: "steam-konfiguration",
-    coverageCleanup: "cleanup-sperre",
     coverageCleanupUnchecked: "cleanup: nicht geprüft",
     coverageCleanupComplete: "cleanup: vollständig",
     coverageCleanupBlocked: "cleanup: eingeschränkt",
@@ -113,7 +112,7 @@ export const de = {
     nothingFound: "nichts gefunden, ",
     resetFilter: "filter zurücksetzen",
     selectGame: "{name} für Massenänderung auswählen",
-    unknownApp: "App {appId}",
+    unknownApp: "unbekannte app {appId}",
   },
   bulk: {
     enterMode: "Auswählen",
@@ -646,6 +645,7 @@ export const de = {
     cleanupNoFindings:
       "Bereinigung: kein Befund im vorhandenen Anzeigestand (keine Blockade, keine abgebrochene Löschung; Aktualität und Freigabe unbekannt)",
     cleanupUnchecked: "Bereinigung: in dieser Sitzung noch nicht geprüft",
+    cleanupBlockedState: "Bereinigung: gesperrt",
     anonymized:
       "Spielnamen und Pfade werden nicht exportiert. Steam-Libraries und Toolnamen außerhalb der Freigaberegeln erscheinen als Alias.",
     unknown: "unbekannt",
