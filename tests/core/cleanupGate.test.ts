@@ -116,7 +116,7 @@ describe("resolveOrphanBlockReason", () => {
         },
         ["compatdata"],
       ),
-    ).toEqual({ kind: "scan-error", message: "scan fail" });
+    ).toEqual({ kind: "scan-error" });
 
     expect(resolveOrphanBlockReason(base, ["compatdata"])).toBeNull();
   });

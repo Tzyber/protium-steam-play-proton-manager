@@ -13,7 +13,7 @@ export type OrphanBlockReason =
   | { kind: "unreadable-dirs"; paths: string[] }
   | { kind: "claims-unreadable"; paths: string[] }
   | { kind: "incomplete-deletions" }
-  | { kind: "scan-error"; message: string };
+  | { kind: "scan-error" };
 
 /** fail-closed-prüfung des scan-vertrags und die Blockier-Pfade des Snapshots
  *  in einer regel (N5a/5.14): scan- und löschpfad dürfen nicht zwei fassungen
@@ -163,7 +163,7 @@ export function resolveOrphanBlockReason(
     return { kind: "incomplete-deletions" };
   }
   if (state.orphanScanError !== null) {
-    return { kind: "scan-error", message: state.orphanScanError };
+    return { kind: "scan-error" };
   }
   return null;
 }

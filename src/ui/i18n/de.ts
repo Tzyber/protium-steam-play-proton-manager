@@ -70,7 +70,7 @@ export const de = {
     coverageConfiguration: "steam-konfiguration",
     coverageCleanupUnchecked: "cleanup: nicht geprüft",
     coverageCleanupComplete: "cleanup: vollständig",
-    coverageCleanupBlocked: "cleanup: eingeschränkt",
+    coverageCleanupBlocked: "cleanup: gesperrt",
     coverageProtonDbBreaker:
       "ProtonDB-Abruf nach wiederholten Fehlern für diesen Scan gestoppt (Cache-Werte bleiben aktiv).",
     coverageCompatConfig: "kompatibilitätszuordnung",
@@ -645,7 +645,6 @@ export const de = {
     cleanupNoFindings:
       "Bereinigung: kein Befund im vorhandenen Anzeigestand (keine Blockade, keine abgebrochene Löschung; Aktualität und Freigabe unbekannt)",
     cleanupUnchecked: "Bereinigung: in dieser Sitzung noch nicht geprüft",
-    cleanupBlockedState: "Bereinigung: gesperrt",
     anonymized:
       "Spielnamen und Pfade werden nicht exportiert. Steam-Libraries und Toolnamen außerhalb der Freigaberegeln erscheinen als Alias.",
     unknown: "unbekannt",

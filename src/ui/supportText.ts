@@ -91,13 +91,12 @@ function cleanupLines(facts: SupportFacts): string[] {
     !(cleanup.incompleteDeletionsCount !== null && cleanup.incompleteDeletionsCount > 0) &&
     !cleanup.incompleteDeletionsUnreadable
   ) {
-    // die sperre hat eine eigene zeile; der library-befund bleibt davon unberührt.
+    // eine sperre setzt immer eine der flaggen und läuft deshalb in den zweig
+    // darunter; der library-befund bleibt von beiden unberührt.
     return [
       cleanup.coverageState === "unchecked"
         ? t("support.cleanupUnchecked")
-        : cleanup.coverageState === "blocked"
-          ? t("support.cleanupBlockedState")
-          : t("support.cleanupNoFindings"),
+        : t("support.cleanupNoFindings"),
     ];
   }
   const lines = [t("support.cleanupDisplayedState")];

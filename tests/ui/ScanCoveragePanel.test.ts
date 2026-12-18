@@ -282,28 +282,33 @@ describe("ScanCoveragePanel: Karten aus der Gruppenliste", () => {
     });
   });
 
-  it("zeigt die cleanup-sperre als eigene zeile, ohne das library-verdict zu ändern", () => {
-    const scan = useScanStore();
-    scan.result = scanResult({
-      libraries: ["/home/u/.steam"],
-      compatConfigStatus: "available",
-      launchConfigStatus: "available",
-      manifestCounts: { read: 2, failed: 0 },
-      compatToolCounts: { read: 1, failed: 0 },
-    });
-    scan.status = "done";
-    useCleanupStore().shortcutUnreadable = true;
+  it.each([
+    ["de", "cleanup: gesperrt"],
+    ["en", "cleanup: blocked"],
+  ] as const)(
+    "zeigt die cleanup-sperre als eigene zeile in %s, ohne das library-verdict zu ändern",
+    (locale, blockedLabel) => {
+      setLocale(locale);
+      const scan = useScanStore();
+      scan.result = scanResult({
+        libraries: ["/home/u/.steam"],
+        compatConfigStatus: "available",
+        launchConfigStatus: "available",
+        manifestCounts: { read: 2, failed: 0 },
+        compatToolCounts: { read: 1, failed: 0 },
+      });
+      scan.status = "done";
+      useCleanupStore().shortcutUnreadable = true;
 
-    const wrapper = mount(ScanCoveragePanel);
-    expect(wrapper.get(".coverage").classes()).toContain("coverage--complete");
-    expect(wrapper.get(".coverage-summary").text()).toBe(
-      t("library.coverageComplete", { libraries: 1, games: 0 }),
-    );
-    expect(wrapper.get('[data-testid="coverage-cleanup"]').text()).toBe(
-      t("library.coverageCleanupBlocked"),
-    );
-    expect(wrapper.find(".coverage-alert").exists()).toBe(false);
-  });
+      const wrapper = mount(ScanCoveragePanel);
+      expect(wrapper.get(".coverage").classes()).toContain("coverage--complete");
+      expect(wrapper.get(".coverage-summary").text()).toBe(
+        t("library.coverageComplete", { libraries: 1, games: 0 }),
+      );
+      expect(wrapper.get('[data-testid="coverage-cleanup"]').text()).toBe(blockedLabel);
+      expect(wrapper.find(".coverage-alert").exists()).toBe(false);
+    },
+  );
 
   it("wiederholt die cleanup-sperre nicht in den library-gruppen", () => {
     useCleanupStore().shortcutUnreadable = true;
