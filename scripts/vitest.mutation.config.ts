@@ -5,9 +5,13 @@ import shared from "../vitest.shared.js";
 // Stryker mutiert nur src/core/** und fuenf reine UI-Helfer (keine .vue-Dateien).
 // Diese Config schliesst langsame happy-dom-Vue-Mount-Tests aus, damit static
 // mutants nicht bei jedem Lauf alle 129 Testdateien samt DOM booten.
+// `mirrored-constants.test.ts` liest die Quelltexte selbst aus `src`; im
+// Stryker-Sandbox sind sie instrumentiert, die Spiegel-Ableitung faende dort
+// nur einen Teil der Codes. Der Test laeuft unveraendert im `check`-Job.
 export default mergeConfig(shared, {
   root: resolve(import.meta.dirname, ".."),
   test: {
+    exclude: ["tests/security/mirrored-constants.test.ts"],
     include: [
       "tests/core/**/*.test.ts",
       "tests/security/**/*.test.ts",
