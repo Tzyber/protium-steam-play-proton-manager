@@ -50,11 +50,7 @@ export type ScanChangeEntry =
   | { kind: "launch-options"; appId: number; gameName: string };
 
 export type ScanDiffState =
-  | "baseline"
-  | "environment-changed"
-  | "compared"
-  | "config-unavailable"
-  | "unavailable";
+  "baseline" | "environment-changed" | "compared" | "config-unavailable" | "unavailable";
 
 export interface ScanDiffResult {
   state: ScanDiffState;
