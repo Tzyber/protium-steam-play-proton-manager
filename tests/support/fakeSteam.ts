@@ -268,6 +268,7 @@ export async function buildFakeSteam(): Promise<{
     libraries: [root, lib2],
     unavailableLibraries: [],
     systemCompatDirs: [systemCompat],
+    unavailableSystemCompatDirs: [],
   };
   return { home, root, lib2, lib2Dup, staleLib, systemCompat, userId, environment };
 }
@@ -325,6 +326,7 @@ export function fakeSystem(opts?: { environment?: EnvironmentSnapshot }): System
       libraries: ["/tmp/steam"],
       unavailableLibraries: [],
       systemCompatDirs: [],
+      unavailableSystemCompatDirs: [],
     } satisfies EnvironmentSnapshot);
   return {
     async geTargetArch() {

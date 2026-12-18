@@ -118,7 +118,6 @@ function parseUnavailableLibraries(value: unknown, steamRoot: string): SkippedLi
 }
 
 function parseUnavailableSystemCompatDirs(value: unknown): UnavailableSystemCompatDir[] {
-  if (value === undefined) return [];
   if (!Array.isArray(value)) throw invalidSnapshot();
   const out: UnavailableSystemCompatDir[] = [];
   for (const entry of value) {

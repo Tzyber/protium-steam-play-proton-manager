@@ -21,8 +21,21 @@ interface CompatToolScanResult {
   counts: ReadFailedCounts;
 }
 
+/** eine warnung des compat-scans, ohne zähler: für belegte zustände, die kein
+ *  lesefehler sind (z. b. ein ordner ohne nutzbare tool-vdf). */
+function warnCompatTool(
+  warnings: ScanWarning[],
+  reason: Extract<ScanWarning, { type: "compat-tool" }>["reason"],
+  detail: string,
+  dir: string,
+  toolName?: string,
+): void {
+  warnings.push({ type: "compat-tool", directory: dir, toolName, reason, detail });
+}
+
 /** ein fehlgeschlagener schritt erzeugt immer dieselbe form: zähler hoch und
- *  eine warnung mit grund. neun aufrufstellen, ein platz für form und zähler. */
+ *  eine warnung mit grund. die warnungsform lebt in `warnCompatTool`, damit
+ *  warnende und fehlgeschlagene fälle nicht auseinanderlaufen. */
 function failCompatTool(
   warnings: ScanWarning[],
   counts: ReadFailedCounts,
@@ -32,7 +45,7 @@ function failCompatTool(
   toolName?: string,
 ): void {
   counts.failed += 1;
-  warnings.push({ type: "compat-tool", directory: dir, toolName, reason, detail });
+  warnCompatTool(warnings, reason, detail, dir, toolName);
 }
 
 /** wertet ein compat-tool-verzeichnis aus: existenz, kanonische identität gegen
@@ -142,9 +155,10 @@ async function readCompatToolInfo(
       return null;
     }
     if (!hasEntry) {
-      failCompatTool(
+      // ein bekannter, unbrauchbarer ordner ist kein lesefehler: warning ohne
+      // zähler, sonst kippt die coverage fälschlich auf `incomplete`.
+      warnCompatTool(
         warnings,
-        counts,
         "vdf-missing",
         `compatibilitytool.vdf in "${dir}/${name}" has no compat_tools entry`,
         dir,
@@ -153,11 +167,11 @@ async function readCompatToolInfo(
       steamUsable = false;
     }
   } else {
-    // ohne compatibilitytool.vdf ignoriert steam den ordner; im manager
-    // bleibt er mit seiner gemessenen größe sichtbar und löschbar (C3).
-    failCompatTool(
+    // ohne compatibilitytool.vdf ignoriert steam den ordner; im manager bleibt
+    // er mit seiner gemessenen größe sichtbar und löschbar, weil der zustand
+    // belegt ist. deshalb nur eine warnung ohne zähler.
+    warnCompatTool(
       warnings,
-      counts,
       "vdf-missing",
       `compatibilitytool.vdf missing in "${dir}/${name}"`,
       dir,

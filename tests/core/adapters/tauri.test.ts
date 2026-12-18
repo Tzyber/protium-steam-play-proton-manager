@@ -134,6 +134,7 @@ function snapshot(overrides: Record<string, unknown> = {}): Record<string, unkno
     libraries: ["/steam", "/games"],
     unavailableLibraries: [],
     systemCompatDirs: ["/usr/share/steam/compatibilitytools.d"],
+    unavailableSystemCompatDirs: [],
     ...overrides,
   };
 }
@@ -273,6 +274,15 @@ describe("parseEnvironmentSnapshot", () => {
       expectInvalidSnapshot(snapshot({ unavailableSystemCompatDirs: bad }));
     }
   });
+
+  it("wirft bei fehlendem unavailableSystemCompatDirs feld wie bei systemCompatDirs", () => {
+    const raw = snapshot();
+    delete raw.unavailableSystemCompatDirs;
+
+    // das rust-feld ist Pflicht: ein fehlendes array ist kein leerer wert,
+    // sondern ein unbelegter snapshot.
+    expectInvalidSnapshot(raw);
+  });
 });
 
 describe("discoverSteamEnvironment IPC", () => {
@@ -283,6 +293,7 @@ describe("discoverSteamEnvironment IPC", () => {
       steamRoot: "",
       libraries: [],
       systemCompatDirs: [],
+      unavailableSystemCompatDirs: [],
     });
 
     await expect(tauriPorts.system.discoverSteamEnvironment()).rejects.toMatchObject({
@@ -299,6 +310,7 @@ describe("discoverSteamEnvironment IPC", () => {
       steamRoot: "/steam",
       libraries: ["/steam"],
       systemCompatDirs: [],
+      unavailableSystemCompatDirs: [],
     });
 
     await expect(tauriPorts.system.discoverSteamEnvironment()).resolves.toEqual({

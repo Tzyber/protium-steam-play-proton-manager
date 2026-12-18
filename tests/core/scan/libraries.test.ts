@@ -19,6 +19,7 @@ describe("readLibraryList", () => {
       libraries: [],
       unavailableLibraries: [],
       systemCompatDirs: [],
+      unavailableSystemCompatDirs: [],
     });
 
     expect(result.libraries).toEqual([]);
@@ -35,6 +36,7 @@ describe("readLibraryList", () => {
         { path: "/mnt/kaputt", reason: "read-failed" },
       ],
       systemCompatDirs: [],
+      unavailableSystemCompatDirs: [],
     });
 
     expect(result.libraries).toEqual(["/tmp/steam"]);
@@ -76,6 +78,7 @@ describe("readLibraryList", () => {
         { path: "/mnt/gelesen", reason: "path-missing" },
       ],
       systemCompatDirs: [],
+      unavailableSystemCompatDirs: [],
     });
 
     expect(result.skippedLibraries).toEqual([{ path: "/mnt/doppelt", reason: "read-failed" }]);
@@ -92,6 +95,7 @@ describe("readLibraryList", () => {
       libraries: ["/tmp/steam"],
       unavailableLibraries: [{ path: "/tmp/steam", reason: "unverified" }],
       systemCompatDirs: [],
+      unavailableSystemCompatDirs: [],
     });
 
     expect(result.libraries).toEqual(["/tmp/steam"]);

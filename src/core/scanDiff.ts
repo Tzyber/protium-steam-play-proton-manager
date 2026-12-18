@@ -241,7 +241,7 @@ const UNAVAILABLE_DIFF: ScanDiffResult = { state: "unavailable", comparedAt: nul
 const cacheWriteQueues = new WeakMap<Cache, Promise<void>>();
 
 /** serialisiert alle Lese-/Schreibvorgänge auf demselben `Cache`-Objekt, damit
- *  Snapshot-Persistierung und Own-Write-Patches sich nie gegenseitig überholen (C7). */
+ *  Snapshot-Persistierung und Own-Write-Patches sich nie gegenseitig überholen. */
 function enqueueCacheTask<T>(cache: Cache, task: () => Promise<T>): Promise<T> {
   const previous = cacheWriteQueues.get(cache) ?? Promise.resolve();
   const next = previous.then(task, task);
@@ -266,11 +266,10 @@ export async function compareAndPersistScanSnapshot(
   }
   return enqueueCacheTask(cache, async () => {
     try {
-      if (options?.shouldPersist && !options.shouldPersist()) {
-        return UNAVAILABLE_DIFF;
-      }
       const previous = parseScanSnapshot(await cache.get(SCAN_SNAPSHOT_CACHE_KEY));
-      // nach asynchronem cache.get erneut prüfen, falls ein rescan diesen lauf abgelöst hat (C7).
+      // erst nach dem asynchronen cache.get prüfen: ein inzwischen abgelöster
+      // lauf darf den snapshot nicht mehr schreiben. vorher ist die prüfung
+      // unobservierbar, weil zwischen ihr und dem get nichts passiert.
       if (options?.shouldPersist && !options.shouldPersist()) {
         return UNAVAILABLE_DIFF;
       }

@@ -36,6 +36,7 @@ describe("voller Scan (integration, dominiks reales setup)", () => {
             libraries: [],
             unavailableLibraries: [],
             systemCompatDirs: [],
+            unavailableSystemCompatDirs: [],
           },
         },
       ),

@@ -67,7 +67,7 @@ export async function scanLocal(
           localConfigBrokenWarning(localConfigDegraded, launchResult.steamUserId),
         ];
 
-  const unavailableSystemCompatDirs = environment.unavailableSystemCompatDirs ?? [];
+  const unavailableSystemCompatDirs = environment.unavailableSystemCompatDirs;
   const systemCompatWarnings: ScanWarning[] = unavailableSystemCompatDirs.map((entry) => ({
     type: "compat-tool",
     directory: entry.path,

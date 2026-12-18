@@ -22,10 +22,11 @@ export function parseCompatToolMapping(configVdfText: string): CompatToolMapping
   const tokens = parseVdfTokens(configVdfText);
   const out: CompatToolMapping = new Map();
   // Beide layout-pfade werden gelesen, in der reihenfolge von MAPPING_ROOTS.
-  // Lesepfad ist first-wins: `out.has(appId)` hält die erste zuordnung je
-  // AppID fest. Der löschpfad (delete_usage.rs:404-413) vereinigt beide layouts
-  // und kann deshalb mehr apps nennen als diese anzeige zeigt; die divergence
-  // ist bewusst (P2/5.4).
+  // Lesepfad ist first-wins: `readMappingNames` behält je AppID den ersten
+  // kanonischen key (nur dezimalziffern ohne führende nullen, ausnahme "0") und
+  // die erste zuordnung; die regel selbst lebt im leser, nicht hier. Der
+  // löschpfad (delete_usage.rs:404-413) vereinigt beide layouts und kann deshalb
+  // mehr apps nennen als diese anzeige zeigt; die divergence ist bewusst (P2/5.4).
   //
   // Dritte divergence: der schreibpfad (steam.rs `save_compat_tool`) kennt
   // weiterhin nur das klassische layout. Eine zuordnung, die ausschließlich im
@@ -87,13 +88,13 @@ export function usedBy(
  *  nicht neu gerechnet, sonst zeigt der proton-manager bis zum nächsten rescan
  *  stale spiele-zähler. */
 export function recomputeToolUsedBy(
-  tools: { internalName: string; usedBy: number[]; steamUsable?: boolean }[],
+  tools: { internalName: string; usedBy: number[]; steamUsable: boolean }[],
   games: readonly { appId: number; compatTool: string }[],
 ): void {
   const mapping = games.map((game) => [game.appId, game.compatTool] as const);
   const installed = new Set(games.map((game) => game.appId));
   for (const tool of tools) {
-    tool.usedBy = tool.steamUsable === false ? [] : usedBy(tool.internalName, mapping, installed);
+    tool.usedBy = tool.steamUsable ? usedBy(tool.internalName, mapping, installed) : [];
   }
 }
 

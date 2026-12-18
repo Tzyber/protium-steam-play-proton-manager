@@ -121,8 +121,10 @@ export function parseVdfTokens(text: string): VdfToken[] {
 }
 
 /** CompatToolMapping am Pfad über bereits tokenisierten VDF-Text einlesen.
- *  Reproduziert exakt `childKeys` + `getVdfValue(..., [..., key, "name"])`
- *  (first-wins inkl. skalarer Überschattung), aber ohne erneute Tokenisierung. */
+ *  Wie `childKeys` + `getVdfValue(..., [..., key, "name"])` (first-wins inkl.
+ *  skalarer Überschattung), aber ohne erneute Tokenisierung; zusätzlich gilt
+ *  der filter auf kanonische AppID-keys (nur dezimalziffern, keine führenden
+ *  nullen, ausnahme "0"). */
 export function readMappingNames(
   tokens: readonly VdfToken[],
   path: readonly string[],
