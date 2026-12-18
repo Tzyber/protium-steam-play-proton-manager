@@ -73,7 +73,7 @@ impl Drop for Fixture {
 }
 
 #[test]
-fn counts_files_across_all_four_save_subtrees_and_tracks_latest_mtime() {
+fn counts_files_across_all_save_subtrees_and_tracks_latest_mtime() {
     let fixture = Fixture::new("found-all-four");
     let user = fixture.steamuser_dir(620);
     Fixture::write_file_with_mtime(&user.join("Documents/GameA/slot1.sav"), b"a", 1_700_000_100);
@@ -92,7 +92,7 @@ fn counts_files_across_all_four_save_subtrees_and_tracks_latest_mtime() {
         b"d",
         1_700_000_900,
     );
-    // Datei ausserhalb der 4 Standardordner darf nicht mitgezaehlt werden.
+    // Datei ausserhalb der Standardordner darf nicht mitgezaehlt werden.
     Fixture::write_file_with_mtime(&user.join("Desktop/ignored.txt"), b"x", 1_800_000_000);
 
     let results =

@@ -328,9 +328,10 @@ harte Auflagen (`E-1` bis `E-3`):
 - `inspect_game_prefix_target` akzeptiert ausschließlich ein reguläres
   Verzeichnis `<listed_lib>/steamapps/compatdata/<appId>` mit kanonischer
   AppID (`scope::parse_app_id` prüft Ziffern, `> 0`, `<= u32::MAX`;
-  führende Nullen lehnt `inspect_game_prefix_target` über
-  `app_id.to_string() != app_id_str` ab), ohne Unterpfad wie `/pfx` und ohne
-  `shadercache`.
+  `app_id.to_string() != app_id_str` lehnt führende Nullen ab), ohne Unterpfad
+  wie `/pfx` und ohne `shadercache`. Dieselbe Kanonisierungsregel gilt über
+  `parse_canonical_app_id` für den Orphan-Zweig (`compatdata` und
+  `shadercache`): auch dort wird eine nicht-kanonische ID abgewiesen.
 - `PROTECTED_STEAM_APP_IDS` in `delete_inspect.rs` spiegelt alle 21
   geschützten Steam-AppIDs aus `src/core/blocklist.ts` (gepinnt in
   `tests/security/mirrored-constants.test.ts`) und lehnt Treffer auch mit

@@ -359,10 +359,11 @@ pub(super) fn open_delete_child_handle(
     let _ = delete_handle_identity(&handle)?;
     Ok(handle)
 }
+
 #[cfg(test)]
 thread_local! {
     static RENAME_PROBE: std::cell::RefCell<Option<i32>> = const { std::cell::RefCell::new(None) };
-    static TRASH_DEV_PROBE: std::cell::RefCell<Option<u64>> =
+    static TRASH_DEV_PROBE: std::cell::RefCell<Option<TrashDevProbeValues>> =
         const { std::cell::RefCell::new(None) };
 }
 
@@ -386,6 +387,15 @@ pub(super) fn set_rename_probe(errno: i32) -> RenameProbeGuard {
     RenameProbeGuard
 }
 
+/// Testhaken mit getrennten `st_dev`-Werten für Papierkorb und `steamapps`:
+/// nur so kann ein Pin belegen, gegen welche Wurzel der Vorabcheck vergleicht.
+#[cfg(test)]
+#[derive(Clone, Copy)]
+pub(super) struct TrashDevProbeValues {
+    pub trash: u64,
+    pub steamapps: u64,
+}
+
 #[cfg(test)]
 pub(super) struct TrashDevProbeGuard;
 
@@ -399,11 +409,49 @@ impl Drop for TrashDevProbeGuard {
 }
 
 #[cfg(test)]
-pub(super) fn set_trash_dev_probe(dev: u64) -> TrashDevProbeGuard {
+pub(super) fn set_trash_dev_probe(values: TrashDevProbeValues) -> TrashDevProbeGuard {
     TRASH_DEV_PROBE.with(|slot| {
-        *slot.borrow_mut() = Some(dev);
+        *slot.borrow_mut() = Some(values);
     });
     TrashDevProbeGuard
+}
+
+/// Welche Wurzel den Vergleichs-`st_dev` des Papierkorbs liefert.
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy)]
+enum TrashDevRoot {
+    Trash,
+    Steamapps,
+}
+
+/// Der Probezugriff liegt hinter `cfg(test)`, damit die Produktion unverändert
+/// den gemessenen Wert sieht.
+#[cfg(target_os = "linux")]
+fn probed_dev(actual: u64, root: TrashDevRoot) -> u64 {
+    #[cfg(test)]
+    {
+        if let Some(probe) = TRASH_DEV_PROBE.with(|slot| *slot.borrow()) {
+            return match root {
+                TrashDevRoot::Trash => probe.trash,
+                TrashDevRoot::Steamapps => probe.steamapps,
+            };
+        }
+    }
+    let _ = root;
+    actual
+}
+
+/// `st_dev` von `steamapps`: die Ersatzwurzel des Papierkorbs, solange dort
+/// kein Verzeichnis liegt.
+#[cfg(target_os = "linux")]
+fn steamapps_dev(steamapps_fd: std::os::fd::RawFd) -> Result<u64, errcode::AppError> {
+    let identity = crate::commands::fd::fd_identity(steamapps_fd).map_err(|error| {
+        errcode::AppError::with_detail(
+            errcode::code_for_io(&error),
+            format!("cannot stat steamapps: {error}"),
+        )
+    })?;
+    Ok(identity.dev)
 }
 
 /// Liest die Device-ID des Papierkorb-Ziels ohne Anlegen von `.protium-trash`:
@@ -420,36 +468,24 @@ fn trash_destination_dev(library: &Path) -> Result<u64, errcode::AppError> {
                 format!("cannot open steamapps: {error}"),
             )
         })?;
-    let dev = match crate::commands::fd::entry_snapshot_at(
+    let (dev, root) = match crate::commands::fd::entry_snapshot_at(
         steamapps_fd.as_raw_fd(),
         OsStr::new(TRASH_DIR_NAME),
     ) {
         Ok(trash) => match trash.kind {
-            DirEntryKind::Directory => trash.identity.dev,
+            DirEntryKind::Directory => (trash.identity.dev, TrashDevRoot::Trash),
             DirEntryKind::Symlink => return Err(errcode::AppError::new(errcode::SYMLINK_REJECTED)),
             // Blockierende Nicht-Verzeichnisse an `.protium-trash` fängt später der
             // execute-Pfad (ClaimRestoreGuard) ab; für den st_dev-Vergleich zählt dann `steamapps`.
-            DirEntryKind::Other => {
-                crate::commands::fd::fd_identity(steamapps_fd.as_raw_fd())
-                    .map_err(|error| {
-                        errcode::AppError::with_detail(
-                            errcode::code_for_io(&error),
-                            format!("cannot stat steamapps: {error}"),
-                        )
-                    })?
-                    .dev
-            }
+            DirEntryKind::Other => (
+                steamapps_dev(steamapps_fd.as_raw_fd())?,
+                TrashDevRoot::Steamapps,
+            ),
         },
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            crate::commands::fd::fd_identity(steamapps_fd.as_raw_fd())
-                .map_err(|error| {
-                    errcode::AppError::with_detail(
-                        errcode::code_for_io(&error),
-                        format!("cannot stat steamapps: {error}"),
-                    )
-                })?
-                .dev
-        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (
+            steamapps_dev(steamapps_fd.as_raw_fd())?,
+            TrashDevRoot::Steamapps,
+        ),
         Err(error) => {
             return Err(errcode::AppError::with_detail(
                 errcode::code_for_io(&error),
@@ -457,11 +493,7 @@ fn trash_destination_dev(library: &Path) -> Result<u64, errcode::AppError> {
             ));
         }
     };
-    #[cfg(test)]
-    if let Some(override_dev) = TRASH_DEV_PROBE.with(|slot| *slot.borrow()) {
-        return Ok(override_dev);
-    }
-    Ok(dev)
+    Ok(probed_dev(dev, root))
 }
 
 #[cfg(target_os = "linux")]
@@ -592,6 +624,11 @@ fn prepare_delete_with_inspection(
         if trash_bound {
             let lib_str = crate::commands::scope::library_of(&inspection.canonical_path)?;
             let dest_dev = trash_destination_dev(Path::new(lib_str))?;
+            // WARUM rohes st_dev und bewusst fail-closed: auf btrfs haben
+            // subvolumes eigene st_dev, obwohl ein rename zwischen ihnen
+            // gelingen kann. Ein prefix auf einem eigenen subvolume wird damit
+            // als cross-device abgelehnt — die sichere Richtung, weil die
+            // Ablehnung vor der Bestätigung liegt und nicht nach der Mutation.
             if inspection.dev != dest_dev {
                 return Err(errcode::AppError::with_detail(
                     errcode::CROSS_DEVICE,

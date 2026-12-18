@@ -168,10 +168,11 @@ pub(crate) fn code_for_io(error: &std::io::Error) -> &'static str {
 
 /// Schreibpfad-Variante zu `code_for_io`: unterscheidet Dateisystem-/Rechte-
 /// Fehler (`EXDEV`, `ENOSPC`/`EDQUOT`, `EACCES`/`EPERM`, `EROFS`), ohne die
-/// Leseregeln von `code_for_io` zu verändern.
+/// Leseregeln von `code_for_io` zu verändern. `ENOENT` braucht keinen eigenen
+/// Arm: `std` bildet es auf `ErrorKind::NotFound` ab, das der letzte Guard
+/// abfängt.
 pub(crate) fn code_for_write_io(error: &std::io::Error) -> &'static str {
     match error.raw_os_error() {
-        Some(libc::ENOENT) => NOT_FOUND,
         Some(libc::EXDEV) => CROSS_DEVICE,
         Some(libc::ENOSPC | libc::EDQUOT) => NO_SPACE,
         Some(libc::EACCES | libc::EPERM) => PERMISSION_DENIED,

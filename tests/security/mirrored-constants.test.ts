@@ -382,13 +382,13 @@ describe("TypeScript-/Rust-Spiegelwerte", () => {
     }
   });
 
-  // Q-03-Regressionsschutz: diese fuenf Codes existieren NUR auf der TS-Seite
-  // (manifest.ts, cleanupHelpers.ts, configStore.ts) und stehen nicht in
-  // errcode.rs. Der Test oben ueber die Rust-Codes kann sie deshalb nicht
-  // abdecken. Faellt hier ein Code aus CODE_KINDS, CODE_KEYS oder der i18n,
-  // ginge die Klasse verloren und parseError fiele beim gespeicherten Rohstring
-  // der Scan-Warnungen still auf "unknown" zurueck (Detail dann ohne
-  // Uebersetzung).
+  // Q-03-Regressionsschutz: diese zehn Codes existieren NUR auf der TS-Seite
+  // (manifest.ts, cleanupHelpers.ts, configStore.ts, vdfRead.ts,
+  // adapters/tauri.ts, protonStore.ts) und stehen nicht in errcode.rs. Der Test
+  // oben ueber die Rust-Codes kann sie deshalb nicht abdecken. Faellt hier ein
+  // Code aus CODE_KINDS, CODE_KEYS oder der i18n, ginge die Klasse verloren und
+  // parseError fiele beim gespeicherten Rohstring der Scan-Warnungen still auf
+  // "unknown" zurueck (Detail dann ohne Uebersetzung).
   it("haelt alle TS-only-Fehlercodes klassifiziert und uebersetzt (Q-03, C1)", () => {
     const collectSrcFiles = (dir: string): string[] => {
       const files: string[] = [];

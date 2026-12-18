@@ -545,12 +545,11 @@ fn inspection_erlaubt_non_steam_shortcut_appid() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// F-04: rein numerische aber ungültige Manifest-Dateinamen (`0`, Überlauf) sind
-/// ein Dateisystem-Formfehler und werden als `unreadable` gemeldet, nicht als
-/// `invalid-value`/`invalid-appid` (fremde nicht-numerische Dateinamen wie
-/// `appmanifest_alt.acf` überliest R3 wie der Library-Scan).
+/// Rein numerische, aber ungültige Manifest-Dateinamen (`0`, Überlauf) sind ein
+/// Dateisystem-Formfehler und werden als `unreadable` gemeldet, nicht als
+/// `invalid-value`/`invalid-appid`.
 #[test]
-fn orphan_inspektion_meldet_fremden_manifestnamen_als_unreadable() {
+fn orphan_inspektion_meldet_numerisch_ungueltigen_manifestnamen_als_unreadable() {
     let root = wsg_fixture("inspect-invalid-manifest-name");
     let steam = root.join("steam");
     let steamapps = steam.join("steamapps");
@@ -576,6 +575,41 @@ fn orphan_inspektion_meldet_fremden_manifestnamen_als_unreadable() {
     .unwrap_err();
 
     assert!(error.has_code(errcode::UNREADABLE), "{error}");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// Fremde Manifest-Dateinamen ohne reine ASCII-Ziffern (`appmanifest_alt.acf`)
+/// überliest die Orphan-Inspektion wie der Library-Scan: das Ziel bleibt eine
+/// Waise, statt an einem unlesbaren Namen zu scheitern.
+#[test]
+fn orphan_inspektion_ueberliest_fremden_manifestnamen() {
+    let root = wsg_fixture("inspect-foreign-manifest-name");
+    let steam = root.join("steam");
+    let steamapps = steam.join("steamapps");
+    let target = steamapps.join("compatdata/999999");
+    std::fs::create_dir_all(steam.join("config")).unwrap();
+    std::fs::create_dir_all(&target).unwrap();
+    std::fs::write(
+        steam.join("config/libraryfolders.vdf"),
+        format!(
+            "\"libraryfolders\" {{ \"0\" {{ \"path\" \"{}\" }} }}",
+            steam.display()
+        ),
+    )
+    .unwrap();
+    std::fs::write(steamapps.join("appmanifest_alt.acf"), "nonsense").unwrap();
+
+    let inspection = inspect_deletion_target(
+        steam.to_str().unwrap(),
+        DeleteTargetType::Orphan,
+        target.to_str().unwrap(),
+        &|_| true,
+    )
+    .unwrap_or_else(|error| panic!("fremder manifestname muss übergelesen werden: {error}"));
+
+    assert_eq!(inspection.target_type, DeleteTargetType::Orphan);
+    assert!(target.exists());
+
     let _ = std::fs::remove_dir_all(root);
 }
 
