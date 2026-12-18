@@ -8,6 +8,7 @@ import {
   isString,
   isValidAppId,
   MAX_APP_ID,
+  parseCanonicalAppIdKey,
   parseSafeAppId,
   requireArrayOf,
   validAppId,
@@ -91,6 +92,21 @@ describe("parseSafeAppId", () => {
     expect(parseSafeAppId("4294967296")).toBeNull();
     expect(parseSafeAppId("999999999999999999999999")).toBeNull();
   });
+});
+
+describe("parseCanonicalAppIdKey", () => {
+  it("liefert die id, deren dezimalform exakt der key ist", () => {
+    expect(parseCanonicalAppIdKey("1")).toBe(1);
+    expect(parseCanonicalAppIdKey("620")).toBe(620);
+    expect(parseCanonicalAppIdKey(String(MAX_APP_ID))).toBe(MAX_APP_ID);
+  });
+
+  it.each(["0", "00620", "620 ", "620a", "", "+620", "4294967296"])(
+    "verwirft den nicht-kanonischen key %j",
+    (key) => {
+      expect(parseCanonicalAppIdKey(key)).toBeNull();
+    },
+  );
 });
 
 describe("isCanonicalAccountId", () => {

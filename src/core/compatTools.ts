@@ -3,10 +3,17 @@
 // `compat.ts`, hier steht nur Parsing und Zuordnung, dort Dateisystem und
 // Größenmessung.
 
+import type { CompatTool } from "./types.js";
 import { childKeys, getVdfValue, parseVdfTokens, readMappingNames } from "./vdfRead.js";
 
 /** appId → compat-tool-name (interner name, wie in config.vdf). */
 export type CompatToolMapping = Map<number, string>;
+
+/** nur tools mit nutzbarer VDF: ohne gültigen `internalName` löst Steam den
+ *  ordner nicht im mapping auf, ein solches tool ist weder wählbar noch präsent. */
+export function steamUsableTools(tools: readonly CompatTool[]): CompatTool[] {
+  return tools.filter((tool) => tool.steamUsable);
+}
 
 /** Beide layouts, in denen Steam die zuordnung ablegt, in fester reihenfolge:
  *  das klassische `InstallConfigStore`-dokument und ein flaches `Software`-

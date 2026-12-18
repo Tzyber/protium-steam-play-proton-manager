@@ -2,6 +2,7 @@
 // abweichende Werte, aus denen der Dialog die Write-Gate-Aufrufe baut.
 // INV-5: keine UI-Typen, keine Ports-Aufrufe; Eingaben kommen vom Aufrufer.
 
+import { steamUsableTools } from "./compatTools.js";
 import { isCanonicalAccountId, parseSafeAppId } from "./guards.js";
 import type { ConfigBackupValues } from "./ports.js";
 import type { Game, ScanResult } from "./types.js";
@@ -50,9 +51,7 @@ function explicitCompatValue(game: Game | undefined): string {
 
 function availableTools(scan: ScanResult): Set<string> {
   const names = new Set<string>();
-  for (const tool of scan.compatToolsInstalled) {
-    if (tool.steamUsable) names.add(tool.internalName);
-  }
+  for (const tool of steamUsableTools(scan.compatToolsInstalled)) names.add(tool.internalName);
   for (const proton of scan.builtinProtonsInstalled) names.add(proton.internalName);
   return names;
 }

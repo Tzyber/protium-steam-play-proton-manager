@@ -115,7 +115,7 @@ export const useCleanupStore = defineStore("cleanup", {
       const orphan = this.orphanError;
       const src = s._orphanErrorSource;
       // CleanupNotices zeigt Claim-Hinweise und Claim-Lesefehler bereits dediziert;
-      // trägt orphanError denselben Key oder Text (A-07), wird er hier ausgelassen.
+      // trägt orphanError denselben Key, wird er hier ausgelassen.
       const duplicatesClaimKey =
         src !== null &&
         "key" in src &&
@@ -123,12 +123,7 @@ export const useCleanupStore = defineStore("cleanup", {
           s.incompleteDeletionsUnreadable.length > 0 &&
           orphan === this.incompleteDeletionsError) ||
           (src.key === "cleanup.incompleteDeletionsTitle" && s.incompleteDeletions.length > 0));
-      const duplicatesClaimNotice =
-        orphan !== null &&
-        (duplicatesClaimKey ||
-          orphan === this.incompleteDeletionsError ||
-          (s.incompleteDeletions.length > 0 && orphan === t("cleanup.incompleteDeletionsTitle")));
-      return combineErrors([duplicatesClaimNotice ? null : orphan, shortcutError, s.trashError]);
+      return combineErrors([duplicatesClaimKey ? null : orphan, shortcutError, s.trashError]);
     },
     /** Alle Bereichssperren kommen einmal aus `cleanupBlockedFlags`; sonst
      *  widersprechen sich Coverage und Löschdialog (P2-3, FR-4). */

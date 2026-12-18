@@ -95,6 +95,7 @@ import {
   customTool,
   deferred,
   environment,
+  localScanResult,
   game as makeGame,
   scanResult as makeScanResult,
 } from "../support/factories";
@@ -715,31 +716,11 @@ describe("Prefix-Ordner öffnen", () => {
 });
 
 describe("GameDetailDrawer Schließen bei verschwundenem Spiel (U9)", () => {
-  function fakeLocalResult(result: ScanResult): Awaited<ReturnType<typeof scanLocal>> {
-    return {
-      libraries: result.libraries,
-      games: result.games,
-      compatToolsInstalled: result.compatToolsInstalled,
-      builtinProtonsInstalled: result.builtinProtonsInstalled,
-      runtimesInstalled: result.runtimesInstalled,
-      defaultCompatTool: result.defaultCompatTool,
-      compatConfigStatus: result.compatConfigStatus,
-      launchConfigStatus: result.launchConfigStatus,
-      manifestCounts: result.manifestCounts,
-      compatToolCounts: result.compatToolCounts,
-      steamUserId: result.steamUserId,
-      warnings: result.warnings,
-      skippedLibraries: result.skippedLibraries,
-      cleanupUnsafeLibraries: result.cleanupUnsafeLibraries,
-      blockedAppIds: [],
-    };
-  }
-
   it("schließt den Drawer, wenn das ausgewählte Spiel nach beendetem Rescan fehlt", async () => {
     const { scan, ui } = mountDrawer();
     expect(ui.selectedAppId).toBe(620);
 
-    scanLocalMock.mockResolvedValueOnce(fakeLocalResult(scanResult(game({ appId: 570 }))));
+    scanLocalMock.mockResolvedValueOnce(localScanResult(scanResult(game({ appId: 570 }))));
     await scan.runScan();
     await nextTick();
 
@@ -774,7 +755,7 @@ describe("GameDetailDrawer Schließen bei verschwundenem Spiel (U9)", () => {
     expect(scan.status).toBe("scanning");
     expect(ui.selectedAppId).toBe(620);
 
-    pendingLocal.resolve(fakeLocalResult(scanResult(game({ appId: 570 }))));
+    pendingLocal.resolve(localScanResult(scanResult(game({ appId: 570 }))));
     await run;
     await nextTick();
     expect(ui.selectedAppId).toBeNull();

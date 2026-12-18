@@ -4,6 +4,7 @@
 // reaktiven Quellen.
 
 import { availableRuntimes } from "../core/blocklist";
+import { steamUsableTools } from "../core/compatTools";
 import { analyzeLaunchOptions, type LaunchHint } from "../core/launchHints";
 import type { PrefixDriftResult } from "../core/prefixDrift";
 import type { Game, ScanResult } from "../core/types";
@@ -131,7 +132,7 @@ export function compatOptions(
   game: Game | null,
 ): { value: string; label: string }[] {
   const builtIns = result?.builtinProtonsInstalled ?? [];
-  const tools = (result?.compatToolsInstalled ?? []).filter((tool) => tool.steamUsable);
+  const tools = steamUsableTools(result?.compatToolsInstalled ?? []);
   const current = game?.compatTool ?? "";
   const list: { value: string; label: string }[] = [];
 

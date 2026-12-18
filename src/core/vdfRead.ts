@@ -3,7 +3,7 @@
 
 import { ProtiumError } from "./errors.js";
 import { errText } from "./errtext.js";
-import { parseSafeAppId } from "./guards.js";
+import { parseCanonicalAppIdKey } from "./guards.js";
 import { tokenizeVdf, type VdfToken } from "./vdfTokenizer.js";
 
 /** strukturbruch im VDF (wird im manifest-leser gezielt als `manifest-invalid-vdf` abgebildet). */
@@ -139,10 +139,8 @@ export function readMappingNames(
     if (seenKeys.has(lower)) continue;
     seenKeys.add(lower);
 
-    const appId = entry.key.value === "0" ? 0 : parseSafeAppId(entry.key.value);
-    if (appId === null || (appId !== 0 && String(appId) !== entry.key.value) || out.has(appId)) {
-      continue;
-    }
+    const appId = entry.key.value === "0" ? 0 : parseCanonicalAppIdKey(entry.key.value);
+    if (appId === null || out.has(appId)) continue;
     if (!entry.block) continue;
 
     const nameEntry = findEntry(tokens, entry.block.from, entry.block.to, "name");

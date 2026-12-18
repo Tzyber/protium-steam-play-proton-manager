@@ -1,6 +1,6 @@
 // localconfig.vdf (pro steam-account): startoptionen lesen + aktiven user finden (geschrieben wird in rust, vdf_patch.rs).
 import { errText } from "./errtext.js";
-import { isCanonicalAccountId, parseSafeAppId } from "./guards.js";
+import { isCanonicalAccountId, parseCanonicalAppIdKey } from "./guards.js";
 import { paths } from "./paths.js";
 import type { FileSystem } from "./ports.js";
 import { childKeys, getVdfChildFieldValues, getVdfValue } from "./vdfRead.js";
@@ -27,8 +27,8 @@ export function readAppFields(localConfigText: string): {
   const launchOptions = new Map<number, string>();
   const lastPlayed = new Map<number, string>();
   for (const [key, fields] of values) {
-    const appId = parseSafeAppId(key);
-    if (appId === null || String(appId) !== key) continue;
+    const appId = parseCanonicalAppIdKey(key);
+    if (appId === null) continue;
     const launch = fields.get("LaunchOptions");
     if (launch !== undefined) launchOptions.set(appId, launch);
     const played = fields.get("LastPlayed");
@@ -62,8 +62,8 @@ export function readAppNames(
   if (requested.size === 0) return result;
   const { values } = getVdfChildFieldValues(localConfigText, APPS_PATH, ["name"]);
   for (const [key, fields] of values) {
-    const appId = parseSafeAppId(key);
-    if (appId === null || String(appId) !== key || !requested.has(appId)) continue;
+    const appId = parseCanonicalAppIdKey(key);
+    if (appId === null || !requested.has(appId)) continue;
     const name = fields.get("name");
     if (name && name.trim() !== "") result.set(appId, name);
   }

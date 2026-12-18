@@ -57,6 +57,32 @@ export function scanResultWithGame(overrides: Partial<ScanResult> = {}): ScanRes
   return scanResult({ games: [game()], ...overrides });
 }
 
+/** Rohergebnis von `scanLocal` (`ScanResult` ohne `steamRoot`), wie es der
+ *  scanStore bekommt. Der typ steht strukturell und nicht als
+ *  `ReturnType<typeof scanLocal>`, damit diese datei ohne produktions-importe
+ *  auskommt und in `vi.hoisted`-blöcken zyklenfrei lädt. */
+export function localScanResult(
+  result: ScanResult = scanResultWithGame(),
+): Omit<ScanResult, "steamRoot"> {
+  return {
+    libraries: result.libraries,
+    games: result.games,
+    compatToolsInstalled: result.compatToolsInstalled,
+    builtinProtonsInstalled: result.builtinProtonsInstalled,
+    runtimesInstalled: result.runtimesInstalled,
+    defaultCompatTool: result.defaultCompatTool,
+    compatConfigStatus: result.compatConfigStatus,
+    launchConfigStatus: result.launchConfigStatus,
+    manifestCounts: result.manifestCounts,
+    compatToolCounts: result.compatToolCounts,
+    steamUserId: result.steamUserId,
+    warnings: result.warnings,
+    skippedLibraries: result.skippedLibraries,
+    cleanupUnsafeLibraries: result.cleanupUnsafeLibraries,
+    blockedAppIds: [],
+  };
+}
+
 /** Backend-Snapshot, wie ihn `discover_steam_environment` im Normalfall
  *  liefert: generation 1, eine library, die die wurzel enthält. */
 export function environment(overrides: Partial<EnvironmentSnapshot> = {}): EnvironmentSnapshot {

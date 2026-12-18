@@ -4,7 +4,14 @@ import type { EnvironmentSnapshot, PrefixVersion } from "../../src/core/ports";
 import type { scanLocal } from "../../src/core/scan/local";
 import type { enrichProtondb } from "../../src/core/scan/protondb";
 import { setLocale } from "../../src/ui/i18n";
-import { deferred, environment, game, scanResult, scanResultWithGame } from "../support/factories";
+import {
+  deferred,
+  environment,
+  game,
+  localScanResult,
+  scanResult,
+  scanResultWithGame,
+} from "../support/factories";
 
 const {
   mockDiscoverEnvironment,
@@ -48,26 +55,6 @@ import { useCleanupStore } from "../../src/ui/stores/cleanupStore";
 import { useLibraryStore } from "../../src/ui/stores/libraryStore";
 import { useScanStore } from "../../src/ui/stores/scanStore";
 
-function fakeLocalResult(result = scanResultWithGame()): Awaited<ReturnType<typeof scanLocal>> {
-  return {
-    libraries: result.libraries,
-    games: result.games,
-    compatToolsInstalled: result.compatToolsInstalled,
-    builtinProtonsInstalled: result.builtinProtonsInstalled,
-    runtimesInstalled: result.runtimesInstalled,
-    defaultCompatTool: result.defaultCompatTool,
-    compatConfigStatus: result.compatConfigStatus,
-    launchConfigStatus: result.launchConfigStatus,
-    manifestCounts: result.manifestCounts,
-    compatToolCounts: result.compatToolCounts,
-    steamUserId: result.steamUserId,
-    warnings: result.warnings,
-    skippedLibraries: result.skippedLibraries,
-    cleanupUnsafeLibraries: result.cleanupUnsafeLibraries,
-    blockedAppIds: [],
-  };
-}
-
 describe("scanStore.runScan", () => {
   beforeEach(() => {
     setActivePinia(createPinia());
@@ -78,7 +65,7 @@ describe("scanStore.runScan", () => {
     mockReadPrefixVersions.mockReset();
     mockReadPrefixVersions.mockResolvedValue([]);
     mockScanLocal.mockReset();
-    mockScanLocal.mockResolvedValue(fakeLocalResult());
+    mockScanLocal.mockResolvedValue(localScanResult());
     mockEnrichProtondb.mockReset();
     mockEnrichProtondb.mockResolvedValue();
   });
@@ -112,7 +99,7 @@ describe("scanStore.runScan", () => {
     await vi.waitFor(() => expect(mockScanLocal).toHaveBeenCalledTimes(1));
     expect(store.scanPhase).toBe("scanning-library");
 
-    local.resolve(fakeLocalResult());
+    local.resolve(localScanResult());
     await run;
     expect(store.status).toBe("done");
     expect(store.scanPhase).toBe("idle");
@@ -140,7 +127,7 @@ describe("scanStore.runScan", () => {
 
   it("erfolgreicher scan schneidet die filter-auswahl auf das inventar zu", async () => {
     mockScanLocal.mockResolvedValue(
-      fakeLocalResult(scanResult({ games: [game({ library: "/kept", compatTool: "installed" })] })),
+      localScanResult(scanResult({ games: [game({ library: "/kept", compatTool: "installed" })] })),
     );
     const lib = useLibraryStore();
     lib.libraries = ["/gone", "/kept"];
@@ -156,7 +143,7 @@ describe("scanStore.runScan", () => {
 
   it("unvollständiger scan lässt die filter-auswahl stehen", async () => {
     mockScanLocal.mockResolvedValue(
-      fakeLocalResult(
+      localScanResult(
         scanResult({
           games: [game({ library: "/kept", compatTool: "installed" })],
           skippedLibraries: [{ path: "/missing", reason: "path-missing" }],
@@ -182,7 +169,7 @@ describe("scanStore.runScan", () => {
     // das gate ist "nicht unvollständig": limited läuft mit, weil das inventar
     // aus result.games kommt, derselben quelle wie die chips.
     mockScanLocal.mockResolvedValue(
-      fakeLocalResult(
+      localScanResult(
         scanResult({
           games: [game({ library: "/kept", compatTool: "installed" })],
           launchConfigStatus: "ambiguous",
@@ -215,7 +202,7 @@ describe("scanStore.runScan", () => {
   });
 
   it("leerer vollständiger scan entfernt die filter-auswahl", async () => {
-    mockScanLocal.mockResolvedValue(fakeLocalResult(scanResult({ games: [] })));
+    mockScanLocal.mockResolvedValue(localScanResult(scanResult({ games: [] })));
     const lib = useLibraryStore();
     lib.libraries = ["/gone"];
     lib.compatTools = ["old"];
@@ -264,7 +251,7 @@ describe("scanStore.runScan", () => {
   });
 
   it("gescheiterter rescan verwirft das alte ergebnis", async () => {
-    mockScanLocal.mockResolvedValue(fakeLocalResult());
+    mockScanLocal.mockResolvedValue(localScanResult());
     const store = useScanStore();
     await store.runScan();
     expect(store.result).not.toBeNull();
@@ -295,7 +282,7 @@ describe("scanStore.runScan", () => {
     const store = useScanStore();
 
     const run = store.runScan();
-    local.resolve(fakeLocalResult());
+    local.resolve(localScanResult());
     await run;
 
     expect(store.status).toBe("done");
@@ -416,13 +403,13 @@ describe("scanStore.runScan", () => {
     const oldRun = store.runScan();
     await vi.waitFor(() => expect(mockScanLocal).toHaveBeenCalledTimes(1));
     const newRun = store.runScan();
-    oldLocal.resolve(fakeLocalResult(scanResultWithGame({ steamRoot: "/old" })));
+    oldLocal.resolve(localScanResult(scanResultWithGame({ steamRoot: "/old" })));
     await oldRun;
 
     expect(store.result).toBeNull();
     expect(store.status).toBe("scanning");
 
-    newLocal.resolve(fakeLocalResult(scanResultWithGame({ steamRoot: "/new" })));
+    newLocal.resolve(localScanResult(scanResultWithGame({ steamRoot: "/new" })));
     await newRun;
     expect(store.result?.steamRoot).toBe("/home/u/.steam");
   });
@@ -444,7 +431,7 @@ describe("scanStore.runScan", () => {
     expect(store.error).toBeNull();
     expect(store.elapsedMs).toBe(0);
 
-    newLocal.resolve(fakeLocalResult());
+    newLocal.resolve(localScanResult());
     await newRun;
   });
 
@@ -529,7 +516,7 @@ describe("scanStore.runScan", () => {
   it("null spiele starten keinen nachlauf und schließen reststatus sofort", async () => {
     const empty = scanResultWithGame();
     empty.games = [];
-    mockScanLocal.mockResolvedValue(fakeLocalResult(empty));
+    mockScanLocal.mockResolvedValue(localScanResult(empty));
     const store = useScanStore();
 
     await store.runScan();
@@ -563,7 +550,7 @@ describe("scanStore.runScan", () => {
         }),
       ],
     });
-    mockScanLocal.mockResolvedValueOnce(fakeLocalResult(first));
+    mockScanLocal.mockResolvedValueOnce(localScanResult(first));
     await store.runScan();
     expect(store.scanDiff?.state).toBe("baseline");
     expect(store.scanDiff?.changes).toEqual([]);
@@ -578,7 +565,7 @@ describe("scanStore.runScan", () => {
         }),
       ],
     });
-    mockScanLocal.mockResolvedValueOnce(fakeLocalResult(second));
+    mockScanLocal.mockResolvedValueOnce(localScanResult(second));
     await store.runScan();
     expect(store.scanDiff?.state).toBe("compared");
     expect(store.scanDiff?.changes).toEqual([
@@ -599,7 +586,7 @@ describe("scanStore.runScan", () => {
       .mockReturnValueOnce(firstMeta.promise)
       .mockReturnValueOnce(secondMeta.promise);
     mockScanLocal.mockResolvedValue(
-      fakeLocalResult(
+      localScanResult(
         scanResult({
           games: [
             game({
@@ -671,7 +658,7 @@ describe("scanStore.runScan", () => {
 
     mockReadPrefixVersions.mockClear();
     mockScanLocal.mockResolvedValueOnce(
-      fakeLocalResult(
+      localScanResult(
         scanResult({
           games: [game({ appId: 42 })],
           launchConfigStatus: "ambiguous",
@@ -685,7 +672,7 @@ describe("scanStore.runScan", () => {
 
   it("behält vorhandene ProtonDB-Tiers über Rescans bei, bis Enrichment sie ersetzt", async () => {
     mockScanLocal.mockResolvedValueOnce(
-      fakeLocalResult(scanResult({ games: [game({ appId: 620, protonDb: null })] })),
+      localScanResult(scanResult({ games: [game({ appId: 620, protonDb: null })] })),
     );
     mockEnrichProtondb.mockImplementationOnce(async (_ports, games) => {
       if (games[0]) games[0].protonDb = { tier: "gold", confidence: "strong" };
@@ -697,7 +684,7 @@ describe("scanStore.runScan", () => {
 
     const pendingEnrich = deferred<void>();
     mockScanLocal.mockResolvedValueOnce(
-      fakeLocalResult(scanResult({ games: [game({ appId: 620, protonDb: null })] })),
+      localScanResult(scanResult({ games: [game({ appId: 620, protonDb: null })] })),
     );
     mockEnrichProtondb.mockReturnValueOnce(pendingEnrich.promise);
 
@@ -710,7 +697,7 @@ describe("scanStore.runScan", () => {
 
   it("lässt ein im Rescan neu erschienenes Spiel bis zum Enrichment unbekannt", async () => {
     mockScanLocal.mockResolvedValueOnce(
-      fakeLocalResult(scanResult({ games: [game({ appId: 620, protonDb: null })] })),
+      localScanResult(scanResult({ games: [game({ appId: 620, protonDb: null })] })),
     );
     mockEnrichProtondb.mockImplementationOnce(async (_ports, games) => {
       if (games[0]) games[0].protonDb = { tier: "gold", confidence: "strong" };
@@ -721,7 +708,7 @@ describe("scanStore.runScan", () => {
 
     const pendingEnrich = deferred<void>();
     mockScanLocal.mockResolvedValueOnce(
-      fakeLocalResult(
+      localScanResult(
         scanResult({
           games: [game({ appId: 620, protonDb: null }), game({ appId: 730, protonDb: null })],
         }),
@@ -788,7 +775,7 @@ describe("scanStore.runScan", () => {
     getSpy.mockImplementationOnce(() => firstHold.promise);
     mockScanLocal
       .mockResolvedValueOnce(
-        fakeLocalResult(
+        localScanResult(
           scanResult({
             steamRoot: "/stale-root",
             games: [game({ appId: 100, name: "Stale" })],
@@ -796,7 +783,7 @@ describe("scanStore.runScan", () => {
         ),
       )
       .mockResolvedValueOnce(
-        fakeLocalResult(
+        localScanResult(
           scanResult({
             steamRoot: "/fresh-root",
             games: [game({ appId: 200, name: "Fresh" })],

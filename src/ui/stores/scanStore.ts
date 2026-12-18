@@ -1,6 +1,10 @@
 import { defineStore } from "pinia";
 import { blocklistMappingNames } from "../../core/blocklist";
-import { explicitUsedByForNames, recomputeToolUsedBy } from "../../core/compatTools";
+import {
+  explicitUsedByForNames,
+  recomputeToolUsedBy,
+  steamUsableTools,
+} from "../../core/compatTools";
 import { parseError } from "../../core/errtext";
 import { hasExternalCompatdata } from "../../core/footprint";
 import type { PrefixVersion } from "../../core/ports";
@@ -101,7 +105,7 @@ export const useScanStore = defineStore("scan", {
           compatConfigStatus: result.compatConfigStatus,
           launchConfigStatus: result.launchConfigStatus,
           defaultCompatTool: result.defaultCompatTool,
-          compatToolsInstalled: result.compatToolsInstalled.filter((t) => t.steamUsable),
+          compatToolsInstalled: steamUsableTools(result.compatToolsInstalled),
           builtinProtonsInstalled: result.builtinProtonsInstalled,
         });
       }
