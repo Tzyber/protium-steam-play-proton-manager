@@ -1385,7 +1385,7 @@ fn s13_pax_size_override_haelt_stream_fuer_zweiten_eintrag_synchron() {
 }
 
 #[test]
-fn s13_pax_size_wird_bei_xglobal_und_old_format_verworfen() {
+fn s13_pax_desync_wird_fail_closed_verworfen() {
     for (tag, use_old_format) in [("xglobal-desync", false), ("old-ext-desync", true)] {
         let mut raw = Vec::new();
         append_tar_record(&mut raw, &directory_header("GE-Proton11-5-x86_64"), &[]);
@@ -1436,10 +1436,20 @@ fn s13_pax_size_wird_bei_xglobal_und_old_format_verworfen() {
 
         let (source, _destination) = raw_tar_gz_fixture(tag, &raw);
         let err = first_pass(&source, "GE-Proton11-5-x86_64", 1024 * 1024).unwrap_err();
-        assert!(
-            err.has_code(errcode::SIZE_LIMIT) && err.detail.contains("metadata"),
-            "{tag}: expected metadata size-limit-exceeded, got {err}"
-        );
+        if use_old_format {
+            assert!(
+                err.has_code(errcode::SIZE_LIMIT) && err.detail.contains("metadata"),
+                "{tag}: expected metadata size-limit-exceeded, got {err}"
+            );
+        } else {
+            // tar 0.4.47 lehnt den desync selbst ab, bevor unser metadaten-cap
+            // greift; beide ausgaenge sind fail-closed.
+            assert!(
+                err.has_code(errcode::UNREADABLE)
+                    && err.detail.contains("pax global extensions entry"),
+                "{tag}: expected the tar desync rejection, got {err}"
+            );
+        }
         let _ = fs::remove_dir_all(source.parent().unwrap());
     }
 }
