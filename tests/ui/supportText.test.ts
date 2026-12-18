@@ -1,7 +1,9 @@
+import { createPinia, setActivePinia } from "pinia";
 import { afterEach, describe, expect, it } from "vitest";
 import { projectSupportFacts, type SupportInput } from "../../src/core/support.js";
 import type { ScanResult } from "../../src/core/types.js";
 import { setLocale } from "../../src/ui/i18n/index.js";
+import { useCleanupStore } from "../../src/ui/stores/cleanupStore.js";
 import { formatSupportFacts } from "../../src/ui/supportText.js";
 import { customTool, portal2, scanResult } from "../support/factories";
 
@@ -139,28 +141,50 @@ describe("formatSupportFacts", () => {
     },
   );
   it.each([
-    ["de", "Scan-Abdeckung: vollständig", "Bereinigung: gesperrt"],
-    ["en", "Scan coverage: complete", "Cleanup: blocked"],
+    [
+      "de",
+      "Scan-Abdeckung: vollständig [lokaler Scan]",
+      "Bereinigung blockiert: Wine-Prefixe [vorhandener Anzeigestand]",
+      "Bereinigung: gesperrt",
+    ],
+    [
+      "en",
+      "Scan coverage: complete [local scan]",
+      "Cleanup blocked: Wine-Prefixes [existing displayed state]",
+      "Cleanup: blocked",
+    ],
   ] as const)(
-    "lässt einen vollständigen Scan trotz gesperrtem Cleanup vollständig und nennt die Sperre separat in %s",
-    (locale, complete, blocked) => {
+    "nennt die cleanup-sperre des stores genau einmal und lässt das library-verdict vollständig in %s",
+    (locale, complete, blockedLine, separateStateLine) => {
       setLocale(locale);
+      setActivePinia(createPinia());
+      const cleanup = useCleanupStore();
+      cleanup.shortcutUnreadable = true;
       const currentGame = portal2();
       const facts = projectSupportFacts({
         game: currentGame,
         result: result({ games: [currentGame] }),
-        cleanup: { coverageState: "blocked" },
+        cleanup: {
+          scanning: cleanup.scanning,
+          trashScanning: cleanup.trashScanning,
+          prefixUnavailable: cleanup.prefixUnavailable,
+          shaderUnavailable: cleanup.shaderUnavailable,
+          trashUnavailable: cleanup.trashUnavailable,
+          coverageState: cleanup.coverageState,
+          incompleteDeletionsCount: cleanup.incompleteDeletions.length,
+          incompleteDeletionsUnreadable: cleanup.incompleteDeletionsUnreadable.length > 0,
+        },
       });
 
+      expect(cleanup.coverageState).toBe("blocked");
       expect(facts.scanCoverage).toBe("complete");
-      const text = formatSupportFacts(facts, "0.7.1");
-      expect(text).toContain(complete);
-      expect(text).toContain(blocked);
-      expect(text).not.toContain(
-        locale === "de"
-          ? "kein Befund im vorhandenen Anzeigestand"
-          : "no findings in the displayed state",
-      );
+      const lines = formatSupportFacts(facts, "0.7.1").split("\n");
+      expect(lines).toContain(complete);
+      expect(lines).toContain(blockedLine);
+      expect(
+        lines.filter((line) => line.startsWith(blockedLine.slice(0, blockedLine.indexOf(":")))),
+      ).toHaveLength(1);
+      expect(lines).not.toContain(separateStateLine);
     },
   );
 });

@@ -75,7 +75,7 @@ export const en = {
     coverageConfiguration: "steam configuration",
     coverageCleanupUnchecked: "cleanup: not checked",
     coverageCleanupComplete: "cleanup: complete",
-    coverageCleanupBlocked: "cleanup: limited",
+    coverageCleanupBlocked: "cleanup: blocked",
     coverageProtonDbBreaker:
       "ProtonDB lookups stopped after repeated failures for this scan (cached tiers remain active).",
     coverageCompatConfig: "compatibility mapping",
@@ -638,7 +638,6 @@ export const en = {
     cleanupNoFindings:
       "Cleanup: no findings in the displayed state (no blockade, no incomplete deletion; freshness and clearance unknown)",
     cleanupUnchecked: "Cleanup: not checked in this session",
-    cleanupBlockedState: "Cleanup: blocked",
     anonymized:
       "Game names and paths are omitted. Steam libraries and tool names outside the allowlist rules are shown as aliases.",
     unknown: "unknown",
