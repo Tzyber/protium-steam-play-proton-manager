@@ -82,6 +82,7 @@ export const useCleanupStore = defineStore("cleanup", {
     trashUnknown: [] as string[],
     trashLibraries: [] as TrashLibraryStatus[],
     trashScanning: false,
+    trashScanCompleted: false,
     /** fehler des letzten orphan-scans; trägt die löschsperre
      *  (`orphanDeleteBlocked`), anders als löschfehler in `orphanError`. */
     _orphanScanErrorSource: null as OrphanErrorSource | null,
@@ -157,7 +158,7 @@ export const useCleanupStore = defineStore("cleanup", {
     /** dreiwertiger cleanup-abdeckungszustand für panel und support-bericht (INV-2). */
     coverageState(): CleanupCoverageState {
       if (this.blockedFlags.any) return "blocked";
-      return this.orphanScanCompleted ? "complete" : "unchecked";
+      return this.orphanScanCompleted && this.trashScanCompleted ? "complete" : "unchecked";
     },
     /** Löschsperre je Orphan-Bereich: gemeinsame Basis plus typ-genauer Beleg. */
     orphanDeleteBlocked(s): (type: OrphanEntry["type"]) => boolean {
@@ -210,6 +211,7 @@ export const useCleanupStore = defineStore("cleanup", {
       this.trashUnknown = [];
       this.trashLibraries = [];
       this.trashScanning = false;
+      this.trashScanCompleted = false;
       this.trashError = null;
       this._trashScanError = null;
     },

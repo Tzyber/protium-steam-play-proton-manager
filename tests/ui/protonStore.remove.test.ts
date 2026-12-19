@@ -2,7 +2,7 @@
 // biome-ignore assist/source/organizeImports: mock-registrierung muss vor den modul-importen laufen (T-08)
 import { fakeScanResult, mockHttpGet, mockInstallGeProton, release } from "./protonStore.preamble";
 import { MOCK_TOKEN_TTL_MS } from "../support/mockTokenTtl";
-import { customTool } from "../support/factories";
+import { customTool, game } from "../support/factories";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { tauriPorts } from "../../src/core/adapters/tauri";
@@ -307,6 +307,59 @@ describe("protonStore.remove", () => {
     const msg = useConfirmStore().pending?.message ?? "";
     expect(msg).toContain("Prefixes mit diesem Stand: nicht gemessen");
     expect(msg).not.toContain("Prefixes mit diesem Stand: 0");
+    useConfirmStore().cancel();
+  });
+
+  it("zählt beim Entfernen eines nutzbaren GE-Tools Prefixe ohne Shadowing durch vorgeschaltete unbrauchbare Ordner", async () => {
+    setLocale("de");
+    const scan = useScanStore();
+    const shadow = customTool("GE-Proton9-27-v", {
+      internalName: "OtherBroken",
+      displayName: "OtherBroken",
+      steamUsable: false,
+    });
+    const tool = customTool("GE-Proton9-27", {
+      internalName: "GE-Proton9-27-v",
+      steamUsable: true,
+    });
+    scan.result = {
+      ...fakeScanResult(),
+      games: [game({ appId: 101, library: "/root" })],
+      compatToolsInstalled: [shadow, tool],
+    };
+    scan.prefixMetaStatus = "ready";
+    scan.prefixMetaByAppId = {
+      101: { appId: 101, library: "/root", state: "ok", version: "GE-Proton9-27-v" },
+    };
+    const store = useProtonStore();
+
+    await store.remove(tool);
+    const msg = useConfirmStore().pending?.message ?? "";
+    expect(msg).toContain("Prefixes mit diesem Stand: 1");
+    useConfirmStore().cancel();
+  });
+
+  it("zählt beim Entfernen eines unbrauchbaren User-GE-Ordners passende toolDir-Prefixe weiterhin mit", async () => {
+    setLocale("de");
+    const scan = useScanStore();
+    const unusableTool = customTool("GE-Proton9-27", {
+      sizeBytes: 1000,
+      steamUsable: false,
+    });
+    scan.result = {
+      ...fakeScanResult(),
+      games: [game({ appId: 101, library: "/root" })],
+      compatToolsInstalled: [unusableTool],
+    };
+    scan.prefixMetaStatus = "ready";
+    scan.prefixMetaByAppId = {
+      101: { appId: 101, library: "/root", state: "ok", toolDir: "GE-Proton9-27" },
+    };
+    const store = useProtonStore();
+
+    await store.remove(unusableTool);
+    const msg = useConfirmStore().pending?.message ?? "";
+    expect(msg).toContain("Prefixes mit diesem Stand: 1");
     useConfirmStore().cancel();
   });
 

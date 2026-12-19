@@ -727,6 +727,7 @@ describe("scanStore.runScan", () => {
   it("setzt veraltete Cleanup-Flags beim neuen Library-Scan auf unchecked zurück", async () => {
     const cleanup = useCleanupStore();
     cleanup.orphanScanCompleted = true;
+    cleanup.trashScanCompleted = true;
     cleanup.shortcutUnreadable = true;
     expect(cleanup.coverageState).toBe("blocked");
 
@@ -734,6 +735,7 @@ describe("scanStore.runScan", () => {
     await store.runScan();
 
     expect(cleanup.shortcutUnreadable).toBe(false);
+    expect(cleanup.trashScanCompleted).toBe(false);
     expect(cleanup.coverageState).toBe("unchecked");
   });
 

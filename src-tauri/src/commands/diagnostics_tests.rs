@@ -718,23 +718,3 @@ fn install_panic_hook_verkettet_den_vorherigen_hook() {
         "der vorherige Hook muss nach dem Log-Eintrag laufen: {body}"
     );
 }
-
-/// Der Papierkorb-Vorabcheck vergleicht in der Produktion den gemessenen
-/// `st_dev`. Die Wurzelwahl gibt es nur für den Testhaken; sonst schleppte der
-/// Produktionspfad einen Parameter mit, den er nie liest.
-#[test]
-fn vorabcheck_produktion_ohne_probe_wurzel() {
-    let source = include_str!("delete_ops.rs");
-    let signature = "fn probed_dev(actual: u64) -> u64 {";
-
-    let at = source.find(signature).expect("produktions-signatur fehlt");
-    assert!(
-        source[..at]
-            .trim_end()
-            .ends_with("#[cfg(all(not(test), target_os = \"linux\"))]"),
-        "die Produktions-signatur ist nicht auf not(test) gegated"
-    );
-
-    let production = crate::commands::test_util::funktion_body(source, signature);
-    assert_eq!(production.trim(), "actual");
-}

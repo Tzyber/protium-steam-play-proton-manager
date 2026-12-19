@@ -38,6 +38,7 @@ interface TrashStore {
   trashUnknown: string[];
   trashLibraries: TrashLibraryStatus[];
   trashScanning: boolean;
+  trashScanCompleted: boolean;
   trashError: string | null;
   restoring: Set<string>;
   /** true, solange ein Scanfehler oder ein Löschrest das Löschen sperrt
@@ -88,12 +89,17 @@ export async function scanTrash(store: TrashStore): Promise<void> {
       store.setTrashScanError(t("cleanup.trashUnreadable", { paths: unreadable.join(", ") }));
     }
 
-    if (entries.length === 0) return;
+    if (entries.length === 0) {
+      // Bei unreadable gewinnt blockedFlags.any; leerer Papierkorb zählt als geprüft.
+      store.trashScanCompleted = true;
+      return;
+    }
 
     const paths = entries.map((e) => e.path);
     const sizes = await ports.system.batchDirSizes(paths);
     if (!isCurrent()) return;
     attachSizes(store.trash, sizes);
+    if (isCurrent()) store.trashScanCompleted = true;
   } catch (e) {
     logError("Papierkorb-Scan fehlgeschlagen", e);
     if (isCurrent()) store.setTrashScanError(formatError(e));

@@ -1,5 +1,6 @@
 import { defineStore } from "pinia";
 import { EXTRACT_TEMP_PREFIX } from "../../core/compat";
+import { steamUsableTools } from "../../core/compatTools";
 import { ProtiumError } from "../../core/errors";
 import { errText, parseError } from "../../core/errtext";
 import { type FetchSource, fetchReleases, installRelease } from "../../core/geproton";
@@ -339,7 +340,7 @@ export const useProtonStore = defineStore("proton", {
           const evidence = countPrefixesForTool(
             scan.result?.games ?? [],
             scan.prefixMetaByAppId,
-            scan.result?.compatToolsInstalled ?? [],
+            steamUsableTools(scan.result?.compatToolsInstalled ?? []),
             scan.result?.builtinProtonsInstalled ?? [],
             tool,
             scan.prefixMetaStatus === "ready",

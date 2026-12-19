@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import { steamUsableTools } from "../../core/compatTools";
 import { isManagedGeName } from "../../core/geprotonNames";
 import { countPrefixesForTool } from "../../core/prefixDrift";
 import type { CompatTool } from "../../core/types";
@@ -82,7 +83,7 @@ function prefixCountText(tt: CompatTool): string {
   const evidence = countPrefixesForTool(
     scan.games ?? [],
     scan.prefixMetaByAppId ?? {},
-    proton.installedTools,
+    steamUsableTools(proton.installedTools),
     scan.builtinProtons ?? [],
     tt,
     scan.prefixMetaStatus === "ready",
@@ -244,7 +245,7 @@ const statusLine = computed(() => {
           {{ proton.removeError }}
         </div>
         <ul v-if="proton.installedTools.length" class="list" :aria-busy="proton.loading">
-          <li v-for="tt in proton.installedTools" :key="`${tt.source}:${tt.name}`">
+          <li v-for="(tt, idx) in proton.installedTools" :key="`${tt.source}:${tt.name}:${tt.internalName}:${idx}`">
             <div class="row">
               <div class="rmain">
                 <div class="rname">

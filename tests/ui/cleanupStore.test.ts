@@ -18,6 +18,7 @@ import {
   setOrphanDirs,
   setTextFile,
   STEAM_ROOT,
+  trashListing,
 } from "../support/cleanupStoreMocks";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -480,8 +481,13 @@ describe("cleanupStore scan, gates & cache", () => {
 
     expect(store.coverageState).toBe("unchecked");
 
-    // 0 Orphans -> normaler Frühabbruch zählt als abgeschlossen
+    // 0 Orphans -> erst mit abgeschlossenem Papierkorb-Scan wird coverageState complete
     await store.scanOrphans();
+    expect(store.orphanScanCompleted).toBe(true);
+    expect(store.coverageState).toBe("unchecked");
+
+    await store.scanTrash();
+    expect(store.trashScanCompleted).toBe(true);
     expect(store.coverageState).toBe("complete");
 
     // Stale Flags werden bei neuem Scan zurückgesetzt
@@ -489,6 +495,48 @@ describe("cleanupStore scan, gates & cache", () => {
     expect(store.coverageState).toBe("blocked");
 
     store.resetForLibraryScan();
+    expect(store.coverageState).toBe("unchecked");
+    expect(store.orphanScanCompleted).toBe(false);
+    expect(store.trashScanCompleted).toBe(false);
+  });
+
+  it("wechselt bei fehlerhaftem oder unlesbarem scanTrash direkt auf blocked und ignoriert veraltete Läufe", async () => {
+    const scanStore = useScanStore();
+    scanStore.result = fakeScan();
+    const store = useCleanupStore();
+
+    await store.scanOrphans();
+    expect(store.coverageState).toBe("unchecked");
+
+    // Unlesbarer Papierkorb sperrt direkt von unchecked -> blocked
+    seedTrashEntries([], { error: new Error("unreadable: EACCES") });
+    await store.scanTrash();
+    expect(store.coverageState).toBe("blocked");
+
+    // Fehlgeschlagener Papierkorb-Scan (Größenmessung schlägt fehl) -> direkt blocked
+    store.resetForLibraryScan();
+    await store.scanOrphans();
+    expect(store.coverageState).toBe("unchecked");
+    seedTrashEntries([fakeTrashEntry()]);
+    mockBatchDirSizes.mockRejectedValueOnce(new Error("io failed"));
+    await store.scanTrash();
+    expect(store.trashScanCompleted).toBe(false);
+    expect(store.coverageState).toBe("blocked");
+
+    // Veralteter scanTrash()-Lauf (!isCurrent()) setzt trashScanCompleted nicht auf true
+    store.resetForLibraryScan();
+    const pendingTrash = deferred<ReturnType<typeof trashListing>>();
+    mockListTrashEntries.mockReturnValueOnce(pendingTrash.promise);
+    const staleTrashScan = store.scanTrash();
+    await vi.waitFor(() => expect(mockListTrashEntries).toHaveBeenCalled());
+
+    store.resetForLibraryScan();
+    await store.scanOrphans();
+    expect(store.coverageState).toBe("unchecked");
+
+    pendingTrash.resolve(trashListing([]));
+    await staleTrashScan;
+    expect(store.trashScanCompleted).toBe(false);
     expect(store.coverageState).toBe("unchecked");
   });
 

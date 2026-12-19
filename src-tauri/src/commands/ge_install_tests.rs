@@ -1123,3 +1123,54 @@ fn registry_entry_cleared_when_guard_drops_during_unwind() {
     let (_next, _next_guard) = RegisteredDownload::register(&registry, "dl-after-panic")
         .expect("registry muss nach Unwind wieder frei sein");
 }
+
+#[cfg(unix)]
+fn assert_open_downloads_eacces(
+    root: &Path,
+    locked_dir: &Path,
+    cache_dir: &Path,
+    expected_detail: &str,
+) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(locked_dir, fs::Permissions::from_mode(0o500)).unwrap();
+    let eacces_active = fs::create_dir(locked_dir.join("probe")).is_err();
+
+    let result = if eacces_active {
+        Some(open_downloads_directory(cache_dir))
+    } else {
+        None
+    };
+
+    fs::set_permissions(locked_dir, fs::Permissions::from_mode(0o700)).unwrap();
+    let _ = fs::remove_dir_all(root);
+    let Some(result) = result else {
+        // root umgeht den rechtecheck des kernels; der EACCES-fall ist dann
+        // nicht herstellbar.
+        return;
+    };
+    let error = result.expect_err("fehler erwartet");
+    assert!(error.has_code(errcode::PERMISSION_DENIED), "{error}");
+    assert!(
+        error.detail.contains(expected_detail),
+        "erwarteter Fehlerzweig ({expected_detail}) nicht getroffen: {error}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn open_downloads_directory_meldet_eacces_bei_cache_anlage_als_permission_denied() {
+    let root = std::env::temp_dir().join(format!("test-ge-cache-eacces-{}", random_suffix()));
+    let parent = root.join("parent");
+    let cache_dir = parent.join("cache");
+    fs::create_dir_all(&parent).unwrap();
+    assert_open_downloads_eacces(&root, &parent, &cache_dir, "create app cache dir");
+}
+
+#[cfg(unix)]
+#[test]
+fn open_downloads_directory_meldet_eacces_bei_downloads_anlage_als_permission_denied() {
+    let root = std::env::temp_dir().join(format!("test-ge-downloads-eacces-{}", random_suffix()));
+    let cache_dir = root.join("cache");
+    fs::create_dir_all(&cache_dir).unwrap();
+    assert_open_downloads_eacces(&root, &cache_dir, &cache_dir, "create downloads dir");
+}

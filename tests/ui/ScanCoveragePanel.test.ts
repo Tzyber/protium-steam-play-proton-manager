@@ -256,7 +256,7 @@ describe("ScanCoveragePanel: Karten aus der Gruppenliste", () => {
     expect(items[2]).toContain(formatLibraryReason("read-failed"));
   });
 
-  it("zeigt ohne Cleanup-Lauf 'not checked' bei unverändertem Library-Verdict complete", () => {
+  it("zeigt ohne Cleanup-Lauf 'not checked' bei unverändertem Library-Verdict complete", async () => {
     const scan = useScanStore();
     scan.result = scanResult({
       libraries: ["/home/u/.steam"],
@@ -273,13 +273,20 @@ describe("ScanCoveragePanel: Karten aus der Gruppenliste", () => {
       t("library.coverageCleanupUnchecked"),
     );
 
-    useCleanupStore().orphanScanCompleted = true;
-    return wrapper.vm.$nextTick().then(() => {
-      expect(wrapper.get(".coverage").classes()).toContain("coverage--complete");
-      expect(wrapper.get('[data-testid="coverage-cleanup"]').text()).toBe(
-        t("library.coverageCleanupComplete"),
-      );
-    });
+    const cleanup = useCleanupStore();
+    cleanup.orphanScanCompleted = true;
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get(".coverage").classes()).toContain("coverage--complete");
+    expect(wrapper.get('[data-testid="coverage-cleanup"]').text()).toBe(
+      t("library.coverageCleanupUnchecked"),
+    );
+
+    cleanup.trashScanCompleted = true;
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get(".coverage").classes()).toContain("coverage--complete");
+    expect(wrapper.get('[data-testid="coverage-cleanup"]').text()).toBe(
+      t("library.coverageCleanupComplete"),
+    );
   });
 
   it.each([

@@ -646,7 +646,7 @@ fn open_downloads_directory(cache_dir: &Path) -> Result<(fs::File, (u64, u64)), 
     // ueber dieselbe private Anlage wie die uebrigen App-Verzeichnisse.
     crate::commands::scope::ensure_private_dir(cache_dir).map_err(|error| {
         errcode::AppError::with_detail(
-            errcode::code_for_io(&error),
+            errcode::code_for_write_io(&error),
             format!("create app cache dir: {error}"),
         )
     })?;
@@ -659,7 +659,7 @@ fn open_downloads_directory(cache_dir: &Path) -> Result<(fs::File, (u64, u64)), 
     let downloads_dir = cache_canon.join("downloads");
     crate::commands::scope::ensure_private_dir(&downloads_dir).map_err(|error| {
         errcode::AppError::with_detail(
-            errcode::code_for_io(&error),
+            errcode::code_for_write_io(&error),
             format!("create downloads dir: {error}"),
         )
     })?;

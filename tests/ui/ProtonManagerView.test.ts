@@ -249,6 +249,22 @@ describe("ProtonManagerView release install status", () => {
     expect(new Set(keys).size).toBe(2);
   });
 
+  it("unterscheidet doppelte system-ordnernamen im listen-key", () => {
+    const scan = useScanStore();
+    scan.result = scanResult({
+      compatToolsInstalled: [
+        { ...makeInstalledTool("Proton System"), source: "system", steamUsable: false },
+        { ...makeInstalledTool("Proton System"), source: "system", steamUsable: false },
+      ],
+    });
+
+    const wrapper = mountView();
+    const keys = installedListKeys(wrapper);
+
+    expect(keys).toHaveLength(2);
+    expect(new Set(keys).size).toBe(2);
+  });
+
   it("sperrt alle GE-entfernungen bei einer offenen dialog-reservierung", () => {
     const scan = useScanStore();
     const confirm = useConfirmStore();
@@ -564,6 +580,39 @@ describe("ProtonManagerView Prefix-Formatstand-Beleg (F4)", () => {
     const text = wrapper.get('[data-testid="tool-prefix-count"]').text();
     expect(text).toContain("nicht gemessen");
     expect(text).not.toContain(": 0");
+  });
+
+  it("ignoriert unbrauchbare Ordner beim Prefix-Zählen für gleichnamige nutzbare Tools", () => {
+    setLocale("de");
+    const scan = useScanStore();
+    scan.result = scanResult({
+      compatToolsInstalled: [
+        { ...makeInstalledTool("CustomProton"), source: "user", steamUsable: false },
+        {
+          ...makeInstalledTool("CustomProton"),
+          internalName: "Custom-1",
+          displayName: "Custom 1",
+          source: "system",
+          steamUsable: true,
+        },
+      ],
+      games: [
+        game({ appId: 100, library: "/lib", compatTool: "default", compatToolSource: "default" }),
+      ],
+    });
+    scan.prefixMetaStatus = "ready";
+    scan.prefixMetaByAppId = {
+      100: { appId: 100, library: "/lib", state: "ok", version: "CustomProton" },
+    };
+
+    const wrapper = mountView();
+    const systemRow = wrapper
+      .findAll("#pm-panel-installed .list li")
+      .find((row) => row.text().includes("Custom 1"));
+    if (!systemRow) throw new Error("System-Tool-Zeile fehlt");
+    expect(systemRow.get('[data-testid="tool-prefix-count"]').text()).toContain(
+      "Prefixes mit diesem Stand: 1",
+    );
   });
 });
 

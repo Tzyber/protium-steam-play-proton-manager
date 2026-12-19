@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { BLOCKLIST, isManifestToolName } from "../../src/core/blocklist.js";
@@ -18,6 +18,7 @@ import { MAX_BINARY_VDF_DEPTH } from "../../src/core/shortcuts.js";
 import { formatDetail, formatError } from "../../src/ui/formatError.js";
 import { setLocale, t } from "../../src/ui/i18n/index.js";
 import { MAX_PENDING_DELETES } from "../../src/ui/stores/cleanupStore.js";
+import { TS_ONLY_ERROR_CODES } from "../support/tsOnlyErrorCodes.js";
 
 // Auflösung über den dateistandort statt über das arbeitsverzeichnis (T-11):
 // der testlauf darf nicht davon abhängen, aus welchem cwd vitest startet.
@@ -389,54 +390,12 @@ describe("TypeScript-/Rust-Spiegelwerte", () => {
   // Code aus CODE_KINDS, CODE_KEYS oder der i18n, ginge die Klasse verloren und
   // parseError fiele beim gespeicherten Rohstring der Scan-Warnungen still auf
   // "unknown" zurueck (Detail dann ohne Uebersetzung).
+  // Die Vollstaendigkeit gegen alle `src/`-Quellen pinnt
+  // `mirrored-ts-codes.source.test.ts` ausserhalb des Stryker-Laufs.
   it("haelt alle TS-only-Fehlercodes klassifiziert und uebersetzt (Q-03, C1)", () => {
-    const collectSrcFiles = (dir: string): string[] => {
-      const files: string[] = [];
-      for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        const full = join(dir, entry.name);
-        if (entry.isDirectory()) files.push(...collectSrcFiles(full));
-        else if (entry.name.endsWith(".ts") || entry.name.endsWith(".vue")) files.push(full);
-      }
-      return files;
-    };
-    const errcode = readFileSync(join(repo, "src-tauri/src/commands/errcode.rs"), "utf8");
-    const rustCodes = new Set(
-      [...errcode.matchAll(/pub\(crate\) const [A-Z0-9_]+: &str = "([a-z0-9-]+)";/g)].map(
-        (match) => match[1] ?? "",
-      ),
-    );
-    const derivedTsCodes = new Set<string>();
-    for (const file of collectSrcFiles(join(repo, "src"))) {
-      const content = readFileSync(file, "utf8");
-      for (const match of content.matchAll(
-        /new\s+ProtiumError\(\s*["'][a-z-]+["']\s*,\s*["']([a-z0-9-]+)["']/g,
-      )) {
-        const code = match[1];
-        if (code && !rustCodes.has(code)) derivedTsCodes.add(code);
-      }
-      for (const match of content.matchAll(/new\s+ManifestParseError\(\s*["']([a-z0-9-]+)["']/g)) {
-        const code = match[1];
-        if (code && !rustCodes.has(code)) derivedTsCodes.add(code);
-      }
-    }
-
-    const expected: Record<string, string> = {
-      "size-invalid": "incomplete",
-      "size-missing": "incomplete",
-      "manifest-missing-appstate": "unreadable",
-      "manifest-invalid-appid": "incomplete",
-      "manifest-invalid-vdf": "unreadable",
-      "vdf-limit": "unreadable",
-      "invalid-environment-snapshot": "unreadable",
-      "no-scan-result": "not-found",
-      "no-steam-account": "not-found",
-      "bulk-busy": "blocked",
-    };
-    expect([...derivedTsCodes].sort()).toEqual(Object.keys(expected).sort());
-
     for (const loc of ["de", "en"] as const) {
       setLocale(loc);
-      for (const [code, kind] of Object.entries(expected)) {
+      for (const [code, kind] of Object.entries(TS_ONLY_ERROR_CODES)) {
         expect(parseError(code).code, `Code ${code} fehlt in CODE_KINDS`).toBe(code);
         expect(parseError(code).kind, `Code ${code} hat die falsche Klasse`).toBe(kind);
 
