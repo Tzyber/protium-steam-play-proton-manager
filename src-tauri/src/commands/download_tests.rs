@@ -299,6 +299,43 @@ fn serve_once(announce: usize, send: usize) -> String {
     format!("http://{addr}/")
 }
 
+/// HTTP-stub mit `Transfer-Encoding: chunked` ohne `Content-Length`, damit
+/// `resp.content_length()` `None` bleibt und der streaming-loop selbst zählt.
+fn serve_chunked(chunk_sizes: &[usize]) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let chunk_sizes = chunk_sizes.to_vec();
+    thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let _ = stream.set_nodelay(true);
+            let mut buf = [0u8; 1024];
+            let _ = stream.read(&mut buf); // request ignorieren
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n");
+            let _ = stream.flush();
+            let mut sent_any = false;
+            for &len in &chunk_sizes {
+                if len == 0 {
+                    continue;
+                }
+                if sent_any {
+                    // pause trennt die chunks auf dem wire, damit on_progress
+                    // für den ersten chunk auslöst bevor der nächste das limit sprengt
+                    thread::sleep(std::time::Duration::from_millis(15));
+                }
+                let mut frame = format!("{len:x}\r\n").into_bytes();
+                frame.extend_from_slice(&vec![0xABu8; len]);
+                frame.extend_from_slice(b"\r\n");
+                let _ = stream.write_all(&frame);
+                let _ = stream.flush();
+                sent_any = true;
+            }
+            let _ = stream.write_all(b"0\r\n\r\n");
+            let _ = stream.flush();
+        }
+    });
+    format!("http://{addr}/")
+}
+
 /// HTTP-stub: kündigt `announce` bytes an, sendet nie einen body und hält
 /// die verbindung offen → der client hängt im body-read.
 fn serve_stalled(announce: usize) -> String {
@@ -384,6 +421,11 @@ async fn erfolg_berechnet_hash_und_behaelt_datei() {
     assert_eq!(artifact.hash.len(), 128); // sha512 hex = 128 zeichen
     assert!(artifact.file.metadata().unwrap().is_file());
     assert!(!dest.exists(), "erfolgsfall: downloadpfad muss anonym sein");
+    assert_eq!(
+        std::fs::read_dir(dest.parent().unwrap()).unwrap().count(),
+        0,
+        "download-verzeichnis muss leer bleiben"
+    );
     drop(artifact);
     let _ = std::fs::remove_dir_all(dest.parent().unwrap());
 }
@@ -404,6 +446,11 @@ async fn netzabbruch_raeumt_partielle_datei_auf() {
     .await;
     assert!(res.is_err(), "vorzeitiger EOF muss fehler sein");
     assert!(!dest.exists(), "partielle datei muss weg sein");
+    assert_eq!(
+        std::fs::read_dir(dest.parent().unwrap()).unwrap().count(),
+        0,
+        "download-verzeichnis muss leer bleiben"
+    );
     let _ = std::fs::remove_dir_all(dest.parent().unwrap());
 }
 
@@ -823,16 +870,17 @@ async fn content_length_ueber_limit_wird_abgelehnt() {
 #[tokio::test]
 async fn bytes_ueber_limit_raeumt_partielle_datei_auf() {
     let dest = tmp("sizecap-bytes");
-    // stub kündigt 16 bytes an, sendet 32, ohne content-length-check
-    // greift der byte-counter im streaming-loop (limit = 8)
-    let url = serve_once(16, 32);
+    // ohne Content-Length prüft allein der byte-counter im streaming-loop (limit = 8);
+    // der erste 6-byte-chunk muss on_progress((6, None)) auslösen, erst der zweite sprengt das limit.
+    let url = serve_chunked(&[6, 6]);
     let cancel = CancelSignal::new();
+    let mut progress = Vec::new();
     let res = download_stream(
         &url,
         dest.to_str().unwrap(),
         |_| true,
         &cancel,
-        |_, _| {},
+        |downloaded, content_length| progress.push((downloaded, content_length)),
         8, // kleines test-limit
     )
     .await;
@@ -841,7 +889,58 @@ async fn bytes_ueber_limit_raeumt_partielle_datei_auf() {
         res.as_ref().unwrap_err().has_code(errcode::SIZE_LIMIT),
         "fehler soll size-limit nennen: {res:?}"
     );
+    assert_eq!(
+        progress,
+        vec![(6, None)],
+        "erster chunk muss im streaming-loop ohne content-length gelaufen sein"
+    );
     assert!(!dest.exists(), "partielle datei muss weg sein");
+    assert_eq!(
+        std::fs::read_dir(dest.parent().unwrap()).unwrap().count(),
+        0,
+        "download-verzeichnis muss leer bleiben"
+    );
+    let _ = std::fs::remove_dir_all(dest.parent().unwrap());
+}
+
+#[tokio::test]
+async fn bytes_an_exaktem_limit_erlaubt_download() {
+    use std::io::{Seek, SeekFrom};
+
+    let dest = tmp("sizecap-exact");
+    // 4 + 4 == 8 pinnt `>` statt `>=` im streaming-loop (download.rs:356)
+    let url = serve_chunked(&[4, 4]);
+    let cancel = CancelSignal::new();
+    let mut progress = Vec::new();
+    let res = download_stream(
+        &url,
+        dest.to_str().unwrap(),
+        |_| true,
+        &cancel,
+        |downloaded, content_length| progress.push((downloaded, content_length)),
+        8,
+    )
+    .await;
+    assert!(
+        res.is_ok(),
+        "exakt max_bytes muss erfolgreich sein: {res:?}"
+    );
+    let mut artifact = res.unwrap();
+    assert_eq!(progress, vec![(4, None), (8, None)]);
+    assert_eq!(artifact.file.metadata().unwrap().len(), 8);
+    artifact.file.seek(SeekFrom::Start(0)).unwrap();
+    let mut bytes = Vec::new();
+    artifact.file.read_to_end(&mut bytes).unwrap();
+    assert_eq!(bytes, vec![0xABu8; 8]);
+    let expected_hash = crate::commands::fd::hex_lower(&Sha512::digest([0xABu8; 8]));
+    assert_eq!(artifact.hash, expected_hash);
+    assert!(!dest.exists(), "erfolgsfall: downloadpfad muss anonym sein");
+    assert_eq!(
+        std::fs::read_dir(dest.parent().unwrap()).unwrap().count(),
+        0,
+        "download-verzeichnis muss leer bleiben"
+    );
+    drop(artifact);
     let _ = std::fs::remove_dir_all(dest.parent().unwrap());
 }
 

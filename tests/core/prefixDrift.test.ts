@@ -290,6 +290,60 @@ describe("evaluatePrefixDrift", () => {
       reason: "effective-tool-unknown",
     });
   });
+
+  it.each(["default", "unknown"] as const)(
+    "liefert unknown wenn defaultCompatTool Sentinel %s ist",
+    (defaultCompatTool) => {
+      const res = evaluatePrefixDrift({
+        game: game({ appId: 620, compatTool: "default", compatToolSource: "default" }),
+        prefixMeta: meta({ toolDir: "GE-Proton9-27" }),
+        compatConfigStatus: "available",
+        launchConfigStatus: "available",
+        defaultCompatTool,
+        compatToolsInstalled: [GE_9_27],
+        builtinProtonsInstalled: [],
+      });
+
+      expect(res).toEqual({
+        status: "unknown",
+        observedLabel: "GE-Proton9-27",
+        observedToolId: "GE-Proton9-27",
+        reason: "effective-tool-unknown",
+      });
+    },
+  );
+
+  it.each([
+    { compatTool: "", compatToolSource: "explicit" as const, defaultCompatTool: null },
+    { compatTool: "default", compatToolSource: "explicit" as const, defaultCompatTool: null },
+    { compatTool: "unknown", compatToolSource: "explicit" as const, defaultCompatTool: null },
+    { compatTool: "default", compatToolSource: "default" as const, defaultCompatTool: "" },
+    {
+      compatTool: "unknown",
+      compatToolSource: "unavailable" as const,
+      defaultCompatTool: "GE-Proton9-27",
+    },
+  ])(
+    "liefert unknown fuer leere oder nicht wirksame Tool-Konfiguration ($compatToolSource / $compatTool / $defaultCompatTool)",
+    ({ compatTool, compatToolSource, defaultCompatTool }) => {
+      const res = evaluatePrefixDrift({
+        game: game({ appId: 620, compatTool, compatToolSource }),
+        prefixMeta: meta({ toolDir: "GE-Proton9-27" }),
+        compatConfigStatus: "available",
+        launchConfigStatus: "available",
+        defaultCompatTool,
+        compatToolsInstalled: [GE_9_27],
+        builtinProtonsInstalled: [],
+      });
+
+      expect(res).toEqual({
+        status: "unknown",
+        observedLabel: "GE-Proton9-27",
+        observedToolId: "GE-Proton9-27",
+        reason: "effective-tool-unknown",
+      });
+    },
+  );
 });
 
 describe("countPrefixesForTool (F4)", () => {

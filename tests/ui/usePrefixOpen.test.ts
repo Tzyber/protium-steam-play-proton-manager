@@ -7,6 +7,7 @@
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick, type Ref, ref } from "vue";
+import { ProtiumError } from "../../src/core/errors";
 import type { Game } from "../../src/core/types";
 
 const { mockOpenPrefixFolder } = vi.hoisted(() => ({
@@ -18,7 +19,7 @@ vi.mock("../../src/core/adapters/tauri", () => ({
 }));
 
 import { usePrefixOpen } from "../../src/ui/composables/usePrefixOpen";
-import { setLocale, t } from "../../src/ui/i18n";
+import { type Key, setLocale, t } from "../../src/ui/i18n";
 import { useScanStore } from "../../src/ui/stores/scanStore";
 import { game as makeGame, scanResult } from "../support/factories";
 
@@ -116,7 +117,7 @@ describe("usePrefixOpen, open", () => {
     expect(state.value).toBe("idle");
   });
 
-  it.each([
+  const BACKEND_ERROR_CASES = [
     ["external-target", "drawer.prefixExternal"],
     ["unchecked", "drawer.prefixUnchecked"],
     ["not-found", "drawer.prefixNotFound"],
@@ -124,10 +125,11 @@ describe("usePrefixOpen, open", () => {
     // "blocked" ist bewusst derselbe key wie der fallback
     ["blocked", "drawer.prefixBlocked"],
     ["handler-unavailable", "drawer.prefixHandlerUnavailable"],
-  ] as const)("bildet den backend-fehler %s auf %s ab", async (code, expected) => {
+  ] as const;
+
+  async function expectOpenFailure(reason: unknown, expected: Key): Promise<void> {
     const { g } = ready();
-    // tauri rejectet mit einem rohen string (kein Error-objekt)
-    mockOpenPrefixFolder.mockRejectedValue(code);
+    mockOpenPrefixFolder.mockRejectedValue(reason);
     const { state, errorKey, open } = usePrefixOpen(g, ref(false));
 
     await open();
@@ -136,17 +138,61 @@ describe("usePrefixOpen, open", () => {
     expect(errorKey.value).toBe(expected);
     // der key muss ein echter i18n-text sein, kein platzhalter
     expect(t(errorKey.value)).not.toBe(errorKey.value);
+  }
+
+  // tauri rejectet als strukturiertes AppError-objekt { code, detail } (kein Error-objekt)
+  it.each(BACKEND_ERROR_CASES)("bildet AppError { code: %s } auf %s ab", async (code, expected) => {
+    await expectOpenFailure({ code }, expected);
+    await expectOpenFailure({ code, detail: "" }, expected);
   });
 
-  it("fällt bei unbekanntem fehlertext auf die generische meldung zurück", async () => {
-    const { g } = ready();
-    mockOpenPrefixFolder.mockRejectedValue("irgendwas anderes");
-    const { state, errorKey, open } = usePrefixOpen(g, ref(false));
+  it.each(BACKEND_ERROR_CASES)(
+    "bildet AppError { code: %s, detail } auf %s ab",
+    async (code, expected) => {
+      await expectOpenFailure({ code, detail: "kontext" }, expected);
+    },
+  );
 
-    await open();
+  // alt-/fallback-kompatibilität für rohe strings, Error- und ProtiumError-objekte
+  it.each(BACKEND_ERROR_CASES)(
+    "bildet rohen backend-fehlerstring %s (mit und ohne detail) auf %s ab",
+    async (code, expected) => {
+      await expectOpenFailure(code, expected);
+      await expectOpenFailure(`${code}: kontext`, expected);
+    },
+  );
 
-    expect(state.value).toBe("failed");
-    expect(errorKey.value).toBe("drawer.prefixBlocked");
+  it.each(BACKEND_ERROR_CASES)(
+    "bildet Error-objekt %s (mit und ohne detail) auf %s ab",
+    async (code, expected) => {
+      await expectOpenFailure(new Error(code), expected);
+      await expectOpenFailure(new Error(`${code}: detail`), expected);
+    },
+  );
+
+  it("bildet ProtiumError auf den zugehörigen key ab", async () => {
+    await expectOpenFailure(
+      new ProtiumError("not-found", "not-found", "not-found"),
+      "drawer.prefixNotFound",
+    );
+    await expectOpenFailure(
+      new ProtiumError("blocked", "external-target", "external-target"),
+      "drawer.prefixExternal",
+    );
+    await expectOpenFailure(
+      new ProtiumError("blocked", "unchecked", "unchecked"),
+      "drawer.prefixUnchecked",
+    );
+  });
+
+  it("fällt bei unbekanntem AppError-code, plain Error oder fehlertext auf die generische meldung zurück", async () => {
+    await expectOpenFailure({ code: "irgendwas" }, "drawer.prefixBlocked");
+    await expectOpenFailure(new Error("irgendwas"), "drawer.prefixBlocked");
+    await expectOpenFailure(
+      Object.assign(new Error("irgendwas"), { code: "not-found" }),
+      "drawer.prefixBlocked",
+    );
+    await expectOpenFailure("irgendwas anderes", "drawer.prefixBlocked");
   });
 
   it("verwirft das ergebnis einer überholten anfrage", async () => {

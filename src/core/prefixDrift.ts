@@ -114,21 +114,15 @@ function resolveEffectiveTool(
   game: Pick<Game, "compatTool" | "compatToolSource">,
   defaultCompatTool: string | null,
 ): string | null {
-  if (
-    game.compatToolSource === "explicit" &&
-    game.compatTool.length > 0 &&
-    !isCompatToolSentinel(game.compatTool)
-  ) {
-    return game.compatTool;
-  }
-  if (
-    game.compatToolSource === "default" &&
-    defaultCompatTool !== null &&
-    defaultCompatTool.length > 0
-  ) {
-    return defaultCompatTool;
-  }
-  return null;
+  const candidate =
+    game.compatToolSource === "explicit"
+      ? game.compatTool
+      : game.compatToolSource === "default"
+        ? defaultCompatTool
+        : null;
+  return candidate !== null && candidate.length > 0 && !isCompatToolSentinel(candidate)
+    ? candidate
+    : null;
 }
 
 export function evaluatePrefixDrift(input: PrefixDriftInput): PrefixDriftResult {

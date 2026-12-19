@@ -1,5 +1,8 @@
 import { computed, type Ref, shallowRef, watch } from "vue";
+import { ProtiumError } from "../../core/errors";
+import { errText, parseError } from "../../core/errtext";
 import { hasExternalCompatdata } from "../../core/footprint";
+import { isRecord } from "../../core/guards";
 import type { Game } from "../../core/types";
 import type { Key } from "../i18n";
 import { ports } from "../ports";
@@ -18,6 +21,24 @@ const FALLBACK_KEY: Key = "drawer.prefixBlocked";
 
 function isErrorCode(value: unknown): value is keyof typeof ERROR_KEYS {
   return typeof value === "string" && Object.hasOwn(ERROR_KEYS, value);
+}
+
+// "external-target" und "unchecked" stehen nicht in CODE_KINDS (errtext.ts)
+// und würden von parseError sonst auf "unknown" abgebildet. Objekt-Codes von
+// Nicht-Error-Objekten ({ code, detail }) und ProtiumError gehen vor; für
+// Strings/Errors folgt nach parseError ein Präfix-Match auf dem Rohtext.
+function extractErrorCode(error: unknown): keyof typeof ERROR_KEYS | null {
+  if (
+    (!(error instanceof Error) || error instanceof ProtiumError) &&
+    isRecord(error) &&
+    isErrorCode(error.code)
+  ) {
+    return error.code;
+  }
+  const parsed = parseError(error).code;
+  if (isErrorCode(parsed)) return parsed;
+  const rawCode = /^([a-z][a-z0-9-]*)(?::\s*[\s\S]*)?$/.exec(errText(error).trim())?.[1];
+  return isErrorCode(rawCode) ? rawCode : null;
 }
 
 type PrefixOpenState = "idle" | "opening" | "opened" | "failed";
@@ -98,10 +119,11 @@ export function usePrefixOpen(game: Readonly<Ref<Game | null>>, saving: Readonly
     try {
       await ports.system.openPrefixFolder(current.library, current.appId);
     } catch (error) {
+      const code = extractErrorCode(error);
       settled = {
         ...settled,
         state: "failed",
-        errorKey: isErrorCode(error) ? ERROR_KEYS[error] : FALLBACK_KEY,
+        errorKey: code ? ERROR_KEYS[code] : FALLBACK_KEY,
       };
     }
     // Nur die noch ausstehende Anfrage darf ihr Ergebnis eintragen.
