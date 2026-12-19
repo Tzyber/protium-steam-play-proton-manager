@@ -17,6 +17,8 @@ import {
   tauriPorts,
 } from "../../../src/core/adapters/tauri";
 import { ProtiumError } from "../../../src/core/errors";
+import { deriveScanCoverage } from "../../../src/core/scan/coverage";
+import { scanResult } from "../../support/factories";
 
 // S-02: kein webview-fetch mehr; url und etag gehen an den rust-command.
 describe("http.get", () => {
@@ -193,6 +195,8 @@ describe("parseEnvironmentSnapshot", () => {
   it.each([
     [{ path: 42, reason: "path-missing" }],
     [{ reason: "read-failed" }],
+    [{ path: "", reason: "read-failed" }],
+    [{ path: "   ", reason: "read-failed" }],
     [null],
     ["/mnt/fehlt"],
     [["/mnt/fehlt"]],
@@ -203,6 +207,27 @@ describe("parseEnvironmentSnapshot", () => {
 
     expect(parsed.unavailableLibraries).toEqual([SENTINEL]);
   });
+
+  it.each(["", "   "] as const)(
+    "fällt bei einzelnem leeren oder Whitespace-Pfad (%j) auf den Sentinel zurück (keine Phantom-Library)",
+    (path) => {
+      const parsed = parseEnvironmentSnapshot(
+        snapshot({ unavailableLibraries: [{ path, reason: "read-failed" }] }),
+      );
+
+      expect(parsed.unavailableLibraries).toEqual([SENTINEL]);
+
+      const coverage = deriveScanCoverage(
+        scanResult({
+          steamRoot: parsed.steamRoot,
+          libraries: parsed.libraries,
+          skippedLibraries: parsed.unavailableLibraries,
+        }),
+      );
+      expect(coverage.state).toBe("incomplete");
+      expect(coverage.libraries).toEqual({ total: 2, read: 1, unavailable: 1 });
+    },
+  );
 
   it.each(["bogus", undefined, 7])(
     "normalisiert einen unbekannten reason (%j) zu unverified",

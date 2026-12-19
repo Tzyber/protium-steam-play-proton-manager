@@ -892,6 +892,22 @@ impl Drop for RegisteredDownload<'_> {
     }
 }
 
+async fn authorize_with_registered_cancel<'a, F, T>(
+    registry: &'a CancelRegistry,
+    download_id: &str,
+    authorize: F,
+) -> Result<(Arc<CancelSignal>, RegisteredDownload<'a>, T), errcode::AppError>
+where
+    F: std::future::Future<Output = Result<T, errcode::AppError>>,
+{
+    let (cancel_flag, download_guard) = RegisteredDownload::register(registry, download_id)?;
+    let authorized = authorize.await?;
+    if cancel_flag.is_cancelled() {
+        return Err(errcode::AppError::new(errcode::CANCELLED));
+    }
+    Ok((cancel_flag, download_guard, authorized))
+}
+
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn install_ge_proton(
@@ -908,10 +924,14 @@ pub async fn install_ge_proton(
     let target_arch = compile_target_arch()?;
     let environment_for_auth = environment.inner().clone();
     let steam_root_for_auth = steam_root.clone();
-    let (authorized_root, authorized_tools) = crate::commands::spawn_blocking_io(move || {
-        environment_for_auth.authorize_ge_install_paths(&steam_root_for_auth)
-    })
-    .await?;
+    let (cancel_flag, _download_guard, (authorized_root, authorized_tools)) =
+        authorize_with_registered_cancel(&state, &download_id, async move {
+            crate::commands::spawn_blocking_io(move || {
+                environment_for_auth.authorize_ge_install_paths(&steam_root_for_auth)
+            })
+            .await
+        })
+        .await?;
     let environment_for_scope = environment.inner().clone();
     let scope_ok: Arc<dyn Fn(&Path) -> bool + Send + Sync> = Arc::new(move |path| {
         environment_for_scope.is_current_ge_install_path(path, &authorized_root, &authorized_tools)
@@ -923,7 +943,6 @@ pub async fn install_ge_proton(
         )
     })?;
 
-    let (cancel_flag, _download_guard) = RegisteredDownload::register(&state, &download_id)?;
     let cancel_flag_clone = Arc::clone(&cancel_flag);
     let app_handle = app.clone();
     let app_handle_phase = app.clone();

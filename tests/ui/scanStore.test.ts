@@ -72,7 +72,7 @@ describe("scanStore.runScan", () => {
 
   it("happy path: scanning → done, result gesetzt, fehler zurückgesetzt", async () => {
     const store = useScanStore();
-    store.error = "alter fehler";
+    store._errorSource = { error: "alter fehler" };
 
     await store.runScan();
 
@@ -812,5 +812,18 @@ describe("scanStore.runScan", () => {
       getSpy.mockRestore();
       setSpy.mockRestore();
     }
+  });
+
+  it("aktualisiert error reaktiv bei Sprachwechsel (de -> en)", async () => {
+    setLocale("de");
+    mockDiscoverEnvironment.mockRejectedValueOnce("blocked-location: /home/u");
+    const store = useScanStore();
+
+    await store.runScan();
+    expect(store.status).toBe("error");
+    expect(store.error).toBe("Der Ort ist aus Sicherheitsgründen gesperrt.");
+
+    setLocale("en");
+    expect(store.error).toBe("The location is blocked for safety.");
   });
 });

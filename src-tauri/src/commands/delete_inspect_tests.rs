@@ -1232,3 +1232,49 @@ fn orphan_inspect_rejects_non_canonical_app_id() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn orphan_inspektion_lehnt_ungelistete_library_mit_code_und_pfad_ab() {
+    let root = wsg_fixture("orphan-unlisted-library");
+    let steam = root.join("steam");
+    let unlisted = root.join("library-unlisted");
+    let unlisted_compat = unlisted.join("steamapps/compatdata/999999");
+    let unlisted_shader = unlisted.join("steamapps/shadercache/999999");
+    std::fs::create_dir_all(steam.join("config")).unwrap();
+    std::fs::create_dir_all(steam.join("steamapps")).unwrap();
+    std::fs::create_dir_all(&unlisted_compat).unwrap();
+    std::fs::create_dir_all(&unlisted_shader).unwrap();
+
+    let canonical_steam = std::fs::canonicalize(&steam).unwrap();
+    let canonical_unlisted = std::fs::canonicalize(&unlisted).unwrap();
+    let vdf = format!(
+        "\"libraryfolders\" {{ \"0\" {{ \"path\" \"{}\" }} }}",
+        canonical_steam.display()
+    );
+    std::fs::write(canonical_steam.join("config/libraryfolders.vdf"), vdf).unwrap();
+
+    let all_in_scope = |_: &Path| true;
+    for target in [&unlisted_compat, &unlisted_shader] {
+        let error = inspect_deletion_target(
+            steam.to_str().unwrap(),
+            DeleteTargetType::Orphan,
+            target.to_str().unwrap(),
+            &all_in_scope,
+        )
+        .unwrap_err();
+        assert!(
+            error.has_code(errcode::LIBRARY_NOT_LISTED),
+            "{}: {error}",
+            target.display()
+        );
+        assert!(
+            error
+                .detail
+                .contains(canonical_unlisted.to_string_lossy().as_ref()),
+            "{}: ungelisteter library-pfad fehlt in detail: {error}",
+            target.display()
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}

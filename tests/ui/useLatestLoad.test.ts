@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { isReactive } from "vue";
 import { useLatestLoad } from "../../src/ui/composables/useLatestLoad";
 import { formatError } from "../../src/ui/formatError";
+import { setLocale } from "../../src/ui/i18n";
 import { deferred } from "../support/factories";
 
 function take<T>(items: readonly T[], index: number): T {
@@ -141,5 +142,22 @@ describe("useLatestLoad", () => {
     expect(latest.data.value).toBe("leer");
     expect(latest.error.value).toBe(formatError("unreadable"));
     expect(latest.loading.value).toBe(false);
+  });
+
+  it("aktualisiert error reaktiv bei Sprachwechsel (de -> en)", async () => {
+    setLocale("de");
+    try {
+      const { gates, latest } = loader();
+      const run = latest.load();
+      take(gates, 0).reject("unreadable");
+      await run;
+
+      expect(latest.error.value).toBe("unlesbar");
+
+      setLocale("en");
+      expect(latest.error.value).toBe("unreadable");
+    } finally {
+      setLocale("en");
+    }
   });
 });

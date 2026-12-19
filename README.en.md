@@ -263,7 +263,7 @@ rules for the implementation: writes to steam files go through the write gate wi
 - [x] v0.10.1: the Wayland hook now finds the system library on distributions
   without development packages
 - [x] v0.11.0: error messages in both languages, a "why is this blocked" explanation,
-  accessibility with an automatic gate, a performance baseline in CI, a single-instance
+  accessibility with an automatic gate, a local performance baseline, a single-instance
   guard, and backups plus the local log in a new history view; the Steam config write
   path is now descriptor-bound
 - [x] v0.11.1: second audit round: one shared write path, one tokenizer for all

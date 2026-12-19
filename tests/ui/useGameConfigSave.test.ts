@@ -6,6 +6,8 @@ import { nextTick, ref } from "vue";
 import type { WriteResult } from "../../src/core/ports";
 import type { Game } from "../../src/core/types";
 import { useGameConfigSave } from "../../src/ui/composables/useGameConfigSave";
+import { formatError } from "../../src/ui/formatError";
+import { setLocale } from "../../src/ui/i18n";
 import { game as makeGame } from "../support/factories";
 
 function setup(initial: Game) {
@@ -198,6 +200,42 @@ describe("useGameConfigSave, compat-auswahl", () => {
     expect(compatDirty.value).toBe(false);
     expect(saveCompatTool).not.toHaveBeenCalled();
   });
+
+  it("aktualisiert compatState.message reaktiv bei Sprachwechsel (de -> en)", async () => {
+    setLocale("de");
+    try {
+      const { saveCompatTool, compatSelected, compatState, saveCompat } = setup(
+        rescan(42, "tool-a"),
+      );
+      saveCompatTool.mockRejectedValueOnce("write-may-have-applied");
+
+      compatSelected.value = "tool-b";
+      await saveCompat();
+      expect(compatState.value).toEqual({
+        kind: "error",
+        message: formatError("write-may-have-applied"),
+        uncertain: true,
+      });
+      expect(compatState.value.kind === "error" && compatState.value.message).toContain(
+        "möglicherweise angewendet",
+      );
+
+      setLocale("en");
+      expect(compatState.value).toEqual({
+        kind: "error",
+        message: formatError("write-may-have-applied"),
+        uncertain: true,
+      });
+      expect(compatState.value.kind === "error" && compatState.value.message).toContain(
+        "may have been applied",
+      );
+
+      compatState.value = { kind: "idle" };
+      expect(compatState.value).toEqual({ kind: "idle" });
+    } finally {
+      setLocale("en");
+    }
+  });
 });
 
 describe("useGameConfigSave, launchOptions (P4F1)", () => {
@@ -268,5 +306,35 @@ describe("useGameConfigSave, launchOptions (P4F1)", () => {
     expect(launchInput.value).toBe("-console");
     expect(launchDirty.value).toBe(false);
     expect(launchState.value).toEqual({ kind: "idle" });
+  });
+
+  it("aktualisiert launchState.message reaktiv bei Sprachwechsel (de -> en)", async () => {
+    setLocale("de");
+    try {
+      const { saveLaunchOptions, launchInput, launchState, saveLaunch } = setup(
+        rescan(42, "default", "-novid"),
+      );
+      saveLaunchOptions.mockRejectedValueOnce("steam-running");
+
+      launchInput.value = "-novid -console";
+      await saveLaunch();
+      expect(launchState.value).toEqual({
+        kind: "error",
+        message: "Steam läuft gerade. Bitte Steam beenden, um Änderungen vorzunehmen.",
+        uncertain: false,
+      });
+
+      setLocale("en");
+      expect(launchState.value).toEqual({
+        kind: "error",
+        message: "Steam is currently running. Please close Steam before making changes.",
+        uncertain: false,
+      });
+
+      launchState.value = { kind: "idle" };
+      expect(launchState.value).toEqual({ kind: "idle" });
+    } finally {
+      setLocale("en");
+    }
   });
 });

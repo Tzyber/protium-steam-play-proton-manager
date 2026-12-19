@@ -22,6 +22,7 @@ describe("statisch belegter bypass-vertrag der tauri-konfiguration", () => {
     const cargo = readFileSync(join(repo, "src-tauri/Cargo.toml"), "utf8");
     const scopePaths = [...capability.matchAll(/"path"\s*:\s*"([^"]+)"/g)].map((match) => match[1]);
 
+    expect(scopePaths.length).toBeGreaterThan(0);
     expect(scopePaths.join("\n")).not.toMatch(/steam|\.steam|flatpak|snap|library/i);
     expect(config).not.toMatch(/assetProtocol|asset\.localhost|asset:/);
     expect(cargo).not.toContain("protocol-asset");

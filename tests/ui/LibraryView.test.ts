@@ -5,6 +5,7 @@ import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
 import type { ScanResult } from "../../src/core/types";
+import { formatError } from "../../src/ui/formatError";
 import { setLocale, t } from "../../src/ui/i18n";
 import { useCleanupStore } from "../../src/ui/stores/cleanupStore";
 import { useLibraryStore } from "../../src/ui/stores/libraryStore";
@@ -409,14 +410,31 @@ describe("LibraryView proton-check und ProtonDB-Nachlauf", () => {
   it("bietet bei einem scan-hartfehler einen erneuten scan an", async () => {
     const scan = useScanStore();
     scan.status = "error";
-    scan.error = "kaputt";
+    scan._errorSource = { error: "blocked-location" };
     const runScan = vi.spyOn(scan, "runScan").mockResolvedValue(undefined);
 
     const wrapper = mount(LibraryView);
+    expect(wrapper.get('[role="alert"]').text()).toContain(formatError("blocked-location"));
     await wrapper.get("button.linklike").trigger("click");
 
     expect(runScan).toHaveBeenCalledTimes(1);
     runScan.mockRestore();
+  });
+
+  it("schaltet die scan-fehlermeldung bei sprachwechsel reaktiv von de auf en um", async () => {
+    setLocale("de");
+    const scan = useScanStore();
+    scan.status = "error";
+    scan._errorSource = { error: "blocked-location: /home/u" };
+
+    const wrapper = mount(LibraryView);
+    expect(wrapper.get('[role="alert"]').text()).toContain(
+      "Der Ort ist aus Sicherheitsgründen gesperrt.",
+    );
+
+    setLocale("en");
+    await nextTick();
+    expect(wrapper.get('[role="alert"]').text()).toContain("The location is blocked for safety.");
   });
 
   it.each(["scanning", "error"] as const)("zeigt bei status %s keine coverage", (status) => {

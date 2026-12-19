@@ -22,6 +22,11 @@ import { useScanStore } from "./scanStore";
 
 export type { Phase };
 export type RemoveErrorTarget = "compatTool" | "extractLeftover";
+export type ProtonLoadErrorSource =
+  | { kind: "no-releases" }
+  | { kind: "error"; error: unknown }
+  | { kind: "install-exists"; tag: string }
+  | { kind: "install-failed"; tag: string; error: unknown };
 
 export interface Job {
   tag: string;
@@ -39,6 +44,9 @@ export interface Job {
    *  backend nur laufende downloads. eine vorgemerkte id im backend würde als
    *  leiche liegenbleiben und den nächsten versuch derselben version killen. */
   cancelRequested?: boolean;
+  /** merkt sich, ob `cancelDownload` bereits beim Backend ankam (oder endgültig
+   *  scheiterte), damit ein Event-Retry nach frühem `not-found` nicht mehrfach feuert. */
+  cancelDispatched?: boolean;
 }
 
 let downloadSequence = 0;
@@ -92,12 +100,12 @@ function parseExtractLeftovers(e: unknown): string[] {
 interface State {
   releases: GeRelease[];
   loading: boolean;
-  loadError: string | null;
+  _loadErrorSource: ProtonLoadErrorSource | null;
   /** fehler beim entfernen eines installierten tools. bewusst ein eigenes feld:
    *  er gehört in den installiert-abschnitt (die ansicht rendert `loadError`
    *  unter der release-überschrift) und darf nicht von jedem release-refresh
    *  oder einer erfolgreichen installation gelöscht werden (A-05). */
-  removeError: string | null;
+  _removeErrorSource: { error: unknown } | null;
   removeErrorTarget: RemoveErrorTarget | null;
   lastFetchedAt: number | null; // letzter echter github-kontakt
   lastSource: FetchSource | null;
@@ -116,8 +124,8 @@ export const useProtonStore = defineStore("proton", {
   state: (): State => ({
     releases: [],
     loading: false,
-    loadError: null,
-    removeError: null,
+    _loadErrorSource: null,
+    _removeErrorSource: null,
     removeErrorTarget: null,
     lastFetchedAt: null,
     lastSource: null,
@@ -133,6 +141,22 @@ export const useProtonStore = defineStore("proton", {
     installedTools(): CompatTool[] {
       return useScanStore().compatTools;
     },
+    loadError(s): string | null {
+      const source = s._loadErrorSource;
+      if (!source) return null;
+      switch (source.kind) {
+        case "no-releases":
+          return t("proton.noReleases");
+        case "error":
+          return formatError(source.error);
+        case "install-exists":
+          return t("proton.installExists", { tag: source.tag });
+        case "install-failed":
+          return t("proton.installFailed", { tag: source.tag, msg: formatError(source.error) });
+      }
+    },
+    removeError: (s): string | null =>
+      s._removeErrorSource ? removeErrorText(s._removeErrorSource.error) : null,
   },
   actions: {
     init() {
@@ -144,7 +168,7 @@ export const useProtonStore = defineStore("proton", {
       // ältere Antworten verpuffen.
       const isCurrent = getReleasesGuard(this).begin();
       this.loading = true;
-      this.loadError = null;
+      this._loadErrorSource = null;
       try {
         const targetArch = await ports.system.geTargetArch();
         const result = await fetchReleases(ports.http, ports.cache, targetArch, Date.now, force);
@@ -153,12 +177,12 @@ export const useProtonStore = defineStore("proton", {
         this.lastFetchedAt = result.fetchedAt;
         this.lastSource = result.source;
         if (!this.releases.length && result.source === "offline") {
-          this.loadError = t("proton.noReleases");
+          this._loadErrorSource = { kind: "no-releases" };
         }
       } catch (e) {
         logError("GE-Releases laden fehlgeschlagen", e);
         if (!isCurrent()) return;
-        this.loadError = formatError(e);
+        this._loadErrorSource = { kind: "error", error: e };
       } finally {
         // der Ladezustand endet erst mit dem aktuellen Auftrag; sonst gäbe ein
         // überholter Lauf den Refresh-Knopf frei, während der neue noch lädt.
@@ -192,20 +216,23 @@ export const useProtonStore = defineStore("proton", {
         return;
       }
       if (this.activeTag === tag) {
-        // zwei wege decken die grenze vor und während der backend-registrierung
-        // ab. `cancelRequested` wird am start von installRelease geprüft;
-        // `cancelDownload` weckt danach den laufenden Rust-Download oder
-        // SHA-Abruf und löst Temp-/Registry-Cleanup aus.
-        // beide wege enden im wurf von installRelease() → pump()-catch entfernt
-        // den job.
+        // drei wege decken die grenze vor und während der backend-registrierung
+        // ab: `isCancelled` greift vor dem IPC über `cancelRequested`, die
+        // frühe Rust-Registrierung schon vor Auth, und scheitert `cancelDownload`
+        // davor dennoch mit `not-found`, sendet der Event-Listener den Abbruch
+        // beim nächsten Event nach. alle wege enden im wurf von
+        // installRelease() → pump()-catch entfernt den job.
         const job = this.jobs[tag];
         if (job) {
           job.cancelRequested = true;
-          await ports.system.cancelDownload(job.downloadId).catch((e: unknown) => {
+          try {
+            await ports.system.cancelDownload(job.downloadId);
+            job.cancelDispatched = true;
+          } catch (e: unknown) {
             // der abbruch ist bereits vorgemerkt; ein fehlgeschlagener
             // backend-weckruf darf nicht still verschwinden (P6).
             logEvent("warn", `Download-Abbruch fehlgeschlagen (${tag}): ${errText(e)}`);
-          });
+          }
         }
       }
     },
@@ -253,7 +280,7 @@ export const useProtonStore = defineStore("proton", {
             this.jobs[tag]?.downloadId === downloadId && this.jobs[tag]?.cancelRequested === true,
         });
         await scan.runScan(); // frische compatToolsInstalled + usedBy
-        this.loadError = null; // stale fehlermeldung eines früheren fehlschlags
+        this._loadErrorSource = null; // stale fehlermeldung eines früheren fehlschlags
         this.extractLeftovers = [];
         if (warned) {
           logEvent("warn", `GE-Pruefsumme nicht verfuegbar (${tag})`);
@@ -266,10 +293,10 @@ export const useProtonStore = defineStore("proton", {
         const parsed = parseError(e);
         if (parsed.code !== "cancelled") {
           logError(`GE-Installation fehlgeschlagen (${tag})`, e);
-          this.loadError =
+          this._loadErrorSource =
             parsed.code === "tool-already-exists"
-              ? t("proton.installExists", { tag })
-              : t("proton.installFailed", { tag, msg: formatError(e) });
+              ? { kind: "install-exists", tag }
+              : { kind: "install-failed", tag, error: e };
           this.extractLeftovers = parsed.code === "incomplete" ? parseExtractLeftovers(e) : [];
         }
         delete this.jobs[tag];
@@ -292,7 +319,7 @@ export const useProtonStore = defineStore("proton", {
         onReserve: () => {
           // ein neuer versuch ersetzt die meldung des vorigen; sie bleibt sonst
           // stehen, bis der nutzer erneut löscht (A-05).
-          this.removeError = null;
+          this._removeErrorSource = null;
           this.removeErrorTarget = null;
           this.busyRemove = options.name;
         },
@@ -306,7 +333,7 @@ export const useProtonStore = defineStore("proton", {
           return { token: pending.token, pending };
         },
         onPrepareError: (_name, e) => {
-          this.removeError = removeErrorText(e);
+          this._removeErrorSource = { error: e };
           this.removeErrorTarget = options.targetType;
         },
         buildDialog: ([prepared]) => ({
@@ -315,7 +342,7 @@ export const useProtonStore = defineStore("proton", {
         }),
         afterExecute: options.afterExecute,
         onUnexpectedError: (e) => {
-          this.removeError = removeErrorText(e);
+          this._removeErrorSource = { error: e };
           this.removeErrorTarget = options.targetType;
         },
         onCleanup: () => {
@@ -366,7 +393,7 @@ export const useProtonStore = defineStore("proton", {
         afterExecute: async () => {
           this.extractLeftovers = this.extractLeftovers.filter((item) => item !== leftoverName);
           if (this.extractLeftovers.length === 0) {
-            this.loadError = null;
+            this._loadErrorSource = null;
           }
         },
       });

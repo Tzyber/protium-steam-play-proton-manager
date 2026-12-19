@@ -1,12 +1,19 @@
 // T-08: die mock-preamble muss vor jedem src-/store-import geladen werden.
 // biome-ignore assist/source/organizeImports: mock-registrierung muss vor den modul-importen laufen (T-08)
-import { fakeScanResult, mockHttpGet, mockInstallGeProton, release } from "./protonStore.preamble";
+import {
+  fakeScanResult,
+  mockGeTargetArch,
+  mockHttpGet,
+  mockInstallGeProton,
+  release,
+} from "./protonStore.preamble";
 import { MOCK_TOKEN_TTL_MS } from "../support/mockTokenTtl";
 import { customTool, game } from "../support/factories";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { tauriPorts } from "../../src/core/adapters/tauri";
-import { setLocale } from "../../src/ui/i18n";
+import { formatError } from "../../src/ui/formatError";
+import { setLocale, t } from "../../src/ui/i18n";
 import { useConfirmStore } from "../../src/ui/stores/confirmStore";
 import { useProtonStore } from "../../src/ui/stores/protonStore";
 import { useScanStore } from "../../src/ui/stores/scanStore";
@@ -67,7 +74,7 @@ describe("protonStore warnung (sha512-fetch-fehler)", () => {
     mockInstallGeProton.mockResolvedValueOnce("verified");
     const store = installWithSha();
     store.warning = { tag: withSha.tag, msg: "alte warnung" };
-    store.loadError = "alter fehler";
+    store._loadErrorSource = { kind: "error", error: "alter fehler" };
 
     store.queueInstall(withSha);
 
@@ -207,11 +214,11 @@ describe("protonStore.remove", () => {
       new Error("unreadable: prepare"),
     );
     const store = useProtonStore();
-    store.loadError = "release-meldung";
+    store._loadErrorSource = { kind: "no-releases" };
 
     await store.remove(customTool("GE-Proton9-27", { sizeBytes: 1000 }));
 
-    expect(store.loadError).toBe("release-meldung");
+    expect(store.loadError).toBe(t("proton.noReleases"));
     expect(store.removeError).toContain("unlesbar");
   });
 
@@ -468,5 +475,84 @@ describe("protonStore.remove", () => {
     await useConfirmStore().confirm();
     expect(store.extractLeftovers).toEqual([]);
     expect(store.loadError).toBeNull();
+  });
+});
+
+describe("protonStore fehler-lokalisierung (de -> en)", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    setLocale("de");
+    useScanStore().result = fakeScanResult();
+    useScanStore().runScan = vi.fn(async () => {});
+    mockGeTargetArch.mockReset();
+    mockGeTargetArch.mockResolvedValue("x86_64");
+    mockHttpGet.mockReset();
+    mockInstallGeProton.mockReset();
+    vi.mocked(tauriPorts.system.prepareDelete).mockReset();
+  });
+
+  it("aktualisiert loadError für alle 4 Varianten reaktiv bei Sprachwechsel (de -> en)", async () => {
+    const store = useProtonStore();
+
+    // 1. no-releases
+    mockHttpGet.mockResolvedValueOnce({ status: 403, ok: false, text: "", headers: {} });
+    await store.loadReleases();
+    expect(store.loadError).toBe("keine releases (offline oder rate-limit?)");
+    setLocale("en");
+    expect(store.loadError).toBe("no releases (offline or rate-limit?)");
+
+    // 2. error
+    setLocale("de");
+    mockGeTargetArch.mockRejectedValueOnce(new Error("unsupported-arch"));
+    await store.loadReleases();
+    expect(store.loadError).toBe("Diese Prozessorarchitektur wird nicht unterstützt.");
+    setLocale("en");
+    expect(store.loadError).toBe("This processor architecture is not supported.");
+
+    // 3. install-exists
+    setLocale("de");
+    store.releases = [release];
+    mockInstallGeProton.mockRejectedValueOnce(new Error("tool-already-exists: target"));
+    store.queueInstall(release);
+    await vi.waitFor(() => expect(store.jobs[release.tag]).toBeUndefined());
+    expect(store.loadError).toBe("GE-Proton9-27 ist bereits installiert.");
+    setLocale("en");
+    expect(store.loadError).toBe("GE-Proton9-27 is already installed.");
+
+    // 4. install-failed
+    setLocale("de");
+    mockInstallGeProton.mockRejectedValueOnce(new Error("unreadable: install"));
+    store.queueInstall(release);
+    await vi.waitFor(() => expect(store.jobs[release.tag]).toBeUndefined());
+    expect(store.loadError).toBe("install GE-Proton9-27 fehlgeschlagen: unlesbar");
+    setLocale("en");
+    expect(store.loadError).toBe("install GE-Proton9-27 failed: unreadable");
+  });
+
+  it("aktualisiert removeError für steam-running und andere Fehlercodes reaktiv bei Sprachwechsel (de -> en)", async () => {
+    const store = useProtonStore();
+
+    vi.mocked(tauriPorts.system.prepareDelete).mockRejectedValueOnce(new Error("steam-running"));
+    await store.remove(customTool("GE-Proton9-27", { sizeBytes: 1000 }));
+    expect(store.removeError).toBe(
+      "löschen abgelehnt: steam läuft. steam beenden und erneut versuchen.",
+    );
+    setLocale("en");
+    expect(store.removeError).toBe("delete refused: Steam is running. Quit Steam and retry.");
+
+    setLocale("de");
+    vi.mocked(tauriPorts.system.prepareDelete).mockRejectedValueOnce({ code: "permission-denied" });
+    await store.remove(customTool("GE-Proton9-27", { sizeBytes: 1000 }));
+    expect(store.removeError).toBe(
+      t("proton.removeFailed", { msg: formatError("permission-denied") }),
+    );
+    expect(store.removeError).toBe(
+      "löschen fehlgeschlagen: Dateirechte verweigern den Schreibvorgang.",
+    );
+    setLocale("en");
+    expect(store.removeError).toBe(
+      t("proton.removeFailed", { msg: formatError("permission-denied") }),
+    );
+    expect(store.removeError).toBe("delete failed: File permissions deny writing.");
   });
 });

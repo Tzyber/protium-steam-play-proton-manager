@@ -44,7 +44,7 @@ const PROTONDB_DELAY_MS = 150;
 interface State {
   status: ScanStatus;
   scanPhase: ScanPhase;
-  error: string | null;
+  _errorSource: { error: unknown } | null;
   result: ScanResult | null;
   scanDiff: ScanDiffResult | null;
   prefixMetaByAppId: Record<number, PrefixVersion>;
@@ -73,7 +73,7 @@ export const useScanStore = defineStore("scan", {
   state: (): State => ({
     status: "idle",
     scanPhase: "idle",
-    error: null,
+    _errorSource: null,
     result: null,
     scanDiff: null,
     prefixMetaByAppId: {},
@@ -84,6 +84,7 @@ export const useScanStore = defineStore("scan", {
     scanGeneration: 0,
   }),
   getters: {
+    error: (s): string | null => (s._errorSource ? formatError(s._errorSource.error) : null),
     games: (s) => s.result?.games ?? [],
     warnings: (s) => s.result?.warnings ?? [],
     coverage: (s) => (s.status === "done" && s.result ? deriveScanCoverage(s.result) : null),
@@ -126,7 +127,7 @@ export const useScanStore = defineStore("scan", {
       useCleanupStore().resetForLibraryScan();
       this.status = "scanning";
       this.scanPhase = "finding-steam";
-      this.error = null;
+      this._errorSource = null;
       this.prefixMetaByAppId = {};
       this.prefixMetaStatus = "idle";
       this.elapsedMs = 0;
@@ -216,11 +217,10 @@ export const useScanStore = defineStore("scan", {
           this.status = "not-found";
           this.scanPhase = "idle";
         } else {
-          const msg = formatError(e);
           this.status = "error";
           this.scanPhase = "idle";
-          this.error = msg;
-          useUiStore().showNotification(t("status.scanFailed", { error: msg }));
+          this._errorSource = { error: e };
+          useUiStore().showNotification(t("status.scanFailed", { error: formatError(e) }));
           logError("Scan fehlgeschlagen", e);
         }
       } finally {

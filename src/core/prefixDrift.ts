@@ -154,7 +154,7 @@ export function evaluatePrefixDrift(input: PrefixDriftInput): PrefixDriftResult 
   if (prefixMeta.state === "unreadable") {
     return { status: "unknown", reason: "prefix-unreadable" };
   }
-  if (prefixMeta.state === "unclear") {
+  if (prefixMeta.state !== "ok") {
     return { status: "unknown", reason: "prefix-unclear" };
   }
 

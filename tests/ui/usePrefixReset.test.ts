@@ -191,19 +191,42 @@ describe("usePrefixReset (F6)", () => {
     const confirm = useConfirmStore();
     const held = confirm.reserve();
     expect(held).not.toBeNull();
+    const reserveSpy = vi.spyOn(confirm, "reserve");
 
     const { state, reset } = usePrefixReset(ref(game()) as Ref<Game | null>, ref(false), vi.fn());
     await reset();
 
+    expect(reserveSpy).toHaveBeenCalledTimes(1);
     expect(state.value).toBe("idle");
     expect(mockPrepareDelete).not.toHaveBeenCalled();
 
     if (held !== null) confirm.release(held);
     confirm.busy = true;
     await reset();
+    expect(reserveSpy).toHaveBeenCalledTimes(2);
     expect(state.value).toBe("idle");
     expect(mockPrepareDelete).not.toHaveBeenCalled();
     confirm.busy = false;
+  });
+
+  it("aktualisiert errorMessage reaktiv bei Sprachwechsel (de -> en)", async () => {
+    setLocale("de");
+    readyScan();
+    const g = ref(game()) as Ref<Game | null>;
+    const { state, errorMessage, reset } = usePrefixReset(g, ref(false), vi.fn());
+
+    mockPrepareDelete.mockRejectedValueOnce({ code: "steam-running" });
+    await reset();
+
+    expect(state.value).toBe("failed");
+    expect(errorMessage.value).toBe(
+      "Steam läuft gerade. Bitte Steam beenden, um Änderungen vorzunehmen.",
+    );
+
+    setLocale("en");
+    expect(errorMessage.value).toBe(
+      "Steam is currently running. Please close Steam before making changes.",
+    );
   });
 
   it("bricht offene bestätigung bei kontextwechsel ab ohne executeDelete auszuführen", async () => {

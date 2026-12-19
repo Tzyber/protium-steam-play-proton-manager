@@ -248,4 +248,139 @@ describe("protonStore pump-phasen", () => {
     });
     expect(store.loadError).toContain("bereits installiert");
   });
+
+  async function startTrackedInstall() {
+    let phaseHandler: PhaseHandler | undefined;
+    let progressHandler: ProgressHandler | undefined;
+    mockOnInstallPhase.mockImplementation(async (handler) => {
+      phaseHandler = handler;
+      return () => {};
+    });
+    mockOnDownloadProgress.mockImplementation(async (handler) => {
+      progressHandler = handler;
+      return () => {};
+    });
+    mockInstallGeProton.mockImplementation(() => new Promise(() => {}));
+
+    const scanStore = useScanStore();
+    scanStore.result = fakeScanResult();
+    const store = useProtonStore();
+    store.loadReleases = vi.fn(async () => {});
+    await store.init();
+    store.releases = [release];
+    store.queueInstall(release);
+
+    await vi.waitFor(() => {
+      expect(store.activeTag).toBe(release.tag);
+    });
+    const downloadId = store.jobs[release.tag]?.downloadId ?? "";
+    return {
+      store,
+      downloadId,
+      emitPhase: (phase: "downloading" | "verifying" | "extracting", verified = false) =>
+        phaseHandler?.({ id: downloadId, phase, verified }),
+      emitProgress: (downloaded: number, total = 100) =>
+        progressHandler?.({ id: downloadId, downloaded, total }),
+    };
+  }
+
+  it("sendet cancelDownload bei not-found genau einmal beim nächsten installPhase- oder progress-event nach", async () => {
+    mockCancelDownload.mockReset();
+    mockCancelDownload
+      .mockRejectedValueOnce({ code: "not-found" })
+      .mockResolvedValueOnce(undefined);
+    const { store, downloadId, emitPhase, emitProgress } = await startTrackedInstall();
+
+    await store.cancel(release.tag);
+    expect(mockCancelDownload).toHaveBeenCalledTimes(1);
+    expect(store.jobs[release.tag]?.cancelRequested).toBe(true);
+
+    emitPhase("downloading");
+    await vi.waitFor(() => {
+      expect(mockCancelDownload).toHaveBeenCalledTimes(2);
+    });
+    expect(mockCancelDownload).toHaveBeenLastCalledWith(downloadId);
+
+    // nachfolgende events lösen keinen erneuten retry aus, nachdem der retry erfolgreich war
+    emitProgress(50);
+    emitPhase("verifying");
+    await Promise.resolve();
+    expect(mockCancelDownload).toHaveBeenCalledTimes(2);
+  });
+
+  it("sendet cancelDownload über onDownloadProgress nach und wiederholt bei erneutem not-found", async () => {
+    mockCancelDownload.mockReset();
+    mockCancelDownload
+      .mockRejectedValueOnce({ code: "not-found" })
+      .mockRejectedValueOnce({ code: "not-found" })
+      .mockResolvedValueOnce(undefined);
+    const { store, emitProgress } = await startTrackedInstall();
+
+    await store.cancel(release.tag);
+    expect(mockCancelDownload).toHaveBeenCalledTimes(1);
+
+    emitProgress(10);
+    await vi.waitFor(() => {
+      expect(mockCancelDownload).toHaveBeenCalledTimes(2);
+    });
+    await vi.waitFor(() => {
+      expect(store.jobs[release.tag]?.cancelDispatched).toBe(false);
+    });
+
+    emitProgress(20);
+    await vi.waitFor(() => {
+      expect(mockCancelDownload).toHaveBeenCalledTimes(3);
+    });
+
+    emitProgress(30);
+    await Promise.resolve();
+    expect(mockCancelDownload).toHaveBeenCalledTimes(3);
+  });
+
+  it("loggt warnung und stoppt event-retries bei anderem retry-fehler als not-found", async () => {
+    mockCancelDownload.mockReset();
+    mockCancelDownload
+      .mockRejectedValueOnce({ code: "not-found" })
+      .mockRejectedValueOnce({ code: "unavailable" });
+    const warnSpy = vi.spyOn(diagnostics, "logEvent");
+    try {
+      const { store, emitPhase, emitProgress } = await startTrackedInstall();
+
+      await store.cancel(release.tag);
+      expect(mockCancelDownload).toHaveBeenCalledTimes(1);
+
+      emitPhase("downloading");
+      await vi.waitFor(() => {
+        expect(mockCancelDownload).toHaveBeenCalledTimes(2);
+      });
+      await vi.waitFor(() => {
+        expect(warnSpy).toHaveBeenCalledWith(
+          "warn",
+          expect.stringContaining(`Download-Abbruch fehlgeschlagen (${release.tag})`),
+        );
+      });
+      expect(store.jobs[release.tag]?.cancelDispatched).toBe(true);
+
+      emitProgress(40);
+      emitPhase("verifying");
+      await Promise.resolve();
+      expect(mockCancelDownload).toHaveBeenCalledTimes(2);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("sendet bei bereits erfolgreichem cancel() kein zweites cancelDownload auf nachfolgende events", async () => {
+    mockCancelDownload.mockReset();
+    mockCancelDownload.mockResolvedValue(undefined);
+    const { store, downloadId, emitPhase, emitProgress } = await startTrackedInstall();
+
+    await store.cancel(release.tag);
+    expect(mockCancelDownload).toHaveBeenCalledExactlyOnceWith(downloadId);
+
+    emitPhase("downloading");
+    emitProgress(50);
+    await Promise.resolve();
+    expect(mockCancelDownload).toHaveBeenCalledTimes(1);
+  });
 });

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -281,4 +281,58 @@ describe("check-release-version CLI", () => {
     });
     expect(noContext.status).toBe(1);
   });
+});
+
+function extractWorkflowEventLines(workflowText: string, event: "push" | "pull_request"): string[] {
+  const lines = workflowText.split(/\r?\n/u);
+  const onIdx = lines.findIndex((line) => /^on:\s*(?:#.*)?$/u.test(line));
+  if (onIdx === -1) throw new Error("CI-Workflow enthält keinen on:-Block");
+
+  const nextTopIdx = lines.findIndex(
+    (line, idx) => idx > onIdx && /^[A-Za-z0-9_-]+\s*:/u.test(line),
+  );
+  const onLines = lines.slice(onIdx + 1, nextTopIdx === -1 ? lines.length : nextTopIdx);
+
+  const eventHeaderRe = new RegExp(`^ {2}${event}:\\s*(?:#.*)?$`, "u");
+  const eventIdx = onLines.findIndex((line) => eventHeaderRe.test(line));
+  if (eventIdx === -1) throw new Error(`CI-Workflow enthält kein on.${event}`);
+
+  const nextEventIdx = onLines.findIndex(
+    (line, idx) => idx > eventIdx && /^ {2}[A-Za-z0-9_-]+\s*:/u.test(line),
+  );
+  return onLines.slice(eventIdx + 1, nextEventIdx === -1 ? onLines.length : nextEventIdx);
+}
+
+function extractEventPaths(eventLines: string[]): string[] {
+  const pathsIdx = eventLines.findIndex((line) => /^ {4}paths:\s*(?:#.*)?$/u.test(line));
+  if (pathsIdx === -1) return [];
+
+  const items: string[] = [];
+  for (const line of eventLines.slice(pathsIdx + 1)) {
+    if (/^\s*(?:#.*)?$/u.test(line)) continue;
+    const match = line.match(/^\s+-\s+(?:"([^"]*)"|'([^']*)'|([^\s#]+))\s*(?:#.*)?$/u);
+    if (!match) break;
+    const value = match[1] ?? match[2] ?? match[3];
+    if (value !== undefined) items.push(value);
+  }
+  return items;
+}
+
+describe("CI workflow trigger", () => {
+  it.each(["push", "pull_request"] as const)(
+    "lässt README.md und README.en.md bei %s über paths zu, während docs/** und übrige *.md ausgenommen bleiben",
+    (event) => {
+      const workflow = readFileSync(join(REPO_ROOT, ".github/workflows/ci.yml"), "utf8");
+      const eventLines = extractWorkflowEventLines(workflow, event);
+
+      expect(eventLines.some((line) => /^\s+paths-ignore\s*:/u.test(line))).toBe(false);
+      expect(extractEventPaths(eventLines)).toEqual([
+        "**",
+        "!docs/**",
+        "!**/*.md",
+        "README.md",
+        "README.en.md",
+      ]);
+    },
+  );
 });

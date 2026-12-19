@@ -14,13 +14,16 @@ import { useLatestRequest } from "./useLatestRequest";
 export type SaveState =
   { kind: "idle" | "saving" | "saved" } | { kind: "error"; message: string; uncertain: boolean };
 
+type RawSaveState =
+  { kind: "idle" | "saving" | "saved" } | { kind: "error"; error: unknown; uncertain: boolean };
+
 /** `uncertain` unterscheidet den Fall "möglicherweise geschrieben" (Code
  *  write-may-have-applied) vom belegten "nichts verändert": der Garantiesatz
  *  darf dort nicht stehen (SECURITY.md). */
-function errorState(e: unknown): SaveState {
+function errorState(e: unknown): RawSaveState {
   return {
     kind: "error",
-    message: formatError(e),
+    error: e,
     uncertain: parseError(e).code === "write-may-have-applied",
   };
 }
@@ -32,7 +35,7 @@ interface GameConfigWriter {
 }
 
 interface SaveRun {
-  state: Ref<SaveState>;
+  state: Ref<RawSaveState>;
   request: ReturnType<typeof useLatestRequest>;
   /** Entwurf zum Startzeitpunkt; weicht er inzwischen ab, verfällt die Antwort. */
   draft: () => string;
@@ -85,7 +88,24 @@ function useShadowField(game: Readonly<Ref<Game | null>>, readBackend: () => str
       draft.value = next === readBackend() ? null : next;
     },
   });
-  const state = ref<SaveState>({ kind: "idle" });
+  const rawState = ref<RawSaveState>({ kind: "idle" });
+  const state = computed<SaveState>({
+    get: (): SaveState => {
+      const current = rawState.value;
+      if (current.kind !== "error") return current;
+      return {
+        kind: "error",
+        message: formatError(current.error),
+        uncertain: current.uncertain,
+      };
+    },
+    set: (next) => {
+      rawState.value =
+        next.kind === "error"
+          ? { kind: "error", error: next.message, uncertain: next.uncertain }
+          : next;
+    },
+  });
   const request = useLatestRequest(() => game.value);
 
   // Ein echter Spielwechsel (andere appId) verwirft den Entwurf. Ein Rescan
@@ -95,12 +115,12 @@ function useShadowField(game: Readonly<Ref<Game | null>>, readBackend: () => str
     () => game.value?.appId ?? null,
     () => {
       draft.value = null;
-      state.value = { kind: "idle" };
+      rawState.value = { kind: "idle" };
     },
     { immediate: true },
   );
   watch(value, () => {
-    if (state.value.kind === "saved") state.value = { kind: "idle" };
+    if (rawState.value.kind === "saved") rawState.value = { kind: "idle" };
   });
   // zieht das backend extern auf den entwurfswert nach (rescan, steam,
   // protonmanager), ist der entwurf erledigt: sonst bliebe der knopf aktiv und
@@ -115,12 +135,12 @@ function useShadowField(game: Readonly<Ref<Game | null>>, readBackend: () => str
   function clearDraftIfSynced(submitted: string): void {
     // erst wenn der snapshot den geschriebenen wert trägt, ist der backend-stand
     // erreicht; sonst bliebe die anzeige auf dem alten wert (Audit 1.1).
-    if (state.value.kind === "saved" && readBackend() === submitted) {
+    if (rawState.value.kind === "saved" && readBackend() === submitted) {
       draft.value = null;
     }
   }
 
-  return { draft, value, state, request, clearDraftIfSynced };
+  return { draft, value, state, rawState, request, clearDraftIfSynced };
 }
 
 export function useGameConfigSave(game: Readonly<Ref<Game | null>>, config: GameConfigWriter) {
@@ -145,14 +165,14 @@ export function useGameConfigSave(game: Readonly<Ref<Game | null>>, config: Game
 
   async function saveLaunch(): Promise<void> {
     const g = game.value;
-    if (!g || launch.state.value.kind === "saving") return;
+    if (!g || launch.rawState.value.kind === "saving") return;
     // dirty-vergleich und gespeicherter wert laufen beide getrimmt, sonst bliebe
     // der save-button nach dem speichern von " foo " fälschlich aktiv.
     const submitted = launch.value.value.trim();
     launch.value.value = submitted;
     if (!launchDirty.value) return;
     await runSave({
-      state: launch.state,
+      state: launch.rawState,
       request: launch.request,
       draft: () => launch.value.value,
       write: (value) => config.saveLaunchOptions(g.appId, value),
@@ -162,10 +182,10 @@ export function useGameConfigSave(game: Readonly<Ref<Game | null>>, config: Game
 
   async function saveCompat(): Promise<void> {
     const g = game.value;
-    if (!g || compat.state.value.kind === "saving" || !compatDirty.value) return;
+    if (!g || compat.rawState.value.kind === "saving" || !compatDirty.value) return;
     const submitted = compat.value.value;
     await runSave({
-      state: compat.state,
+      state: compat.rawState,
       request: compat.request,
       draft: () => compat.value.value,
       write: (value) => config.saveCompatTool(g.appId, value === "__default__" ? null : value),

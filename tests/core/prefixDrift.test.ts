@@ -272,6 +272,29 @@ describe("evaluatePrefixDrift", () => {
     expect(res).toEqual({ status: "unknown", reason });
   });
 
+  it("weist unbekannten prefixMeta.state trotz gueltiger version/toolDir als prefix-unclear ab", () => {
+    const unknownState = "future-state" as unknown as PrefixVersion["state"];
+    const baseMeta = meta({
+      state: unknownState,
+      version: "GE-Proton9-27",
+      toolDir: "GE-Proton9-27",
+    });
+
+    for (const compatTool of ["GE-Proton9-27", "proton_9"]) {
+      const res = evaluatePrefixDrift({
+        game: game({ appId: 620, compatTool, compatToolSource: "explicit" }),
+        prefixMeta: baseMeta,
+        compatConfigStatus: "available",
+        launchConfigStatus: "available",
+        defaultCompatTool: null,
+        compatToolsInstalled: [GE_9_27],
+        builtinProtonsInstalled: [PROTON_9],
+      });
+
+      expect(res).toEqual({ status: "unknown", reason: "prefix-unclear" });
+    }
+  });
+
   it("liefert unknown mit beobachtetem Label wenn kein effektives Ziel-Tool existiert", () => {
     const res = evaluatePrefixDrift({
       game: game({ appId: 620, compatTool: "default", compatToolSource: "default" }),

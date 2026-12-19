@@ -327,7 +327,7 @@ die app blockieren. was sich nicht zuverlässig bestimmen lässt, heißt in der 
 - [x] v0.10.1: der Wayland-Hook findet die Systembibliothek jetzt auch auf
   Systemen ohne Entwicklerpaket
 - [x] v0.11.0: fehlermeldungen in beiden sprachen, „warum ist das blockiert“,
-  barrierefreiheit mit automatischem gate, eine messlatte für die geschwindigkeit,
+  barrierefreiheit mit automatischem gate, eine lokale messlatte für die geschwindigkeit,
   nur eine instanz, sicherungskopien und lokales protokoll im neuen verlaufsbereich;
   dazu der gehärtete schreibpfad für steam-konfigurationen
 - [x] v0.11.1: zweiter audit-durchgang: ein gemeinsamer schreibpfad, ein

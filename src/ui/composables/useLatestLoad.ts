@@ -2,7 +2,7 @@
 // jüngste trägt Inhalt, Fehler und Ladezustand ein. Der bisherige Inhalt bleibt
 // bis zur eigenen Antwort stehen, ein Fehler setzt den Leerwert.
 
-import { ref, shallowRef } from "vue";
+import { computed, ref, shallowRef } from "vue";
 import { formatError } from "../formatError";
 import { latest } from "../latest";
 
@@ -11,13 +11,16 @@ import { latest } from "../latest";
 export function useLatestLoad<T>(empty: T, read: () => Promise<T>) {
   const data = shallowRef<T>(empty);
   const loading = ref(false);
-  const error = ref<string | null>(null);
+  const errorSource = shallowRef<{ error: unknown } | null>(null);
+  const error = computed<string | null>(() =>
+    errorSource.value ? formatError(errorSource.value.error) : null,
+  );
   const guard = latest();
 
   async function load(): Promise<void> {
     const isCurrent = guard.begin();
     loading.value = true;
-    error.value = null;
+    errorSource.value = null;
     try {
       const value = await read();
       if (!isCurrent()) return;
@@ -25,7 +28,7 @@ export function useLatestLoad<T>(empty: T, read: () => Promise<T>) {
     } catch (e) {
       if (!isCurrent()) return;
       data.value = empty;
-      error.value = formatError(e);
+      errorSource.value = { error: e };
     } finally {
       if (isCurrent()) loading.value = false;
     }

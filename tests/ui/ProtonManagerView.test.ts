@@ -462,11 +462,13 @@ describe("ProtonManagerView fehlerzuordnung (A-05)", () => {
     const proton = useProtonStore();
     scan.result = scanResult({ compatToolsInstalled: [makeInstalledTool("GE-Proton9-27")] });
     proton.releases = [makeRelease("GE-Proton11-5", "GE-Proton11-5-x86_64")];
-    proton.removeError = "GE-Proton9-27: unlesbar";
+    proton._removeErrorSource = { error: "unreadable" };
 
     const wrapper = mountView();
 
-    expect(wrapper.get('[data-testid="remove-error"]').text()).toContain("GE-Proton9-27: unlesbar");
+    expect(wrapper.get('[data-testid="remove-error"]').text()).toContain(
+      "löschen fehlgeschlagen: unlesbar",
+    );
     expect(wrapper.find('[data-testid="releases-error"]').exists()).toBe(false);
     // genau ein alert; der löschfehler wird nicht zusätzlich oben gemeldet.
     expect(wrapper.findAll('[role="alert"]')).toHaveLength(1);
@@ -478,13 +480,11 @@ describe("ProtonManagerView fehlerzuordnung (A-05)", () => {
     const proton = useProtonStore();
     scan.result = scanResult({ compatToolsInstalled: [makeInstalledTool("GE-Proton9-27")] });
     proton.releases = [makeRelease("GE-Proton11-5", "GE-Proton11-5-x86_64")];
-    proton.loadError = "keine releases erreichbar";
+    proton._loadErrorSource = { kind: "no-releases" };
 
     const wrapper = mountView();
 
-    expect(wrapper.get('[data-testid="releases-error"]').text()).toContain(
-      "keine releases erreichbar",
-    );
+    expect(wrapper.get('[data-testid="releases-error"]').text()).toContain(t("proton.noReleases"));
     expect(wrapper.find('[data-testid="remove-error"]').exists()).toBe(false);
   });
 
@@ -492,7 +492,11 @@ describe("ProtonManagerView fehlerzuordnung (A-05)", () => {
     setLocale("de");
     const proton = useProtonStore();
     const removeLeftover = vi.spyOn(proton, "removeLeftover").mockResolvedValue(undefined);
-    proton.loadError = "install fehlgeschlagen";
+    proton._loadErrorSource = {
+      kind: "install-failed",
+      tag: "GE-Proton9-27",
+      error: "unreadable",
+    };
     proton.extractLeftovers = [".protium-extract-123-abc"];
 
     const wrapper = mountView();
@@ -500,6 +504,33 @@ describe("ProtonManagerView fehlerzuordnung (A-05)", () => {
     expect(btn.text()).toContain(".protium-extract-123-abc");
     await btn.trigger("click");
     expect(removeLeftover).toHaveBeenCalledExactlyOnceWith(".protium-extract-123-abc");
+  });
+
+  it("schaltet removeError und loadError bei Sprachwechsel von de auf en um", async () => {
+    setLocale("de");
+    const scan = useScanStore();
+    const proton = useProtonStore();
+    scan.result = scanResult({ compatToolsInstalled: [makeInstalledTool("GE-Proton9-27")] });
+    proton.releases = [makeRelease("GE-Proton11-5", "GE-Proton11-5-x86_64")];
+    proton._removeErrorSource = { error: "steam-running" };
+    proton._loadErrorSource = { kind: "no-releases" };
+
+    const wrapper = mountView();
+    expect(wrapper.get('[data-testid="remove-error"]').text()).toContain(
+      "löschen abgelehnt: steam läuft. steam beenden und erneut versuchen.",
+    );
+    expect(wrapper.get('[data-testid="releases-error"]').text()).toContain(
+      "keine releases (offline oder rate-limit?)",
+    );
+
+    setLocale("en");
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get('[data-testid="remove-error"]').text()).toContain(
+      "delete refused: Steam is running. Quit Steam and retry.",
+    );
+    expect(wrapper.get('[data-testid="releases-error"]').text()).toContain(
+      "no releases (offline or rate-limit?)",
+    );
   });
 });
 
@@ -847,8 +878,8 @@ describe("ProtonManagerView Tab-Navigation", () => {
     setLocale("de");
     setupThreeTabs();
     const proton = useProtonStore();
-    proton.removeError = "GE-Proton9-27: unlesbar";
-    proton.loadError = "keine releases erreichbar";
+    proton._removeErrorSource = { error: "unreadable" };
+    proton._loadErrorSource = { kind: "no-releases" };
 
     const wrapper = mountView();
     const installedPanel = wrapper.get("#pm-panel-installed");
@@ -890,7 +921,7 @@ describe("ProtonManagerView Tab-Navigation", () => {
     const proton = useProtonStore();
     const ui = useUiStore();
     ui.setProtonTab("installed");
-    proton.loadError = "keine releases erreichbar";
+    proton._loadErrorSource = { kind: "no-releases" };
 
     const wrapper = mountView();
     const releasesTab = wrapper.get("#pm-tab-releases");

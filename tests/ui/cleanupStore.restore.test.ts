@@ -207,4 +207,22 @@ describe("cleanupStore papierkorb-restore (F5)", () => {
     await confirming;
     expect(store.restoring.size).toBe(0);
   });
+
+  it("blockiert restore allein über restoring.size > 0 auch bei freiem confirmStore", async () => {
+    useScanStore().result = fakeScan();
+    const store = useCleanupStore();
+    const confirm = useConfirmStore();
+    const first = fakeTrashEntry({ appId: 620, name: "compatdata_620_1700000000123" });
+    const second = fakeTrashEntry({ appId: 730, name: "compatdata_730_1700000000124" });
+    store.trash = [first, second];
+    store.restoring.add(first.path);
+
+    expect(confirm.reserved).toBe(false);
+    expect(confirm.busy).toBe(false);
+
+    await store.restoreTrashEntry(second);
+
+    expect(confirm.pending).toBeNull();
+    expect(mockRestoreTrashEntry).not.toHaveBeenCalled();
+  });
 });

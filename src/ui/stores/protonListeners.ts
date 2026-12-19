@@ -2,9 +2,10 @@
 // herausgelöst. `inflightInit` bleibt nach der Store-Instanz geschlüsselt,
 // damit parallele `init()`-Aufrufe pro Instanz eine Registrierung teilen.
 
+import { errText, parseError } from "../../core/errtext";
 import type { GeRelease } from "../../core/geprotonReleases";
 import type { DownloadProgressEvent, InstallPhaseEvent } from "../../core/ports";
-import { logError } from "../diagnostics";
+import { logError, logEvent } from "../diagnostics";
 import { formatError } from "../formatError";
 import { t } from "../i18n";
 import { ports } from "../ports";
@@ -56,6 +57,20 @@ function activeJob(store: ProtonListenerStore, downloadId: string): Job | undefi
   return job?.downloadId === downloadId ? job : undefined;
 }
 
+/** Sendet einen vorgemerkten Abbruch nach, falls der erste `cancelDownload`-Aufruf
+ *  noch vor der Backend-Registrierung (`not-found`) ankam. */
+function retryPendingCancel(job: Job): void {
+  if (!job.cancelRequested || job.cancelDispatched) return;
+  job.cancelDispatched = true;
+  void ports.system.cancelDownload(job.downloadId).catch((e: unknown) => {
+    if (parseError(e).code === "not-found") {
+      job.cancelDispatched = false;
+    } else {
+      logEvent("warn", `Download-Abbruch fehlgeschlagen (${job.tag}): ${errText(e)}`);
+    }
+  });
+}
+
 export function initListeners(store: ProtonListenerStore): Promise<void> {
   if (store.listenerReady) return Promise.resolve();
   const active = inflightInit.get(store);
@@ -66,7 +81,9 @@ export function initListeners(store: ProtonListenerStore): Promise<void> {
       const progressUnlisten = await ports.system.onDownloadProgress(
         (payload: DownloadProgressEvent) => {
           const job = activeJob(store, payload.id);
-          if (job) applyProgress(job, payload, performance.now());
+          if (!job) return;
+          applyProgress(job, payload, performance.now());
+          retryPendingCancel(job);
         },
       );
       try {
@@ -75,6 +92,7 @@ export function initListeners(store: ProtonListenerStore): Promise<void> {
           if (!job) return;
           job.phase = payload.phase;
           if (payload.verified) job.verified = true;
+          retryPendingCancel(job);
         });
       } catch (e) {
         progressUnlisten();

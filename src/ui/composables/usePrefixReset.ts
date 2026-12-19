@@ -1,7 +1,7 @@
 // F6 Prefix-Reset im GameDetailDrawer: verschiebt das Spiel-Prefix über
 // `runDeleteFlow` (DeleteTargetType::GamePrefix) reversibel in `.protium-trash`.
 
-import { getCurrentScope, onScopeDispose, type Ref, ref, watch } from "vue";
+import { computed, getCurrentScope, onScopeDispose, type Ref, ref, watch } from "vue";
 import { paths } from "../../core/paths";
 import type { Game } from "../../core/types";
 import { localizeConsequences } from "../consequences";
@@ -9,7 +9,6 @@ import { logError } from "../diagnostics";
 import { formatError } from "../formatError";
 import { t } from "../i18n";
 import { ports } from "../ports";
-import { useConfirmStore } from "../stores/confirmStore";
 import { runDeleteFlow } from "../stores/deleteFlow";
 import { createPrefixContext, samePrefixContext } from "./usePrefixOpen";
 
@@ -22,7 +21,10 @@ export function usePrefixReset(
 ) {
   const { scan, context, disabledReason } = createPrefixContext(game, saving);
   const state = ref<PrefixResetState>("idle");
-  const errorMessage = ref<string | null>(null);
+  const errorSource = ref<{ error: unknown } | null>(null);
+  const errorMessage = computed<string | null>(() =>
+    errorSource.value ? formatError(errorSource.value.error) : null,
+  );
   let activeRequestId = 0;
 
   watch(
@@ -31,7 +33,7 @@ export function usePrefixReset(
       if (!samePrefixContext(current, previous)) {
         activeRequestId += 1;
         state.value = "idle";
-        errorMessage.value = null;
+        errorSource.value = null;
       }
     },
     { flush: "sync" },
@@ -46,15 +48,7 @@ export function usePrefixReset(
   async function reset(): Promise<void> {
     const current = game.value;
     const scanResult = scan.result;
-    const confirm = useConfirmStore();
-    if (
-      !current ||
-      !scanResult ||
-      disabledReason.value ||
-      state.value === "resetting" ||
-      confirm.reserved ||
-      confirm.busy
-    ) {
+    if (!current || !scanResult || disabledReason.value || state.value === "resetting") {
       return;
     }
 
@@ -68,7 +62,7 @@ export function usePrefixReset(
       isCurrent,
       onReserve: () => {
         state.value = "resetting";
-        errorMessage.value = null;
+        errorSource.value = null;
       },
       prepareItem: async (item) => {
         const pending = await ports.system.prepareDelete({
@@ -86,7 +80,7 @@ export function usePrefixReset(
         settledFailure = true;
         if (!isCurrent()) return;
         state.value = "failed";
-        errorMessage.value = formatError(e);
+        errorSource.value = { error: e };
       },
       buildDialog: (prepared) => ({
         title: t("drawer.prefixResetConfirmTitle"),
@@ -105,7 +99,7 @@ export function usePrefixReset(
         settledFailure = true;
         if (!isCurrent()) return;
         state.value = "failed";
-        errorMessage.value = formatError(e);
+        errorSource.value = { error: e };
       },
       onCleanup: () => {
         if (!isCurrent()) return;

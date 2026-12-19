@@ -109,7 +109,7 @@ function parseUnavailableLibraries(value: unknown, steamRoot: string): SkippedLi
   if (!Array.isArray(value)) return unavailableSentinel(steamRoot);
   const unavailableLibraries: SkippedLibrary[] = [];
   for (const entry of value) {
-    if (!isRecord(entry) || typeof entry.path !== "string") {
+    if (!isRecord(entry) || typeof entry.path !== "string" || entry.path.trim().length === 0) {
       return unavailableSentinel(steamRoot);
     }
     unavailableLibraries.push({ path: entry.path, reason: asSkipReason(entry.reason) });

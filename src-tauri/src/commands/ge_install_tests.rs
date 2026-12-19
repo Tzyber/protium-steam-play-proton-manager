@@ -1174,3 +1174,55 @@ fn open_downloads_directory_meldet_eacces_bei_downloads_anlage_als_permission_de
     fs::create_dir_all(&cache_dir).unwrap();
     assert_open_downloads_eacces(&root, &cache_dir, &cache_dir, "create downloads dir");
 }
+
+#[tokio::test]
+async fn authorize_with_registered_cancel_ist_waehrend_authorize_abbrechbar_und_raeumt_auf() {
+    let registry = CancelRegistry::default();
+    let (started_tx, started_rx) = tokio::sync::oneshot::channel::<()>();
+    let (release_tx, release_rx) = tokio::sync::oneshot::channel::<()>();
+
+    let auth_fut = authorize_with_registered_cancel(&registry, "dl-auth-cancel", async {
+        let _ = started_tx.send(());
+        let _ = release_rx.await;
+        Ok::<&'static str, errcode::AppError>("authorized")
+    });
+    let cancel_fut = async {
+        started_rx.await.unwrap();
+        let cancel_res =
+            crate::commands::download::cancel_registered_download(&registry, "dl-auth-cancel");
+        assert!(cancel_res.is_ok(), "{cancel_res:?}");
+        let _ = release_tx.send(());
+    };
+
+    let (auth_res, ()) = tokio::join!(auth_fut, cancel_fut);
+    let Err(err) = auth_res else {
+        panic!("cancel waehrend authorize muss CANCELLED liefern");
+    };
+    assert_eq!(err, errcode::AppError::new(errcode::CANCELLED));
+    assert!(
+        registry.0.lock().unwrap().is_empty(),
+        "registry muss durch Drop von RegisteredDownload wieder leer sein"
+    );
+}
+
+#[tokio::test]
+async fn authorize_with_registered_cancel_propagiert_fehler_und_raeumt_registry_auf() {
+    let registry = CancelRegistry::default();
+    let auth_res = authorize_with_registered_cancel(&registry, "dl-auth-fail", async {
+        Err::<(), errcode::AppError>(errcode::AppError::with_detail(
+            errcode::UNAVAILABLE,
+            "auth failed",
+        ))
+    })
+    .await;
+
+    let Err(err) = auth_res else {
+        panic!("authorize-fehler muss propagiert werden");
+    };
+    assert!(err.has_code(errcode::UNAVAILABLE), "{err}");
+    assert_eq!(err.detail, "auth failed");
+    assert!(
+        registry.0.lock().unwrap().is_empty(),
+        "registry muss nach authorize-fehler wieder leer sein"
+    );
+}

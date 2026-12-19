@@ -937,8 +937,12 @@ fn extract_archive_into_bound_parent_with_limits(
                 std::ffi::OsStr::from_bytes(expected_tag.as_bytes()),
             )
             .map_err(|error| {
+                let code = match error.raw_os_error() {
+                    Some(libc::EEXIST | libc::ENOTEMPTY) => errcode::TOOL_EXISTS,
+                    _ => errcode::code_for_rename_io(&error),
+                };
                 errcode::AppError::with_detail(
-                    errcode::code_for_rename_io(&error),
+                    code,
                     format!("atomically install extracted tool: {error}"),
                 )
             })

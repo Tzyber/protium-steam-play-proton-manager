@@ -334,6 +334,154 @@ fn handle_extractor_cancel_raeumt_temp_auf_und_laesst_kein_ziel() {
 }
 
 #[test]
+fn handle_extractor_vorpruefung_lehnt_bestehendes_ziel_und_haengenden_symlink_vor_validierung_ab() {
+    use std::os::unix::fs::symlink;
+
+    for (tag, is_symlink) in [
+        ("precheck-existing-dir", false),
+        ("precheck-dangling-symlink", true),
+    ] {
+        let root =
+            std::env::temp_dir().join(format!("protium-extract-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let destination = root.join("compatibilitytools.d");
+        fs::create_dir_all(&destination).unwrap();
+        let source = root.join("download");
+        // Ungültiges Archiv beweist, dass die Vorprüfung VOR `validate_archive_entries` greift.
+        fs::write(&source, b"not-a-tar-gz").unwrap();
+
+        let target = destination.join("GE-Proton11-5-x86_64");
+        if is_symlink {
+            symlink(destination.join("missing-target"), &target).unwrap();
+        } else {
+            fs::create_dir(&target).unwrap();
+        }
+
+        let mut handle = File::open(&source).unwrap();
+        let no_cancel = CancelSignal::new();
+        let err = extract_blocking_with_tag(
+            &mut handle,
+            destination.to_str().unwrap(),
+            Some("GE-Proton11-5-x86_64"),
+            1024,
+            &|_| true,
+            &no_cancel,
+        )
+        .unwrap_err();
+        assert!(err.has_code(errcode::TOOL_EXISTS), "{tag}: {err}");
+        assert!(
+            err.detail.contains("extract target"),
+            "{tag}: expected 'extract target' detail, got {err}"
+        );
+        assert_no_extract_leftovers(&destination);
+        let _ = fs::remove_dir_all(&root);
+    }
+}
+
+#[test]
+fn handle_extractor_nachpruefung_lehnt_nachtraegliches_ziel_ohne_rename_ab() {
+    let (source, destination) = fixture("postcheck-target-exists", |archive| {
+        archive
+            .append(&directory_header("GE-Proton11-5-x86_64"), std::io::empty())
+            .unwrap();
+        let mut file = tar::Header::new_gnu();
+        file.set_path("GE-Proton11-5-x86_64/version").unwrap();
+        file.set_size(3);
+        file.set_cksum();
+        archive.append(&file, &b"ok\n"[..]).unwrap();
+    });
+    let target = destination.join("GE-Proton11-5-x86_64");
+    let mut handle = File::open(&source).unwrap();
+    let no_cancel = CancelSignal::new();
+    let mut rename_called = false;
+    let mut before_bind = || {
+        fs::create_dir(&target).unwrap();
+    };
+    let mut guard_rename = |rename: &mut dyn FnMut() -> Result<(), errcode::AppError>| {
+        rename_called = true;
+        rename()
+    };
+    let err = extract_blocking_with_tag_with_hook(
+        &mut handle,
+        destination.to_str().unwrap(),
+        Some("GE-Proton11-5-x86_64"),
+        1024,
+        MAX_ENTRIES,
+        &|_| true,
+        &no_cancel,
+        &mut before_bind,
+        &mut guard_rename,
+    )
+    .unwrap_err();
+    assert!(err.has_code(errcode::TOOL_EXISTS), "{err}");
+    assert!(
+        !rename_called,
+        "guard_rename darf bei Nachprüfung nicht aufgerufen werden"
+    );
+    assert_no_extract_leftovers(&destination);
+    let _ = fs::remove_dir_all(source.parent().unwrap());
+}
+
+#[test]
+fn handle_extractor_toctou_vor_rename_meldet_tool_exists_und_schont_sentinel() {
+    use std::os::unix::fs::symlink;
+
+    for (tag, is_symlink) in [
+        ("toctou-rename-exists", false),
+        ("toctou-rename-symlink", true),
+    ] {
+        let (source, destination) = fixture(tag, |archive| {
+            archive
+                .append(&directory_header("GE-Proton11-5-x86_64"), std::io::empty())
+                .unwrap();
+            let mut file = tar::Header::new_gnu();
+            file.set_path("GE-Proton11-5-x86_64/version").unwrap();
+            file.set_size(3);
+            file.set_cksum();
+            archive.append(&file, &b"new"[..]).unwrap();
+        });
+        let target = destination.join("GE-Proton11-5-x86_64");
+        let mut handle = File::open(&source).unwrap();
+        let no_cancel = CancelSignal::new();
+        let mut guard_rename = |rename: &mut dyn FnMut() -> Result<(), errcode::AppError>| {
+            if is_symlink {
+                symlink(destination.join("missing-target"), &target).unwrap();
+            } else {
+                fs::create_dir(&target).unwrap();
+                fs::write(target.join("sentinel"), b"keep").unwrap();
+            }
+            rename()
+        };
+        let err = extract_blocking_with_tag_with_hook(
+            &mut handle,
+            destination.to_str().unwrap(),
+            Some("GE-Proton11-5-x86_64"),
+            1024,
+            MAX_ENTRIES,
+            &|_| true,
+            &no_cancel,
+            &mut || {},
+            &mut guard_rename,
+        )
+        .unwrap_err();
+        assert!(err.has_code(errcode::TOOL_EXISTS), "{tag}: {err}");
+        if is_symlink {
+            assert!(
+                fs::symlink_metadata(&target)
+                    .unwrap()
+                    .file_type()
+                    .is_symlink(),
+                "{tag}: vorhandener symlink darf nicht ersetzt werden"
+            );
+        } else {
+            assert_eq!(fs::read(target.join("sentinel")).unwrap(), b"keep");
+        }
+        assert_no_extract_leftovers(&destination);
+        let _ = fs::remove_dir_all(source.parent().unwrap());
+    }
+}
+
+#[test]
 fn installations_rename_synchronisiert_das_zielverzeichnis() {
     // r-08: der installations-rename braucht nach der mutation ein
     // verzeichnis-fsync auf dem ziel-dirent. der fsync-fehlerpfad ist ohne
@@ -1442,12 +1590,11 @@ fn s13_pax_desync_wird_fail_closed_verworfen() {
                 "{tag}: expected metadata size-limit-exceeded, got {err}"
             );
         } else {
-            // tar 0.4.47 lehnt den desync selbst ab, bevor unser metadaten-cap
+            // tar lehnt den desync selbst fail-closed ab, bevor unser metadaten-cap
             // greift; beide ausgaenge sind fail-closed.
             assert!(
-                err.has_code(errcode::UNREADABLE)
-                    && err.detail.contains("pax global extensions entry"),
-                "{tag}: expected the tar desync rejection, got {err}"
+                err.has_code(errcode::UNREADABLE),
+                "{tag}: expected fail-closed tar desync rejection, got {err}"
             );
         }
         let _ = fs::remove_dir_all(source.parent().unwrap());

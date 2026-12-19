@@ -2,16 +2,28 @@ name: CI
 
 on:
   # Der Release-Guard (release.yml) verlangt grüne check-runs zum Tag-Commit.
-  # Ein reiner Doku-Commit löst wegen der paths-ignore keinen CI-Lauf aus;
-  # ein Tag darauf würde nach 10 Minuten ohne Lauf abbrechen. Der
-  # Release-Commit muss deshalb mindestens eine Nicht-Doku-Datei ändern;
-  # der Versionsbump tut das.
+  # Reine docs/**- oder sonstige .md-Commits ohne README.md/README.en.md lösen
+  # wegen des paths-Filters keinen CI-Lauf aus; ein Tag darauf würde nach 10
+  # Minuten ohne Lauf abbrechen, sodass der Release-Commit weiterhin den
+  # Versionsbump (oder eine reguläre Datei) enthalten muss. README.md und
+  # README.en.md werden danach explizit wieder zugelassen (paths-ignore kennt
+  # kein !), damit Versionsdrift dort bereits vor dem Tag auffällt.
   push:
     branches: [main]
-    paths-ignore: ["docs/**", "**/*.md"]
+    paths:
+      - "**"
+      - "!docs/**"
+      - "!**/*.md"
+      - "README.md"
+      - "README.en.md"
   pull_request:
     branches: [main]
-    paths-ignore: ["docs/**", "**/*.md"]
+    paths:
+      - "**"
+      - "!docs/**"
+      - "!**/*.md"
+      - "README.md"
+      - "README.en.md"
 
 # nur PR-läufe werden abgebrochen. der release-guard braucht das ergebnis jedes
 # main-commits; deshalb hat jeder push eine eigene gruppe, sonst würde github
