@@ -5,14 +5,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import ScanChangesPanel from "../../src/ui/components/ScanChangesPanel.vue";
 import { setLocale } from "../../src/ui/i18n";
 
-vi.mock("../../src/ui/stores/uiStore", () => ({
-  useUiStore: () => ({
-    inertMain: false,
-    explanationCount: 0,
-    openExplanation: vi.fn(),
-    closeExplanation: vi.fn(),
-  }),
-}));
+vi.mock("../../src/ui/stores/uiStore", async () => {
+  const { createUiStoreStub } = await import("../support/uiStoreStub");
+  return { useUiStore: () => createUiStoreStub() };
+});
 
 afterEach(() => {
   document.body.innerHTML = "";

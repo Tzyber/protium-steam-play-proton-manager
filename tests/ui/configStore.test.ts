@@ -7,36 +7,24 @@ const cacheMap = new Map<string, string>();
 
 // mocks: tauri-adapter system ports
 vi.mock("../../src/core/adapters/tauri", async () => {
-  const tauriPorts = {
-    fs: {},
-    http: {},
-    system: {
-      saveLaunchOptions: vi.fn(async () => "written" as const),
-      saveCompatTool: vi.fn(async () => "written" as const),
-      saveGlobalDefaultCompatTool: vi.fn(async () => "written" as const),
-      saveCompatToolsBulk: vi.fn(async () => "written" as const),
-      saveLaunchOptionsBulk: vi.fn(async () => "written" as const),
-      logDiagnostic: vi.fn(async (_level: string, _message: string) => {}),
-    },
-    cache: {
-      get: vi.fn(async (key: string) => cacheMap.get(key) ?? null),
-      set: vi.fn(async (key: string, value: string) => {
-        cacheMap.set(key, value);
-      }),
-    },
+  const { fakePorts } = await import("../support/fakePorts");
+  return {
+    tauriPorts: fakePorts({
+      cache: {
+        get: vi.fn(async (key: string) => cacheMap.get(key) ?? null),
+        set: vi.fn(async (key: string, value: string) => {
+          cacheMap.set(key, value);
+        }),
+      },
+    }),
   };
-  return { tauriPorts };
 });
 
 import { tauriPorts } from "../../src/core/adapters/tauri";
 import { SteamRunningError } from "../../src/core/errors";
 import { parseError } from "../../src/core/errtext";
-import {
-  buildScanSnapshot,
-  hashLaunchOptions,
-  parseScanSnapshot,
-  SCAN_SNAPSHOT_CACHE_KEY,
-} from "../../src/core/scanDiff";
+import { compareAndPersistScanSnapshot } from "../../src/core/scanDiff";
+import { sha256Hex } from "../../src/core/sha256";
 import { formatError } from "../../src/ui/formatError";
 import { useConfigStore } from "../../src/ui/stores/configStore";
 import { useScanStore } from "../../src/ui/stores/scanStore";
@@ -58,6 +46,38 @@ function fakeScanResult(): ScanResult {
     defaultCompatTool: "proton-cachyos-slr",
     steamUserId: "12345",
   });
+}
+
+const SNAPSHOT_CACHE_KEY = "scan-snapshot:v1";
+
+interface CachedSnapshot {
+  defaultCompatTool: string | null;
+  games: Record<
+    string,
+    { compatTool: string; compatToolSource: string; launchOptionsHash: string }
+  >;
+}
+
+const expectedLaunchHash = (launchOptions: string | undefined): string =>
+  sha256Hex(`protium:launch:v1:${launchOptions ?? ""}`);
+
+async function seedSnapshot(scan: ScanResult, scannedAt = 1_000): Promise<void> {
+  await compareAndPersistScanSnapshot(
+    {
+      get: async (key) => cacheMap.get(key) ?? null,
+      set: async (key, value) => {
+        cacheMap.set(key, value);
+      },
+    },
+    scan,
+    () => scannedAt,
+  );
+}
+
+function persistedSnapshot(): CachedSnapshot {
+  const raw = cacheMap.get(SNAPSHOT_CACHE_KEY);
+  if (raw === undefined) throw new Error("scan-snapshot fehlt im cache");
+  return JSON.parse(raw) as CachedSnapshot;
 }
 
 describe("configStore.saveCompatTool", () => {
@@ -310,37 +330,29 @@ describe("configStore.saveLaunchOptions", () => {
     const scanStore = useScanStore();
     const base = fakeScanResult();
     scanStore.result = base;
-    cacheMap.set(SCAN_SNAPSHOT_CACHE_KEY, JSON.stringify(buildScanSnapshot(base, 1_000)));
+    await seedSnapshot(base);
     const config = useConfigStore();
 
     vi.mocked(tauriPorts.system.saveCompatTool).mockResolvedValueOnce("unchanged");
     await config.saveCompatTool(730, "GE-Proton9-27");
     expect(scanStore.result?.games[0]?.compatTool).toBe("OldTool");
-    expect(
-      parseScanSnapshot(cacheMap.get(SCAN_SNAPSHOT_CACHE_KEY) ?? null)?.games["730"]?.compatTool,
-    ).toBe("OldTool");
+    expect(persistedSnapshot().games["730"]?.compatTool).toBe("OldTool");
 
     vi.mocked(tauriPorts.system.saveCompatTool).mockResolvedValueOnce("written");
     await config.saveCompatTool(730, "GE-Proton9-27");
-    expect(
-      parseScanSnapshot(cacheMap.get(SCAN_SNAPSHOT_CACHE_KEY) ?? null)?.games["730"]?.compatTool,
-    ).toBe("GE-Proton9-27");
+    expect(persistedSnapshot().games["730"]?.compatTool).toBe("GE-Proton9-27");
 
     vi.mocked(tauriPorts.system.saveLaunchOptions).mockResolvedValueOnce("unchanged");
     await config.saveLaunchOptions(730, "SECRET=1 %command%");
     expect(scanStore.result?.games[0]?.launchOptions).toBeUndefined();
-    expect(
-      parseScanSnapshot(cacheMap.get(SCAN_SNAPSHOT_CACHE_KEY) ?? null)?.games["730"]
-        ?.launchOptionsHash,
-    ).toBe(hashLaunchOptions(undefined));
+    expect(persistedSnapshot().games["730"]?.launchOptionsHash).toBe(expectedLaunchHash(undefined));
 
     vi.mocked(tauriPorts.system.saveLaunchOptions).mockResolvedValueOnce("written");
     await config.saveLaunchOptions(730, "SECRET=1 %command%");
-    expect(
-      parseScanSnapshot(cacheMap.get(SCAN_SNAPSHOT_CACHE_KEY) ?? null)?.games["730"]
-        ?.launchOptionsHash,
-    ).toBe(hashLaunchOptions("SECRET=1 %command%"));
-    expect(cacheMap.get(SCAN_SNAPSHOT_CACHE_KEY)).not.toContain("SECRET=1");
+    expect(persistedSnapshot().games["730"]?.launchOptionsHash).toBe(
+      expectedLaunchHash("SECRET=1 %command%"),
+    );
+    expect(cacheMap.get(SNAPSHOT_CACHE_KEY)).not.toContain("SECRET=1");
   });
 });
 
@@ -376,7 +388,7 @@ describe("configStore bulk writes (F3)", () => {
     const scanStore = useScanStore();
     const base = twoGamesScan();
     scanStore.result = base;
-    cacheMap.set(SCAN_SNAPSHOT_CACHE_KEY, JSON.stringify(buildScanSnapshot(base, 1_000)));
+    await seedSnapshot(base);
     const config = useConfigStore();
 
     vi.mocked(tauriPorts.system.saveCompatToolsBulk).mockResolvedValueOnce("unchanged");
@@ -409,11 +421,11 @@ describe("configStore bulk writes (F3)", () => {
     expect(scanStore.result?.games[0]?.compatTool).toBe("GE-Proton9-27");
     expect(scanStore.result?.games[1]?.compatTool).toBe("default");
     expect(tauriPorts.cache.set).toHaveBeenCalledTimes(1);
-    const snap = parseScanSnapshot(cacheMap.get(SCAN_SNAPSHOT_CACHE_KEY) ?? null);
-    expect(snap?.games["620"]?.compatTool).toBe("GE-Proton9-27");
-    expect(snap?.games["620"]?.compatToolSource).toBe("explicit");
-    expect(snap?.games["730"]?.compatTool).toBe("default");
-    expect(snap?.games["730"]?.compatToolSource).toBe("default");
+    const snap = persistedSnapshot();
+    expect(snap.games["620"]?.compatTool).toBe("GE-Proton9-27");
+    expect(snap.games["620"]?.compatToolSource).toBe("explicit");
+    expect(snap.games["730"]?.compatTool).toBe("default");
+    expect(snap.games["730"]?.compatToolSource).toBe("default");
   });
 
   it("saveLaunchOptionsBulk schreibt gehashten F8-Cache ohne Klartext und prüft Account", async () => {
@@ -421,7 +433,7 @@ describe("configStore bulk writes (F3)", () => {
     const scanStore = useScanStore();
     const base = twoGamesScan();
     scanStore.result = base;
-    cacheMap.set(SCAN_SNAPSHOT_CACHE_KEY, JSON.stringify(buildScanSnapshot(base, 1_000)));
+    await seedSnapshot(base);
     const config = useConfigStore();
 
     const r = await config.saveLaunchOptionsBulk([
@@ -441,10 +453,10 @@ describe("configStore bulk writes (F3)", () => {
     expect(scanStore.result?.games[0]?.launchOptions).toBe("SECRET=42 %command%");
     expect(scanStore.result?.games[1]?.launchOptions).toBe("-novid -dx11");
     expect(tauriPorts.cache.set).toHaveBeenCalledTimes(1);
-    expect(cacheMap.get(SCAN_SNAPSHOT_CACHE_KEY)).not.toContain("SECRET=42");
-    const snap = parseScanSnapshot(cacheMap.get(SCAN_SNAPSHOT_CACHE_KEY) ?? null);
-    expect(snap?.games["620"]?.launchOptionsHash).toBe(hashLaunchOptions("SECRET=42 %command%"));
-    expect(snap?.games["730"]?.launchOptionsHash).toBe(hashLaunchOptions("-novid -dx11"));
+    expect(cacheMap.get(SNAPSHOT_CACHE_KEY)).not.toContain("SECRET=42");
+    const snap = persistedSnapshot();
+    expect(snap.games["620"]?.launchOptionsHash).toBe(expectedLaunchHash("SECRET=42 %command%"));
+    expect(snap.games["730"]?.launchOptionsHash).toBe(expectedLaunchHash("-novid -dx11"));
 
     scanStore.result = { ...twoGamesScan(), steamUserId: null };
     await expect(
@@ -530,7 +542,7 @@ describe("configStore global default (F3 Teil 2)", () => {
     const scanStore = useScanStore();
     const base = globalScan();
     scanStore.result = base;
-    cacheMap.set(SCAN_SNAPSHOT_CACHE_KEY, JSON.stringify(buildScanSnapshot(base, 1_000)));
+    await seedSnapshot(base);
     const config = useConfigStore();
 
     const r = await config.saveGlobalDefaultCompatTool("GE-Proton9-27");
@@ -544,16 +556,16 @@ describe("configStore global default (F3 Teil 2)", () => {
     expect(scanStore.result?.games[0]?.compatToolSource).toBe("explicit");
     expect(scanStore.result?.games[1]?.compatToolSource).toBe("default");
     expect(tauriPorts.cache.set).toHaveBeenCalledTimes(1);
-    const snap = parseScanSnapshot(cacheMap.get(SCAN_SNAPSHOT_CACHE_KEY) ?? null);
-    expect(snap?.defaultCompatTool).toBe("GE-Proton9-27");
-    expect(snap?.games["730"]?.compatToolSource).toBe("default");
+    const snap = persistedSnapshot();
+    expect(snap.defaultCompatTool).toBe("GE-Proton9-27");
+    expect(snap.games["730"]?.compatToolSource).toBe("default");
   });
 
   it("schreibt bei unchanged keinen Cache und stößt bei unklarem compat-stand einen Rescan an", async () => {
     const scanStore = useScanStore();
     const base = globalScan({ defaultCompatTool: "proton_experimental" });
     scanStore.result = base;
-    cacheMap.set(SCAN_SNAPSHOT_CACHE_KEY, JSON.stringify(buildScanSnapshot(base, 1_000)));
+    await seedSnapshot(base);
     const config = useConfigStore();
     const runScanSpy = vi.spyOn(scanStore, "runScan").mockResolvedValue();
 
@@ -577,7 +589,7 @@ describe("configStore global default (F3 Teil 2)", () => {
     const scanStore = useScanStore();
     const base = globalScan({ compatConfigStatus: "available" });
     scanStore.result = base;
-    cacheMap.set(SCAN_SNAPSHOT_CACHE_KEY, JSON.stringify(buildScanSnapshot(base, 1_000)));
+    await seedSnapshot(base);
     const config = useConfigStore();
 
     const gate = deferred<"written" | "unchanged">();
@@ -603,18 +615,13 @@ describe("configStore global default (F3 Teil 2)", () => {
 
     // "default" wird auf null normalisiert für Backend, Scan und F8-Cache.
     scanStore.result = globalScan({ defaultCompatTool: "GE-Proton9-27" });
-    cacheMap.set(
-      SCAN_SNAPSHOT_CACHE_KEY,
-      JSON.stringify(buildScanSnapshot(scanStore.result, 2_000)),
-    );
+    await seedSnapshot(scanStore.result, 2_000);
     await config.saveGlobalDefaultCompatTool("default");
     expect(tauriPorts.system.saveGlobalDefaultCompatTool).toHaveBeenLastCalledWith(
       "/home/u/.steam",
       null,
     );
     expect(scanStore.result?.defaultCompatTool).toBeNull();
-    expect(
-      parseScanSnapshot(cacheMap.get(SCAN_SNAPSHOT_CACHE_KEY) ?? null)?.defaultCompatTool,
-    ).toBeNull();
+    expect(persistedSnapshot().defaultCompatTool).toBeNull();
   });
 });

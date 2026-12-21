@@ -42,24 +42,24 @@ const mockCacheSet = vi.hoisted(() => vi.fn(async () => {}));
 const mockCacheGet = vi.hoisted(() => vi.fn(async () => null));
 const mockLogDiagnostic = vi.hoisted(() => vi.fn(async () => {}));
 
-vi.mock("../../src/core/adapters/tauri", () => ({
-  tauriPorts: {
-    fs: {},
-    http: {},
-    settings: {},
-    cache: {
-      get: mockCacheGet,
-      set: mockCacheSet,
-    },
-    system: {
-      readConfigBackupValues: mockReadConfigBackupValues,
-      saveCompatToolsBulk: mockSaveCompatToolsBulk,
-      saveLaunchOptionsBulk: mockSaveLaunchOptionsBulk,
-      saveGlobalDefaultCompatTool: mockSaveGlobalDefaultCompatTool,
-      logDiagnostic: mockLogDiagnostic,
-    },
-  },
-}));
+vi.mock("../../src/core/adapters/tauri", async () => {
+  const { fakePorts } = await import("../support/fakePorts");
+  return {
+    tauriPorts: fakePorts({
+      cache: {
+        get: mockCacheGet,
+        set: mockCacheSet,
+      },
+      system: {
+        readConfigBackupValues: mockReadConfigBackupValues,
+        saveCompatToolsBulk: mockSaveCompatToolsBulk,
+        saveLaunchOptionsBulk: mockSaveLaunchOptionsBulk,
+        saveGlobalDefaultCompatTool: mockSaveGlobalDefaultCompatTool,
+        logDiagnostic: mockLogDiagnostic,
+      },
+    }),
+  };
+});
 
 import { SteamRunningError } from "../../src/core/errors";
 import BackupRestoreDialog from "../../src/ui/components/BackupRestoreDialog.vue";

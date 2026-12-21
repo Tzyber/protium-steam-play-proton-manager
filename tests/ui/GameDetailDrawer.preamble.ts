@@ -115,23 +115,22 @@ export function resetDrawerMocks(): void {
   measureGameFootprintMock.mockReset();
 }
 
-vi.mock("../../src/core/adapters/tauri", () => ({
-  tauriPorts: {
-    system: {
-      openExternal: vi.fn(async () => {}),
-      openPrefixFolder: vi.fn(async () => {}),
-      prepareDelete: vi.fn(async () => ({
-        token: "tok",
-        expiresAt: Date.now() + 300_000,
-        targetType: "gamePrefix",
-        targetPath: "",
-        consequences: [],
-      })),
-      executeDelete: vi.fn(async () => ({ deletedPath: "" })),
-      cancelDelete: vi.fn(async () => {}),
-    },
-  },
-}));
+vi.mock("../../src/core/adapters/tauri", async () => {
+  const { fakePorts } = await import("../support/fakePorts");
+  return {
+    tauriPorts: fakePorts({
+      system: {
+        prepareDelete: vi.fn(async () => ({
+          token: "tok",
+          expiresAt: Date.now() + 300_000,
+          targetType: "gamePrefix" as const,
+          targetPath: "",
+          consequences: [],
+        })),
+      },
+    }),
+  };
+});
 vi.mock("../../src/core/footprint", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/core/footprint")>();
   return {

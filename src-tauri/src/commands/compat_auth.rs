@@ -5,26 +5,19 @@
 // delete_inspect.rs (GE-Tool-Identität); die fd-Helfer liegen in fd.rs.
 
 use crate::commands::errcode;
-#[cfg(target_os = "linux")]
 use crate::commands::fd::{
     fd_identity, open_absolute_dir, open_bound_root_fd, open_dir_at, open_file_at,
     open_steamapps_fd, read_fd_text, FdIdentity,
 };
-#[cfg(target_os = "linux")]
 use crate::commands::libraryfolders::LibraryFoldersStage;
 use crate::commands::scope::SYSTEM_COMPAT_DIRS;
 use crate::commands::vdf_patch;
-#[cfg(target_os = "linux")]
 use std::ffi::OsStr;
-#[cfg(target_os = "linux")]
 use std::fs;
-#[cfg(target_os = "linux")]
 use std::io;
-#[cfg(target_os = "linux")]
 use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use std::path::{Path, PathBuf};
 
-#[cfg(target_os = "linux")]
 use crate::commands::manifest::{is_app_installed_in_steamapps_fd, ManifestReadError};
 
 /// Zeitpunkte der Compat-Tool-Autoritätsleseketten (r-11). Die Stufen waren
@@ -69,7 +62,6 @@ const VALVE_COMPAT_TOOLS: &[(&str, &[u32])] = &[
 ];
 
 // kleiner als MAX_VDF_READ_BYTES: tool-vdfs sind winzig
-#[cfg(target_os = "linux")]
 const MAX_COMPAT_VDF_BYTES: u64 = 1024 * 1024;
 
 fn parse_compat_tool_vdf(text: &str) -> Result<Option<String>, errcode::AppError> {
@@ -116,7 +108,6 @@ fn parse_compat_tool_vdf(text: &str) -> Result<Option<String>, errcode::AppError
     Ok(Some(name.clone()))
 }
 
-#[cfg(target_os = "linux")]
 fn compat_root_contains_name_linux_with_hook<F>(
     root: &Path,
     requested: &str,
@@ -143,7 +134,6 @@ where
 /// Belegte abwesenheit (NotFound) ist `Ok(None)`; jeder andere lese- oder
 /// parsefehler ist `Err` mit code (FR-8): ein fehler darf nicht als
 /// abwesenheit erscheinen.
-#[cfg(target_os = "linux")]
 pub(super) fn read_compat_tool_internal_name(
     steam_root_fd: &OwnedFd,
     tool_name: &str,
@@ -185,7 +175,6 @@ pub(super) fn read_compat_tool_internal_name(
     parse_compat_tool_vdf(&text)
 }
 
-#[cfg(target_os = "linux")]
 fn compat_root_contains_name_at_fd<F>(
     root_fd: &OwnedFd,
     requested: &str,
@@ -269,7 +258,6 @@ where
     Ok(false)
 }
 
-#[cfg(target_os = "linux")]
 fn read_library_folders_from_root_fd<F>(
     steam_root: &Path,
     steam_root_fd: &OwnedFd,
@@ -307,7 +295,6 @@ where
 /// und bei einem Strukturschaden der Pfadvalidierung. Ein Leseschaden des
 /// Pfads bleibt hart fail-closed — wie zuvor jeder Nicht-NotFound-Fehler der
 /// Kanonisierung.
-#[cfg(target_os = "linux")]
 fn canonical_authority_library(path: &Path) -> Result<Option<PathBuf>, errcode::AppError> {
     match crate::commands::libraryfolders::canonical_library(path) {
         Ok(canonical) => Ok(Some(canonical)),
@@ -327,7 +314,6 @@ fn canonical_authority_library(path: &Path) -> Result<Option<PathBuf>, errcode::
 /// Kanonisierungsweg in dieser Funktion wäre eine eigene Haftung ohne
 /// Aufrufer, der sie braucht. `open_bound_root_fd` prüft die Identität
 /// zwischen Stat und Open selbst.
-#[cfg(target_os = "linux")]
 pub(super) fn open_external_library_fd_with_hook<F>(
     path: &Path,
     hook: &mut F,
@@ -340,7 +326,6 @@ where
     open_bound_root_fd(path, &mut || hook(CompatAuthStage::ExternalLibraryBound))
 }
 
-#[cfg(target_os = "linux")]
 fn is_app_installed_in_library_fd<F>(
     library_fd: RawFd,
     app_id: u32,
@@ -363,7 +348,6 @@ where
         .map_err(ManifestReadError::into_error)
 }
 
-#[cfg(target_os = "linux")]
 fn valve_builtin_installed_from_fds<F>(
     steam_root: &Path,
     steam_root_fd: &OwnedFd,

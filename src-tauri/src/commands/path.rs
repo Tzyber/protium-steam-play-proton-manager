@@ -183,6 +183,7 @@ mod tests {
         is_descendant_of, is_safe_path, random_suffix, sanitize_path, unix_millis, unix_seconds,
     };
     use crate::commands::errcode;
+    use crate::commands::test_util::TestDir;
     use std::path::Path;
     use std::time::{Duration, UNIX_EPOCH};
 
@@ -193,7 +194,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn canonicalize_no_symlink_meldet_codiert() {
-        let root = std::env::temp_dir().join(format!("protium-path-codes-{}", std::process::id()));
+        let root = TestDir::new("path", "codes");
         std::fs::create_dir_all(root.join("ziel")).unwrap();
         std::os::unix::fs::symlink(root.join("ziel"), root.join("verweis")).unwrap();
 
@@ -208,8 +209,6 @@ mod tests {
             error.has_code(errcode::NOT_FOUND),
             "unexpected error: {error}"
         );
-
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// 1.11: der fehlende vorfahre trägt `unavailable` am leitfeld, damit die
@@ -271,8 +270,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn exists_without_following_nur_belegtes_notfound_ist_abwesenheit() {
-        let root = std::env::temp_dir().join(format!("protium-path-exists-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
+        let root = TestDir::new("path", "exists");
         std::fs::write(root.join("datei"), b"x").unwrap();
         std::os::unix::fs::symlink(root.join("fehlt"), root.join("verweis")).unwrap();
 
@@ -280,8 +278,6 @@ mod tests {
         // ein toter symlink ist vorhanden: der rename würde ihn verdrängen.
         assert!(exists_without_following(&root.join("verweis")).unwrap());
         assert!(!exists_without_following(&root.join("fehlt")).unwrap());
-
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -447,9 +443,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn canonicalize_no_symlink_rejects_trailing_slash_on_symlink() {
-        let root =
-            std::env::temp_dir().join(format!("protium-path-trailing-link-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = TestDir::new("path", "trailing-link");
         let real = root.join("real");
         let link = root.join("verweis");
         std::fs::create_dir_all(&real).unwrap();
@@ -463,7 +457,5 @@ mod tests {
                 "expected blocked-location for {candidate}, got: {err}"
             );
         }
-
-        let _ = std::fs::remove_dir_all(&root);
     }
 }

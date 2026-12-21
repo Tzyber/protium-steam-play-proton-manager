@@ -176,27 +176,9 @@ pub(super) fn parse_binary_shortcut_ids(buf: &[u8]) -> Result<HashSet<u32>, errc
 }
 
 #[cfg(test)]
-pub(super) fn make_test_bin_shortcuts(app_ids: &[u32]) -> Vec<u8> {
-    let mut buf = Vec::new();
-    buf.push(0x00);
-    buf.extend_from_slice(b"shortcuts\0");
-    for (i, id) in app_ids.iter().enumerate() {
-        buf.push(0x00); // map
-        buf.extend_from_slice(format!("{i}\0").as_bytes());
-        buf.push(0x02); // type u32
-        buf.extend_from_slice(b"appid\0");
-        buf.extend_from_slice(&id.to_le_bytes());
-        buf.push(0x01); // type string
-        buf.extend_from_slice(b"appname\0Test\0");
-        buf.push(0x08); // map end
-    }
-    buf.push(0x08); // root map end
-    buf
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::test_util::make_test_bin_shortcuts;
 
     #[test]
     fn binary_shortcuts_parser_erkennt_ids_und_schuetzt_vor_korruption() {

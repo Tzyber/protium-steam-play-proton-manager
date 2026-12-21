@@ -45,7 +45,7 @@ const ipcPins: IpcPin[] = [
   },
   {
     command: "read_config_backup_values",
-    registration: "commands::steam::read_config_backup_values,",
+    registration: "commands::steam_backups::read_config_backup_values,",
   },
   {
     command: "restore_trash_entry",

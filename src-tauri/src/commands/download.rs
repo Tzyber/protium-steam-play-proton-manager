@@ -249,6 +249,48 @@ fn build_client(
         .map_err(|e| errcode::AppError::with_detail(errcode::UNAVAILABLE, e))
 }
 
+#[cfg(test)]
+thread_local! {
+    static NETWORK_ORIGIN_PROBE: std::cell::RefCell<Option<String>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub(super) struct NetworkOriginProbeGuard;
+
+#[cfg(test)]
+impl Drop for NetworkOriginProbeGuard {
+    fn drop(&mut self) {
+        NETWORK_ORIGIN_PROBE.with(|slot| {
+            slot.borrow_mut().take();
+        });
+    }
+}
+
+#[cfg(test)]
+pub(super) fn set_network_origin_probe(origin: &str) -> NetworkOriginProbeGuard {
+    NETWORK_ORIGIN_PROBE.with(|slot| {
+        *slot.borrow_mut() = Some(origin.to_string());
+    });
+    NetworkOriginProbeGuard
+}
+
+fn transport_url(url: &str) -> std::borrow::Cow<'_, str> {
+    #[cfg(test)]
+    {
+        let origin = NETWORK_ORIGIN_PROBE.with(|slot| slot.borrow().clone());
+        if let (Some(origin), Ok(parsed)) = (origin, reqwest::Url::parse(url)) {
+            let mut rewritten = format!("{origin}{}", parsed.path());
+            if let Some(query) = parsed.query() {
+                rewritten.push('?');
+                rewritten.push_str(query);
+            }
+            return std::borrow::Cow::Owned(rewritten);
+        }
+    }
+    std::borrow::Cow::Borrowed(url)
+}
+
 /// download-kern ohne tauri-typen (cargo-testbar). crash-fest: jeder fehlerausgang
 /// (cancel, netzabbruch, schreibfehler) schließt den anonymen Descriptor vor return.
 /// `max_bytes` steuert das grössenlimit (produktion: MAX_DOWNLOAD_BYTES, tests: kleiner).
@@ -281,8 +323,6 @@ pub(super) async fn download_stream(
                 file: &directory,
                 identity,
             },
-            #[cfg(test)]
-            before_open: None,
         },
     )
     .await
@@ -296,13 +336,14 @@ pub(super) async fn download_stream_in_directory(
     storage: DownloadStorage<'_>,
 ) -> Result<DownloadedFile, errcode::AppError> {
     let client = build_client(redirect_ok)?;
+    let request_url = transport_url(url);
     // stall-erkennung: sowohl der initiale header-abruf (S-06) als auch jede
     // stream-chunk-poll dürfen max. 120 s hängen, und cancel greift sofort.
     const STALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
     let resp = tokio::select! {
         biased;
         _ = cancel.cancelled() => return Err(errcode::AppError::new(errcode::CANCELLED)),
-        result = tokio::time::timeout(STALL_TIMEOUT, client.get(url).send()) => {
+        result = tokio::time::timeout(STALL_TIMEOUT, client.get(request_url.as_ref()).send()) => {
             result
                 .map_err(|_| errcode::AppError::with_detail(errcode::INCOMPLETE, "download stalled"))?
                 .map_err(|e| errcode::AppError::with_detail(errcode::UNAVAILABLE, e.without_url()))?
@@ -323,12 +364,8 @@ pub(super) async fn download_stream_in_directory(
         }
     }
 
-    let std_file = open_anonymous_download_file(
-        storage.directory,
-        #[cfg(test)]
-        storage.before_open,
-    )
-    .map_err(|e| errcode::AppError::with_detail(errcode::code_for_write_io(&e), e))?;
+    let std_file = open_anonymous_download_file(storage.directory)
+        .map_err(|e| errcode::AppError::with_detail(errcode::code_for_write_io(&e), e))?;
     let mut file = tokio::fs::File::from_std(std_file);
     let mut hasher = Sha512::new();
     let content_length = resp.content_length();
@@ -390,14 +427,39 @@ pub(super) struct DownloadDirectoryBinding<'a> {
 pub(super) struct DownloadStorage<'a> {
     pub(super) max_bytes: u64,
     pub(super) directory: DownloadDirectoryBinding<'a>,
-    #[cfg(test)]
-    pub(super) before_open: Option<&'a (dyn Fn() + Send + Sync)>,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(test)]
+type DownloadOpenProbe = Box<dyn FnMut()>;
+
+#[cfg(test)]
+thread_local! {
+    static DOWNLOAD_OPEN_PROBE: std::cell::RefCell<Option<DownloadOpenProbe>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub(super) struct DownloadOpenProbeGuard;
+
+#[cfg(test)]
+impl Drop for DownloadOpenProbeGuard {
+    fn drop(&mut self) {
+        DOWNLOAD_OPEN_PROBE.with(|slot| {
+            slot.borrow_mut().take();
+        });
+    }
+}
+
+#[cfg(test)]
+pub(super) fn set_download_open_probe(probe: impl FnMut() + 'static) -> DownloadOpenProbeGuard {
+    DOWNLOAD_OPEN_PROBE.with(|slot| {
+        *slot.borrow_mut() = Some(Box::new(probe));
+    });
+    DownloadOpenProbeGuard
+}
+
 fn open_anonymous_download_file(
     bound_directory: DownloadDirectoryBinding<'_>,
-    #[cfg(test)] before_open: Option<&(dyn Fn() + Send + Sync)>,
 ) -> io::Result<fs::File> {
     let directory = bound_directory.file;
     if !directory.metadata()?.is_dir() {
@@ -413,35 +475,12 @@ fn open_anonymous_download_file(
         ));
     }
     #[cfg(test)]
-    if let Some(before_open) = before_open {
-        before_open();
-    }
-    open_anonymous_at(directory)
-}
-
-#[cfg(target_os = "linux")]
-fn open_anonymous_at(directory: &fs::File) -> io::Result<fs::File> {
-    use std::os::fd::{FromRawFd, OwnedFd};
-    use std::os::unix::io::AsRawFd;
-    let anonymous_raw = unsafe {
-        libc::openat(
-            directory.as_raw_fd(),
-            c".".as_ptr(),
-            libc::O_TMPFILE | libc::O_RDWR | libc::O_CLOEXEC,
-            0o600,
-        )
-    };
-    if anonymous_raw < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let file = unsafe { fs::File::from(OwnedFd::from_raw_fd(anonymous_raw)) };
-    if !file.metadata()?.is_file() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "anonymous download is not a regular file",
-        ));
-    }
-    Ok(file)
+    DOWNLOAD_OPEN_PROBE.with(|slot| {
+        if let Some(probe) = slot.borrow_mut().as_mut() {
+            probe();
+        }
+    });
+    crate::commands::fd::open_anonymous_at(directory)
 }
 pub(super) fn file_identity(file: &fs::File) -> io::Result<(u64, u64)> {
     use std::os::unix::fs::MetadataExt;
@@ -530,14 +569,23 @@ pub(super) async fn fetch_sha512_text(
     let fut = async {
         let client = build_client(|u| validate_redirect_url(u).is_ok())
             .map_err(|error| Sha512FetchError::Failed(error.to_string()))?;
-        let mut resp = client.get(url).send().await.map_err(|error| {
-            errcode::AppError::with_detail(errcode::UNAVAILABLE, error.without_url())
-        });
-        if resp.is_err() {
-            tokio::time::sleep(SHA512_RETRY_DELAY).await;
-            resp = client.get(url).send().await.map_err(|error| {
+        let request_url = transport_url(url);
+        let mut resp = client
+            .get(request_url.as_ref())
+            .send()
+            .await
+            .map_err(|error| {
                 errcode::AppError::with_detail(errcode::UNAVAILABLE, error.without_url())
             });
+        if resp.is_err() {
+            tokio::time::sleep(SHA512_RETRY_DELAY).await;
+            resp = client
+                .get(request_url.as_ref())
+                .send()
+                .await
+                .map_err(|error| {
+                    errcode::AppError::with_detail(errcode::UNAVAILABLE, error.without_url())
+                });
         }
         let resp = resp.map_err(|error| Sha512FetchError::Failed(error.to_string()))?;
         if !resp.status().is_success() {

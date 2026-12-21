@@ -2,7 +2,6 @@ use crate::commands::errcode;
 use crate::commands::scope::EnvironmentState;
 use tauri::State;
 
-#[cfg(target_os = "linux")]
 use {
     crate::commands::{
         external::{open_directory_with_handler, spawn_detached_os, SpawnOs},
@@ -12,7 +11,6 @@ use {
     std::{ffi::OsStr, io, os::fd::AsRawFd, path::Path},
 };
 
-#[cfg(target_os = "linux")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PrefixReadStage {
     BeforeLibraryOpen,
@@ -22,7 +20,6 @@ enum PrefixReadStage {
     BeforeHandler,
 }
 
-#[cfg(target_os = "linux")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PrefixError {
     NotFound,
@@ -31,7 +28,6 @@ enum PrefixError {
     HandlerUnavailable,
 }
 
-#[cfg(target_os = "linux")]
 impl PrefixError {
     // SECURITY: Nur diese Codes verlassen den Command, nie ein Pfad oder Rohtext.
     fn code(self) -> &'static str {
@@ -54,7 +50,6 @@ impl PrefixError {
     }
 }
 
-#[cfg(target_os = "linux")]
 impl From<io::Error> for PrefixError {
     fn from(error: io::Error) -> Self {
         match error.kind() {
@@ -65,7 +60,6 @@ impl From<io::Error> for PrefixError {
     }
 }
 
-#[cfg(target_os = "linux")]
 impl From<ManifestReadError> for PrefixError {
     fn from(error: ManifestReadError) -> Self {
         match error {
@@ -75,7 +69,6 @@ impl From<ManifestReadError> for PrefixError {
     }
 }
 
-#[cfg(target_os = "linux")]
 fn validate_handler_path(path: &Path, library: &Path) -> Result<(), PrefixError> {
     // NUL und "(deleted)" besitzt `fd::read_fd_path`; hier bleibt nur die
     // Frage, ob der aufgelöste Pfad innerhalb der Library liegt.
@@ -85,7 +78,6 @@ fn validate_handler_path(path: &Path, library: &Path) -> Result<(), PrefixError>
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
 fn open_prefix_folder_with(
     state: &EnvironmentState,
     library: &str,
@@ -108,7 +100,6 @@ fn open_prefix_folder_with(
         .map_err(|_| errcode::AppError::new(errcode::BLOCKED))?
 }
 
-#[cfg(target_os = "linux")]
 fn open_authorized_prefix(
     library: &Path,
     app_id: u32,
@@ -156,7 +147,6 @@ pub async fn open_prefix_folder(
     library: String,
     app_id: u32,
 ) -> Result<(), errcode::AppError> {
-    #[cfg(target_os = "linux")]
     {
         let state = state.inner().clone();
         // 3.5: derselbe helfer wie die übrigen commands; der JoinError wird
@@ -174,6 +164,6 @@ pub async fn open_prefix_folder(
     }
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 #[path = "prefix_tests.rs"]
 mod tests;

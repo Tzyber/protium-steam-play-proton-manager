@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filterAndSortGames, fuzzyMatch, type LibraryQuery } from "../../src/core/filter.js";
+import { filterAndSortGames, type LibraryQuery } from "../../src/core/filter.js";
 import type { Game, Tier } from "../../src/core/types.js";
 import { game as makeGame } from "../support/factories.js";
 
@@ -58,14 +58,19 @@ const base: LibraryQuery = {
 
 const ids = (gs: Game[]) => gs.map((g) => g.appId);
 
-describe("fuzzyMatch", () => {
-  it("substring", () => expect(fuzzyMatch("Atomic Heart", "heart")).toBe(true));
-  it("subsequence", () => expect(fuzzyMatch("Stardew Valley", "stdw")).toBe(true));
-  it("leere query matcht alles", () => expect(fuzzyMatch("x", "")).toBe(true));
-  it("kein match", () => expect(fuzzyMatch("SOMA", "zzz")).toBe(false));
-});
-
 describe("filterAndSortGames", () => {
+  it("matcht suche als substring", () => {
+    expect(ids(filterAndSortGames(games, { ...base, search: "heart" }))).toEqual([1]);
+  });
+  it("matcht suche als subsequence", () => {
+    expect(ids(filterAndSortGames(games, { ...base, search: "stdw" }))).toEqual([2]);
+  });
+  it("leere query matcht alles", () => {
+    expect(ids(filterAndSortGames(games, { ...base, search: "" }))).toEqual([1, 4, 2, 3]);
+  });
+  it("kein treffer bei nicht passender query", () => {
+    expect(ids(filterAndSortGames(games, { ...base, search: "zzz" }))).toEqual([]);
+  });
   it("sortiert name aufsteigend", () => {
     expect(ids(filterAndSortGames(games, base))).toEqual([1, 4, 2, 3]);
   });

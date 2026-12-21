@@ -1,13 +1,7 @@
 import { fetchReleases, installRelease } from "../../src/core/geproton.js";
 import { isManagedGeName } from "../../src/core/geprotonNames.js";
 import { type GeRelease, parseReleases } from "../../src/core/geprotonReleases.js";
-import type {
-  GeInstallParams,
-  Http,
-  HttpResponse,
-  System,
-  TargetArch,
-} from "../../src/core/ports.js";
+import type { GeInstallParams, Http, HttpResponse, TargetArch } from "../../src/core/ports.js";
 import { memCache } from "../support/fakeSteam";
 
 const X86_64: TargetArch = "x86_64";
@@ -491,7 +485,7 @@ function installMocks(result: "verified" | "unverified" | Error = "verified") {
       if (result instanceof Error) throw result;
       return result;
     }),
-  } as unknown as System;
+  };
   return { system, installCalls };
 }
 

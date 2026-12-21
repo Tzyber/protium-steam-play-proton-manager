@@ -14,9 +14,12 @@ const { mockOpenPrefixFolder } = vi.hoisted(() => ({
   mockOpenPrefixFolder: vi.fn<(library: string, appId: number) => Promise<void>>(async () => {}),
 }));
 
-vi.mock("../../src/core/adapters/tauri", () => ({
-  tauriPorts: { system: { openPrefixFolder: mockOpenPrefixFolder } },
-}));
+vi.mock("../../src/core/adapters/tauri", async () => {
+  const { fakePorts } = await import("../support/fakePorts");
+  return {
+    tauriPorts: fakePorts({ system: { openPrefixFolder: mockOpenPrefixFolder } }),
+  };
+});
 
 import { usePrefixOpen } from "../../src/ui/composables/usePrefixOpen";
 import { type Key, setLocale, t } from "../../src/ui/i18n";

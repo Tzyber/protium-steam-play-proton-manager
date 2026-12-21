@@ -1,18 +1,14 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed } from "vue";
 import { filterAndSortGames } from "../../core/filter";
-import type { Game } from "../../core/types";
 import BulkConfigDialog from "../components/BulkConfigDialog.vue";
 import FilterBar from "../components/FilterBar.vue";
 import GameCard from "../components/GameCard.vue";
 import GameDetailDrawer from "../components/GameDetailDrawer.vue";
 import ScanCoveragePanel from "../components/ScanCoveragePanel.vue";
-import { useSelection } from "../composables/useSelection";
-import { logError } from "../diagnostics";
-import { compatOptions as buildCompatOptions } from "../gameConfig";
+import { useBulkSelection } from "../composables/useBulkSelection";
 import type { Key } from "../i18n";
 import { t } from "../i18n";
-import { ports } from "../ports";
 import { useConfigStore } from "../stores/configStore";
 import { useLibraryStore } from "../stores/libraryStore";
 import type { ScanStatus } from "../stores/scanStore";
@@ -36,92 +32,19 @@ const visible = computed(() =>
   }),
 );
 
-interface SelectableGame {
-  path: string;
-  game: Game;
-}
-
-const selectableGames = computed<SelectableGame[]>(() =>
-  visible.value.map((entry) => ({ path: String(entry.appId), game: entry })),
-);
-const selection = useSelection(() => selectableGames.value);
-const selectedGames = computed<Game[]>(() => selection.selectedEntries.map((entry) => entry.game));
-
-const hasSteamAccount = computed(() => Boolean(scan.result?.steamUserId));
-const bulkCompatOptions = computed(() => buildCompatOptions(scan.result, null));
-const bulkDialogMode = ref<"compat" | "launch" | null>(null);
-const selectionMode = ref(false);
-
-function toggleSelectionMode() {
-  selectionMode.value = !selectionMode.value;
-  if (!selectionMode.value) selection.selected.clear();
-}
-
-watch(
-  () =>
-    visible.value.length === 0 &&
-    !(lib.prefixDiffers && (scan.status === "scanning" || scan.prefixMetaStatus === "loading")),
-  (shouldReset) => {
-    if (shouldReset && selectionMode.value) {
-      selectionMode.value = false;
-      selection.selected.clear();
-    }
-  },
-);
-/** "checking": erster/laufender Check; "unavailable": Check fehlgeschlagen (fail-closed). */
-type SteamStatus = "checking" | "running" | "stopped" | "unavailable";
-const steamStatus = ref<SteamStatus>("checking");
-const steamMessage = computed(() =>
-  steamStatus.value === "running"
-    ? t("errors.codes.steamRunning")
-    : steamStatus.value === "unavailable"
-      ? t("errors.codes.steamCheckUnavailable")
-      : null,
-);
-const steamBlocked = computed(() => steamStatus.value !== "stopped");
-let steamCheckSeq = 0;
-
-async function refreshSteamStatus() {
-  const seq = ++steamCheckSeq;
-  steamStatus.value = "checking";
-  try {
-    const running = await ports.system.isSteamRunning();
-    if (seq === steamCheckSeq) steamStatus.value = running ? "running" : "stopped";
-  } catch (e) {
-    logError("Steam-Status für Bulk-Aktionen nicht prüfbar", e);
-    if (seq === steamCheckSeq) steamStatus.value = "unavailable";
-  }
-}
-
-watch(
-  () => selectedGames.value.length > 0,
-  (hasSelection) => {
-    if (hasSelection) {
-      void refreshSteamStatus();
-    } else {
-      steamCheckSeq += 1;
-      steamStatus.value = "checking";
-    }
-  },
-);
-
-watch(
-  () => scan.scanGeneration,
-  () => {
-    if (selectedGames.value.length > 0) {
-      void refreshSteamStatus();
-    } else {
-      steamCheckSeq += 1;
-      steamStatus.value = "checking";
-    }
-  },
-);
-
-function onBulkApplied() {
-  bulkDialogMode.value = null;
-  selection.selected.clear();
-  selectionMode.value = false;
-}
+const {
+  selection,
+  selectedGames,
+  hasSteamAccount,
+  bulkCompatOptions,
+  bulkDialogMode,
+  selectionMode,
+  toggleSelectionMode,
+  steamStatus,
+  steamMessage,
+  steamBlocked,
+  onBulkApplied,
+} = useBulkSelection(() => visible.value);
 
 // t() übersetzt beim rendern, der store hält keinen text. status und phase sind
 // exhaustiv auf keys gemappt: ein neuer wert bricht den typecheck.

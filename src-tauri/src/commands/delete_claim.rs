@@ -1,43 +1,33 @@
 // Claim-Typen, Claim-Pfad und Rückweg der Lösch-Pipeline (Audit 3.11).
 
 use std::ffi::OsStr;
-#[cfg(target_os = "linux")]
 use std::ffi::OsString;
 use std::fs;
-#[cfg(target_os = "linux")]
 use std::io;
-#[cfg(target_os = "linux")]
 use std::os::fd::RawFd;
-#[cfg(target_os = "linux")]
 use std::path::Path;
 
-#[cfg(target_os = "linux")]
 use crate::commands::delete_ops::{
-    bound_parent, delete_handle_identity, generate_os_random_128, open_delete_child_handle,
-    renameat2_no_replace, PendingDelete,
+    bound_parent, delete_handle_identity, generate_os_random_128, PendingDelete,
 };
 use crate::commands::errcode;
-#[cfg(target_os = "linux")]
 use crate::commands::fd::{
-    entry_snapshot_at, fd_identity, open_dir_at, unlink_at, unlink_dir_at, DirEntryKind,
+    entry_snapshot_at, fd_identity, open_delete_child_handle, open_dir_at, renameat2_no_replace,
+    unlink_at, unlink_dir_at, DirEntryKind,
 };
 
 /// Ein Claim-Versuch endet mit EEXIST, wenn der Zufallsname kollidiert; vier
 /// Versuche deckeln die Schleife (r-11: die Zahl war ein magisches Literal).
-#[cfg(target_os = "linux")]
 const CLAIM_NAME_ATTEMPTS: u32 = 4;
 
 /// Ergebnis eines erfolgreichen Claims: gebundener Handle und privater Name im
-/// gebundenen Parent. Existiert nur unter Linux, weil der Nicht-Linux-Stummel
-/// fail-closed ohne Claim zurückkehrt (r-18: die Struktur war unter zwei
-/// cfg-Zweigen byteidentisch doppelt definiert).
-#[cfg(target_os = "linux")]
+/// gebundenen Parent. Protium ist Linux-only; `lib.rs` erzwingt das per
+/// `compile_error!`.
 pub(super) struct ClaimedDeleteTarget {
     pub(super) handle: fs::File,
     pub(super) name: OsString,
 }
 
-#[cfg(target_os = "linux")]
 pub(super) fn claim_delete_target(
     pending: &PendingDelete,
 ) -> Result<ClaimedDeleteTarget, errcode::AppError> {
@@ -172,15 +162,12 @@ impl ClaimRestoreGuard<'_> {
         // `armed` fällt unabhängig vom fsync: der Claim-Name ist weg, ein
         // zweiter Rename könnte nur noch einen fremden Namen treffen.
         self.armed = false;
-        #[cfg(target_os = "linux")]
         {
             use std::os::fd::AsRawFd;
             if crate::commands::fd::sync_dir_fd(self.parent.as_raw_fd()).is_err() {
                 return false;
             }
         }
-        // Der Nicht-Linux-Stummel kann nicht umbenennen; dort ist der Zweig oben
-        // unerreichbar und es gibt keinen fsync-Zweig.
         true
     }
 }
@@ -198,7 +185,6 @@ impl Drop for ClaimRestoreGuard<'_> {
 /// bleibt der Claim liegen; dann ist der Zustand unsicher und darf nicht als
 /// der ursprüngliche Fehler (etwa „unlesbar, nichts passiert") zurückgehen
 /// (Audit 5.1).
-#[cfg(target_os = "linux")]
 pub(super) fn restore_or_write_uncertain(
     restore: &mut ClaimRestoreGuard<'_>,
     error: errcode::AppError,
@@ -212,13 +198,11 @@ pub(super) fn restore_or_write_uncertain(
     )
 }
 
-#[cfg(target_os = "linux")]
 const MAX_DELETE_WALK_DEPTH: usize = 256;
 
 /// Liest die Namen aller direkten Kinder eines offenen Verzeichnis-Deskriptors
 /// über `/proc/self/fd` ein, damit der `ReadDir`-Stream vor einer Rekursion
 /// geschlossen wird und nur geprüfte `dir_fd` + Name weiterlaufen.
-#[cfg(target_os = "linux")]
 fn read_dir_entry_names(dir_fd: RawFd, max_entries: usize) -> io::Result<Vec<OsString>> {
     let proc_path = Path::new("/proc/self/fd").join(dir_fd.to_string());
     fs::read_dir(&proc_path)?
@@ -230,7 +214,6 @@ fn read_dir_entry_names(dir_fd: RawFd, max_entries: usize) -> io::Result<Vec<OsS
 /// Öffnet ein bereits per `entry_snapshot_at` klassifiziertes Unterverzeichnis
 /// relativ zu `dir_fd` mit `O_DIRECTORY | O_NOFOLLOW`, prüft dieselbe `(dev, ino)`-
 /// Identität gegen Tausch und verifiziert per `dev_of` die Mount-Grenze.
-#[cfg(target_os = "linux")]
 fn open_verified_subdir(
     dir_fd: RawFd,
     name: &OsStr,
@@ -251,14 +234,12 @@ fn open_verified_subdir(
     Ok(child_fd)
 }
 
-#[cfg(target_os = "linux")]
 enum DeleteSubdirError {
     Io(io::Error),
     TargetChanged,
     CrossDevice,
 }
 
-#[cfg(target_os = "linux")]
 impl DeleteSubdirError {
     fn into_precheck_error(self) -> errcode::AppError {
         match self {
@@ -289,12 +270,10 @@ impl DeleteSubdirError {
 /// S-05 Vorprüfung vor der ersten Mutation: stellt sicher, dass alle Einträge
 /// im geclaimten Baum auf demselben Dateisystem (`st_dev`) wie `handle` liegen,
 /// damit ein Bind-Mount vor dem ersten `unlink` fail-closed zurückgerollt wird.
-#[cfg(target_os = "linux")]
 pub(super) fn verify_claimed_tree_no_crossdev(handle: &fs::File) -> Result<(), errcode::AppError> {
     verify_claimed_tree_no_crossdev_with_dev_fn(handle, &mut |_, dev| dev)
 }
 
-#[cfg(target_os = "linux")]
 pub(super) fn verify_claimed_tree_no_crossdev_with_dev_fn(
     handle: &fs::File,
     dev_of: &mut dyn FnMut(&OsStr, u64) -> u64,
@@ -306,7 +285,6 @@ pub(super) fn verify_claimed_tree_no_crossdev_with_dev_fn(
     verify_no_crossdev_at(handle.as_raw_fd(), root_dev, 0, &mut entries, dev_of)
 }
 
-#[cfg(target_os = "linux")]
 fn verify_no_crossdev_at(
     dir_fd: RawFd,
     root_dev: u64,
@@ -360,7 +338,6 @@ fn verify_no_crossdev_at(
 
 /// Leert ein per `dir_fd` gebundenes Verzeichnis rekursiv ohne Symlink-Verfolgung
 /// und ohne Überschreiten der Dateisystemgrenze (`st_dev != root_dev` -> `EXDEV`).
-#[cfg(target_os = "linux")]
 pub(super) fn empty_dir_no_crossdev_with_dev_fn(
     dir_fd: RawFd,
     root_dev: u64,
@@ -371,7 +348,6 @@ pub(super) fn empty_dir_no_crossdev_with_dev_fn(
     empty_dir_no_crossdev_inner(dir_fd, root_dev, depth, &mut entries, dev_of)
 }
 
-#[cfg(target_os = "linux")]
 fn empty_dir_no_crossdev_inner(
     dir_fd: RawFd,
     root_dev: u64,
@@ -416,7 +392,6 @@ fn empty_dir_no_crossdev_inner(
 
 /// S-05: Löscht den geclaimten Baum über offene Verzeichnisdeskriptoren ohne
 /// `std::fs::remove_dir_all` und bricht bei fremdem `st_dev` ab.
-#[cfg(target_os = "linux")]
 pub(super) fn remove_claimed_tree_linux(
     claimed: &ClaimedDeleteTarget,
     parent: &fs::File,

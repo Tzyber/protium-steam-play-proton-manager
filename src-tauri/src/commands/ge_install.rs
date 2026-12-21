@@ -17,7 +17,7 @@ use crate::commands::download::{
 use crate::commands::errcode;
 #[cfg(test)]
 use crate::commands::extract::extract_blocking_with_tag;
-use crate::commands::extract::extract_blocking_with_tag_with_hook;
+use crate::commands::extract::{extract_blocking_with_tag_with_hook, ExtractLimits, ExtractTarget};
 use crate::commands::ge_confirm::{
     confirm_unverified_installation, parse_dialog_locale, show_native_unverified_confirmation,
     DialogLocale, UnverifiedConfirmationRequest,
@@ -381,27 +381,18 @@ where
         mut on_phase,
         confirm_unverified,
     } = sinks;
-    // scope_ok kann den Environment-Mutex nehmen. Das gehört in den
-    // blocking-pool, nicht auf den Tokio-Worker.
-    let steam_root_owned = steam_root.to_string();
-    let release_tag_owned = release_tag.to_string();
-    let download_url_owned = download_url.to_string();
-    let download_id_owned = download_id.to_string();
-    let scope_for_resolve = Arc::clone(&scope_ok);
     let GeInstallTargets {
         root_canon,
         tools_dir,
         identity,
-    } = crate::commands::spawn_blocking_io(move || {
-        resolve_ge_install_targets(
-            &steam_root_owned,
-            target_arch,
-            &release_tag_owned,
-            &download_url_owned,
-            &download_id_owned,
-            scope_for_resolve.as_ref(),
-        )
-    })
+    } = resolve_install_targets(
+        steam_root,
+        target_arch,
+        release_tag,
+        download_url,
+        download_id,
+        &scope_ok,
+    )
     .await?;
     // R-01: mkdir/canonicalize/stat des download-ordners sind blockierende
     // io wie die Nachbarschritte derselben Phase.
@@ -412,35 +403,7 @@ where
         dialog_locale,
         |url, cancel| async move { fetch_sha512_text(&url, cancel).await },
         confirm_unverified,
-        || async {
-            let cache_dir_owned = cache_dir.to_path_buf();
-            let (downloads_directory, expected_downloads_identity) =
-                crate::commands::spawn_blocking_io(move || {
-                    open_downloads_directory(&cache_dir_owned)
-                })
-                .await?;
-            let cancel_flag_clone = Arc::clone(&cancel_flag);
-
-            // Download-Phase
-            let stream_hash = crate::commands::download::download_stream_in_directory(
-                download_url,
-                |u| validate_redirect_url(u).is_ok(),
-                &cancel_flag_clone,
-                &mut on_progress,
-                DownloadStorage {
-                    max_bytes: MAX_DOWNLOAD_BYTES,
-                    directory: DownloadDirectoryBinding {
-                        file: &downloads_directory,
-                        identity: expected_downloads_identity,
-                    },
-                    #[cfg(test)]
-                    before_open: None,
-                },
-            )
-            .await?;
-
-            Ok((stream_hash.file, stream_hash.hash))
-        },
+        || download_archive(download_url, &cancel_flag, cache_dir, &mut on_progress),
     )
     .await?;
 
@@ -448,7 +411,7 @@ where
 
     on_phase("verifying", false);
 
-    let (result_status, mut downloaded_file) = verify_downloaded_artifact(
+    let (result_status, downloaded_file) = verify_downloaded_artifact(
         downloaded_file,
         stream_hash,
         expected_checksum,
@@ -460,21 +423,107 @@ where
 
     on_phase("extracting", result_status == InstallGeResult::Verified);
 
-    let install_name = identity.install_name.clone();
     let cancel_for_extract = Arc::clone(&cancel_flag);
-    let extract_res = match environment {
+    let extract_res = extract_install_artifact(
+        environment,
+        scope_ok,
+        root_canon,
+        tools_dir,
+        identity.install_name,
+        downloaded_file,
+        cancel_for_extract,
+    )
+    .await;
+
+    // P15/FR-2: äußerer Fehler (Scope, Autorisierung, Cancel) und innerer
+    // Fehler (Extraktion) tragen beide bereits ihren kanonischen AppError-Code.
+    let (extract_result, _downloaded_file) = extract_res?;
+    extract_result?;
+    Ok(result_status)
+}
+
+async fn resolve_install_targets(
+    steam_root: &str,
+    target_arch: TargetArch,
+    release_tag: &str,
+    download_url: &str,
+    download_id: &str,
+    scope_ok: &Arc<dyn Fn(&Path) -> bool + Send + Sync>,
+) -> Result<GeInstallTargets, errcode::AppError> {
+    // scope_ok kann den Environment-Mutex nehmen. Das gehört in den
+    // blocking-pool, nicht auf den Tokio-Worker.
+    let steam_root_owned = steam_root.to_string();
+    let release_tag_owned = release_tag.to_string();
+    let download_url_owned = download_url.to_string();
+    let download_id_owned = download_id.to_string();
+    let scope_for_resolve = Arc::clone(scope_ok);
+    crate::commands::spawn_blocking_io(move || {
+        resolve_ge_install_targets(
+            &steam_root_owned,
+            target_arch,
+            &release_tag_owned,
+            &download_url_owned,
+            &download_id_owned,
+            scope_for_resolve.as_ref(),
+        )
+    })
+    .await
+}
+
+async fn download_archive<P>(
+    download_url: &str,
+    cancel_flag: &Arc<CancelSignal>,
+    cache_dir: &Path,
+    on_progress: &mut P,
+) -> Result<(fs::File, String), errcode::AppError>
+where
+    P: FnMut(u64, Option<u64>),
+{
+    let cache_dir_owned = cache_dir.to_path_buf();
+    let (downloads_directory, expected_downloads_identity) =
+        crate::commands::spawn_blocking_io(move || open_downloads_directory(&cache_dir_owned))
+            .await?;
+    let cancel_flag_clone = Arc::clone(cancel_flag);
+
+    let stream_hash = crate::commands::download::download_stream_in_directory(
+        download_url,
+        |u| validate_redirect_url(u).is_ok(),
+        &cancel_flag_clone,
+        on_progress,
+        DownloadStorage {
+            max_bytes: MAX_DOWNLOAD_BYTES,
+            directory: DownloadDirectoryBinding {
+                file: &downloads_directory,
+                identity: expected_downloads_identity,
+            },
+        },
+    )
+    .await?;
+
+    Ok((stream_hash.file, stream_hash.hash))
+}
+
+async fn extract_install_artifact(
+    environment: ExtractEnvironment,
+    scope_ok: Arc<dyn Fn(&Path) -> bool + Send + Sync>,
+    root_canon: PathBuf,
+    tools_dir: PathBuf,
+    install_name: String,
+    mut downloaded_file: fs::File,
+    cancel_for_extract: Arc<CancelSignal>,
+) -> Result<(Result<(), errcode::AppError>, fs::File), errcode::AppError> {
+    match environment {
         ExtractEnvironment::Authorized(environment) => {
             crate::commands::spawn_blocking_io(move || {
-                let result = extract_in_authorized_environment(
-                    &environment,
-                    scope_ok.as_ref(),
-                    &root_canon,
-                    &tools_dir,
-                    &install_name,
-                    &mut downloaded_file,
-                    &cancel_for_extract,
-                    &mut || {},
-                )?;
+                let result = extract_in_authorized_environment(AuthorizedExtract {
+                    environment: &environment,
+                    scope_ok: scope_ok.as_ref(),
+                    root_canon: &root_canon,
+                    tools_dir: &tools_dir,
+                    install_name: &install_name,
+                    downloaded_file: &mut downloaded_file,
+                    cancel: &cancel_for_extract,
+                })?;
                 Ok((result, downloaded_file))
             })
             .await
@@ -501,46 +550,54 @@ where
             })
             .await
         }
-    };
+    }
+}
 
-    // P15/FR-2: äußerer Fehler (Scope, Autorisierung, Cancel) und innerer
-    // Fehler (Extraktion) tragen beide bereits ihren kanonischen AppError-Code.
-    let (extract_result, _downloaded_file) = extract_res?;
-    extract_result?;
-    Ok(result_status)
+struct AuthorizedExtract<'a> {
+    environment: &'a crate::commands::scope::EnvironmentState,
+    scope_ok: &'a dyn Fn(&Path) -> bool,
+    root_canon: &'a Path,
+    tools_dir: &'a Path,
+    install_name: &'a str,
+    downloaded_file: &'a mut fs::File,
+    cancel: &'a CancelSignal,
 }
 
 /// Autorisierter Extraktionsarm (r-18). Root und Tool-Ordner werden vor der
 /// Extraktion und erneut beim finalen Rename gegen den aktuellen Snapshot
 /// geprüft. Der Environment-Mutex gilt nur für Prüfung und Rename, nicht für
 /// die Extraktion dazwischen. Der äußere Fehler stammt aus Scope,
-/// Autorisierung oder Cancel, der innere aus der Extraktion. `before_bind`
-/// läuft zwischen den beiden Prüfungen.
-#[allow(clippy::too_many_arguments)]
+/// Autorisierung oder Cancel, der innere aus der Extraktion.
 fn extract_in_authorized_environment(
-    environment: &crate::commands::scope::EnvironmentState,
-    scope_ok: &dyn Fn(&Path) -> bool,
-    root_canon: &Path,
-    tools_dir: &Path,
-    install_name: &str,
-    downloaded_file: &mut fs::File,
-    cancel: &CancelSignal,
-    before_bind: &mut dyn FnMut(),
+    request: AuthorizedExtract<'_>,
 ) -> Result<Result<(), errcode::AppError>, errcode::AppError> {
+    let AuthorizedExtract {
+        environment,
+        scope_ok,
+        root_canon,
+        tools_dir,
+        install_name,
+        downloaded_file,
+        cancel,
+    } = request;
     if !scope_ok(root_canon) || !scope_ok(tools_dir) {
         return Err(errcode::AppError::new(errcode::BLOCKED_LOCATION));
     }
     environment.with_authorized_ge_install(root_canon, tools_dir, || Ok(()))?;
     extract_after_cancel_check(cancel, || {
+        let tools_dir_str = tools_dir.to_string_lossy();
         Ok(extract_blocking_with_tag_with_hook(
             downloaded_file,
-            &tools_dir.to_string_lossy(),
-            Some(install_name),
-            MAX_UNPACK_BYTES,
-            MAX_ENTRIES,
+            ExtractTarget {
+                dest_dir: &tools_dir_str,
+                expected_tag: Some(install_name),
+            },
+            ExtractLimits {
+                max_unpack_bytes: MAX_UNPACK_BYTES,
+                max_entries: MAX_ENTRIES,
+            },
             &|p| p == tools_dir || p == root_canon,
             cancel,
-            before_bind,
             &mut |rename| environment.with_authorized_ge_install(root_canon, tools_dir, rename),
         ))
     })
@@ -682,7 +739,6 @@ fn open_downloads_directory(cache_dir: &Path) -> Result<(fs::File, (u64, u64)), 
         return Err(errcode::AppError::new(errcode::NOT_A_DIRECTORY));
     }
     let expected_identity = crate::commands::download::metadata_identity(&downloads_metadata);
-    #[cfg(target_os = "linux")]
     let directory = {
         // r-13: dieselbe no-follow-open-kette wie fd::open_absolute_dir statt
         // eines dritten handgeschriebenen libc::open.

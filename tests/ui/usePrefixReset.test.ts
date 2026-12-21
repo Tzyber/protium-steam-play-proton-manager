@@ -12,15 +12,18 @@ const { mockPrepareDelete, mockExecuteDelete, mockCancelDelete } = vi.hoisted(()
   mockCancelDelete: vi.fn<(token: string) => Promise<void>>(),
 }));
 
-vi.mock("../../src/core/adapters/tauri", () => ({
-  tauriPorts: {
-    system: {
-      prepareDelete: mockPrepareDelete,
-      executeDelete: mockExecuteDelete,
-      cancelDelete: mockCancelDelete,
-    },
-  },
-}));
+vi.mock("../../src/core/adapters/tauri", async () => {
+  const { fakePorts } = await import("../support/fakePorts");
+  return {
+    tauriPorts: fakePorts({
+      system: {
+        prepareDelete: mockPrepareDelete,
+        executeDelete: mockExecuteDelete,
+        cancelDelete: mockCancelDelete,
+      },
+    }),
+  };
+});
 
 import { usePrefixReset } from "../../src/ui/composables/usePrefixReset";
 import { formatError } from "../../src/ui/formatError";

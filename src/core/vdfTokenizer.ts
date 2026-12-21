@@ -225,7 +225,7 @@ function isVdfWhitespace(character: string | undefined): boolean {
 }
 
 // valve escaped nur `"` und `\`; andere `\x`-folgen bleiben literal.
-export function unescapeVdfRaw(raw: string): string {
+function unescapeVdfRaw(raw: string): string {
   let out = "";
   for (let i = 0; i < raw.length; i++) {
     const next = raw.charAt(i + 1);

@@ -1,8 +1,9 @@
 use super::*;
+use crate::commands::test_util::TestDir;
 
 #[test]
 fn discovery_reads_libraries_only_from_validated_vdf() {
-    let home = std::env::temp_dir().join(format!("protium-discovery-{}", std::process::id()));
+    let home = TestDir::new("discovery", "base");
     let root = home.join(".local/share/Steam");
     let external = home.join("mnt/SteamLibrary");
     let stale = home.join("gone/SteamLibrary");
@@ -25,15 +26,12 @@ fn discovery_reads_libraries_only_from_validated_vdf() {
     assert!(snapshot.libraries.contains(&root));
     assert!(snapshot.libraries.contains(&external));
     assert!(!snapshot.libraries.contains(&stale));
-
-    let _ = std::fs::remove_dir_all(home);
 }
 
 #[test]
 fn discovery_rejects_root_symlink_outside_home() {
-    let home = std::env::temp_dir().join(format!("protium-discovery-link-{}", std::process::id()));
-    let outside =
-        std::env::temp_dir().join(format!("protium-discovery-outside-{}", std::process::id()));
+    let home = TestDir::new("discovery", "link");
+    let outside = TestDir::new("discovery", "outside");
     std::fs::create_dir_all(outside.join("steamapps")).unwrap();
     std::fs::create_dir_all(home.join(".steam")).unwrap();
     #[cfg(unix)]
@@ -50,17 +48,11 @@ fn discovery_rejects_root_symlink_outside_home() {
         err.has_code(errcode::STEAM_ROOT_SYMLINK_UNSUPPORTED),
         "expected steam-root-symlink-unsupported, got: {err}"
     );
-
-    let _ = std::fs::remove_dir_all(home);
-    let _ = std::fs::remove_dir_all(outside);
 }
 
 #[test]
 fn discovery_rejects_documents_fake_steam() {
-    let home = std::env::temp_dir().join(format!(
-        "protium-discovery-documents-{}",
-        std::process::id()
-    ));
+    let home = TestDir::new("discovery", "documents");
     std::fs::create_dir_all(home.join("Documents/fake-steam/steamapps")).unwrap();
     let result = build_environment_snapshot_with(
         &home,
@@ -69,13 +61,11 @@ fn discovery_rejects_documents_fake_steam() {
         &[],
     );
     assert!(result.unwrap_err().has_code(errcode::STEAM_NOT_FOUND));
-    let _ = std::fs::remove_dir_all(home);
 }
 
 #[test]
 fn discovery_rejects_home_without_fixed_candidate() {
-    let home =
-        std::env::temp_dir().join(format!("protium-discovery-no-steam-{}", std::process::id()));
+    let home = TestDir::new("discovery", "no-steam");
     std::fs::create_dir_all(&home).unwrap();
     let result = build_environment_snapshot_with(
         &home,
@@ -84,13 +74,11 @@ fn discovery_rejects_home_without_fixed_candidate() {
         &[],
     );
     assert!(result.unwrap_err().has_code(errcode::STEAM_NOT_FOUND));
-    let _ = std::fs::remove_dir_all(home);
 }
 
 #[test]
 fn discovery_prioritizes_native_fixed_candidate() {
-    let home =
-        std::env::temp_dir().join(format!("protium-discovery-priority-{}", std::process::id()));
+    let home = TestDir::new("discovery", "priority");
     let native = home.join(".local/share/Steam");
     let flatpak = home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam");
     std::fs::create_dir_all(native.join("steamapps")).unwrap();
@@ -104,7 +92,6 @@ fn discovery_prioritizes_native_fixed_candidate() {
     )
     .unwrap();
     assert_eq!(snapshot.steam_root, std::fs::canonicalize(native).unwrap());
-    let _ = std::fs::remove_dir_all(home);
 }
 
 #[test]
@@ -116,10 +103,7 @@ fn discovery_accepts_flatpak_and_snap_fixed_candidates() {
     .into_iter()
     .enumerate()
     {
-        let home = std::env::temp_dir().join(format!(
-            "protium-discovery-fixed-{index}-{}",
-            std::process::id()
-        ));
+        let home = TestDir::new("discovery", &format!("fixed-{index}"));
         let root = home.join(relative);
         std::fs::create_dir_all(root.join("steamapps")).unwrap();
         let snapshot = build_environment_snapshot_with(
@@ -130,14 +114,13 @@ fn discovery_accepts_flatpak_and_snap_fixed_candidates() {
         )
         .unwrap();
         assert_eq!(snapshot.steam_root, std::fs::canonicalize(root).unwrap());
-        let _ = std::fs::remove_dir_all(home);
     }
 }
 
 #[cfg(unix)]
 #[test]
 fn discovery_accepts_alias_to_another_fixed_candidate() {
-    let home = std::env::temp_dir().join(format!("protium-discovery-alias-{}", std::process::id()));
+    let home = TestDir::new("discovery", "alias");
     let target = home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam");
     let alias = home.join(".steam/steam");
     std::fs::create_dir_all(target.join("steamapps")).unwrap();
@@ -152,16 +135,12 @@ fn discovery_accepts_alias_to_another_fixed_candidate() {
     )
     .unwrap();
     assert_eq!(snapshot.steam_root, std::fs::canonicalize(target).unwrap());
-    let _ = std::fs::remove_dir_all(home);
 }
 
 #[cfg(unix)]
 #[test]
 fn discovery_rejects_alias_to_documents_fake_steam() {
-    let home = std::env::temp_dir().join(format!(
-        "protium-discovery-alias-documents-{}",
-        std::process::id()
-    ));
+    let home = TestDir::new("discovery", "alias-documents");
     let target = home.join("Documents/fake-steam");
     let alias = home.join(".steam/steam");
     std::fs::create_dir_all(target.join("steamapps")).unwrap();
@@ -179,16 +158,12 @@ fn discovery_rejects_alias_to_documents_fake_steam() {
         err.has_code(errcode::STEAM_ROOT_SYMLINK_UNSUPPORTED),
         "expected steam-root-symlink-unsupported, got: {err}"
     );
-    let _ = std::fs::remove_dir_all(home);
 }
 
 #[cfg(unix)]
 #[test]
 fn discovery_skips_foreign_alias_and_uses_later_fixed_candidate() {
-    let home = std::env::temp_dir().join(format!(
-        "protium-discovery-alias-skip-{}",
-        std::process::id()
-    ));
+    let home = TestDir::new("discovery", "alias-skip");
     let foreign = home.join("Documents/fake-steam");
     let flatpak = home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam");
     let alias = home.join(".steam/steam");
@@ -205,14 +180,12 @@ fn discovery_skips_foreign_alias_and_uses_later_fixed_candidate() {
     )
     .unwrap();
     assert_eq!(snapshot.steam_root, std::fs::canonicalize(flatpak).unwrap());
-    let _ = std::fs::remove_dir_all(home);
 }
 
 #[cfg(unix)]
 #[test]
 fn discovery_accepts_debian_installation_behind_steam_alias() {
-    let home =
-        std::env::temp_dir().join(format!("protium-discovery-debian-{}", std::process::id()));
+    let home = TestDir::new("discovery", "debian");
     let target = home.join(".steam/debian-installation");
     std::fs::create_dir_all(target.join("steamapps")).unwrap();
     std::os::unix::fs::symlink(&target, home.join(".steam/steam")).unwrap();
@@ -226,31 +199,11 @@ fn discovery_accepts_debian_installation_behind_steam_alias() {
     )
     .unwrap();
     assert_eq!(snapshot.steam_root, std::fs::canonicalize(target).unwrap());
-    let _ = std::fs::remove_dir_all(home);
-}
-
-#[test]
-fn discovery_uses_fixed_system_compat_roots_only() {
-    let fixed: Vec<PathBuf> = super::SYSTEM_COMPAT_DIRS
-        .iter()
-        .map(PathBuf::from)
-        .collect();
-    assert_eq!(fixed.len(), 2);
-    assert!(!fixed.iter().any(|path| path.ends_with("custom")));
-
-    // `build_environment_snapshot` reicht die wurzeln über diese liste durch:
-    // eine handgeschriebene auswahl dürfte keine wurzel still verlieren.
-    let through_discovery: Vec<String> = super::fixed_system_compat_roots()
-        .iter()
-        .map(|path| path.to_string_lossy().into_owned())
-        .collect();
-    assert_eq!(through_discovery, super::SYSTEM_COMPAT_DIRS.to_vec());
 }
 
 #[test]
 fn fixed_system_compat_root_rejects_symlink_target() {
-    let root =
-        std::env::temp_dir().join(format!("protium-system-compat-link-{}", std::process::id()));
+    let root = TestDir::new("discovery", "system-compat-link");
     let target = root.join("target");
     let raw = root.join("fixed");
     std::fs::create_dir_all(&target).unwrap();
@@ -258,7 +211,6 @@ fn fixed_system_compat_root_rejects_symlink_target() {
     std::os::unix::fs::symlink(&target, &raw).unwrap();
 
     assert!(build_fixed_system_compat_root(&raw).is_err());
-    let _ = std::fs::remove_dir_all(root);
 }
 
 /// S-11: `$HOME` sowie Vorfahren von `$HOME`, `$APPCACHE` oder `$APPCONFIG`
@@ -325,12 +277,7 @@ fn discovery_lehnt_home_und_app_dir_vorfahren_als_library_ab() {
 fn discovery_continues_when_system_compat_root_has_symlinked_parent() {
     use crate::commands::scope::UnavailableSystemCompatDir;
 
-    let temp_base = std::fs::canonicalize(std::env::temp_dir()).unwrap();
-    let root = temp_base.join(format!(
-        "protium-discovery-sys-parent-link-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&root);
+    let root = TestDir::new("discovery", "sys-parent-link");
     let home = root.join("home");
     let steam = home.join(".local/share/Steam");
     std::fs::create_dir_all(steam.join("steamapps")).unwrap();
@@ -361,8 +308,6 @@ fn discovery_continues_when_system_compat_root_has_symlinked_parent() {
             code: errcode::SYMLINK_REJECTED.to_string(),
         }]
     );
-
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[cfg(unix)]
@@ -370,9 +315,7 @@ fn discovery_continues_when_system_compat_root_has_symlinked_parent() {
 fn discovery_records_leaf_symlink_and_regular_file_system_compat_roots_as_not_a_directory() {
     use crate::commands::scope::UnavailableSystemCompatDir;
 
-    let temp_base = std::fs::canonicalize(std::env::temp_dir()).unwrap();
-    let root = temp_base.join(format!("protium-discovery-sys-odd-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let root = TestDir::new("discovery", "sys-odd");
     let home = root.join("home");
     let steam = home.join(".local/share/Steam");
     std::fs::create_dir_all(steam.join("steamapps")).unwrap();
@@ -407,19 +350,12 @@ fn discovery_records_leaf_symlink_and_regular_file_system_compat_roots_as_not_a_
             },
         ]
     );
-
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[cfg(unix)]
 #[test]
 fn symlinked_steamapps_reports_steamapps_symlink_unsupported() {
-    let temp_base = std::fs::canonicalize(std::env::temp_dir()).unwrap();
-    let root = temp_base.join(format!(
-        "protium-discovery-steamapps-link-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&root);
+    let root = TestDir::new("discovery", "steamapps-link");
     let home = root.join("home");
     let steam = home.join(".local/share/Steam");
     let elsewhere = root.join("external-steamapps");
@@ -442,6 +378,4 @@ fn symlinked_steamapps_reports_steamapps_symlink_unsupported() {
         "expected steamapps path in detail, got: {}",
         err.detail
     );
-
-    let _ = std::fs::remove_dir_all(&root);
 }

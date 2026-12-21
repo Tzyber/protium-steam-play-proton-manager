@@ -27,23 +27,23 @@ const {
   cacheMap: new Map<string, string>(),
 }));
 
-vi.mock("../../src/core/adapters/tauri", () => ({
-  tauriPorts: {
-    fs: {},
-    http: {},
-    system: {
-      geTargetArch: vi.fn(async () => "x86_64" as const),
-      discoverSteamEnvironment: mockDiscoverEnvironment,
-      readPrefixVersions: mockReadPrefixVersions,
-    },
-    cache: {
-      get: vi.fn(async (key: string) => cacheMap.get(key) ?? null),
-      set: vi.fn(async (key: string, value: string) => {
-        cacheMap.set(key, value);
-      }),
-    },
-  },
-}));
+vi.mock("../../src/core/adapters/tauri", async () => {
+  const { fakePorts } = await import("../support/fakePorts");
+  return {
+    tauriPorts: fakePorts({
+      system: {
+        discoverSteamEnvironment: mockDiscoverEnvironment,
+        readPrefixVersions: mockReadPrefixVersions,
+      },
+      cache: {
+        get: vi.fn(async (key: string) => cacheMap.get(key) ?? null),
+        set: vi.fn(async (key: string, value: string) => {
+          cacheMap.set(key, value);
+        }),
+      },
+    }),
+  };
+});
 vi.mock("../../src/core/scan/local", () => ({
   scanLocal: mockScanLocal,
 }));
@@ -54,6 +54,8 @@ vi.mock("../../src/core/scan/protondb", () => ({
 import { useCleanupStore } from "../../src/ui/stores/cleanupStore";
 import { useLibraryStore } from "../../src/ui/stores/libraryStore";
 import { useScanStore } from "../../src/ui/stores/scanStore";
+
+const SNAPSHOT_CACHE_KEY = "scan-snapshot:v1";
 
 describe("scanStore.runScan", () => {
   beforeEach(() => {
@@ -767,7 +769,6 @@ describe("scanStore.runScan", () => {
   });
 
   it("überholter Scan persistiert seinen Snapshot nicht in den Cache (C7)", async () => {
-    const { SCAN_SNAPSHOT_CACHE_KEY } = await import("../../src/core/scanDiff");
     const store = useScanStore();
     const firstHold = deferred<string | null>();
     const cacheAdapter = (await import("../../src/core/adapters/tauri")).tauriPorts.cache;
@@ -805,9 +806,9 @@ describe("scanStore.runScan", () => {
 
       expect(store.result?.games.map((entry) => entry.appId)).toEqual([200]);
       expect(setSpy).toHaveBeenCalledTimes(1);
-      const persisted = cacheMap.get(SCAN_SNAPSHOT_CACHE_KEY) ?? "";
-      expect(persisted).toContain('"200"');
-      expect(persisted).not.toContain('"100"');
+      const persisted = cacheMap.get(SNAPSHOT_CACHE_KEY) ?? "";
+      const snapshot = JSON.parse(persisted) as { games: Record<string, unknown> };
+      expect(Object.keys(snapshot.games)).toEqual(["200"]);
     } finally {
       getSpy.mockRestore();
       setSpy.mockRestore();

@@ -35,7 +35,6 @@ fn manifest_lesekette_existiert_nur_einmal() {
     );
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn manifest_appid_fallback_wird_lazy_ausgewertet() {
     use super::*;

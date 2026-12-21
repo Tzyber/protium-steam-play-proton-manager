@@ -1,12 +1,11 @@
 use crate::commands::errcode;
 use crate::commands::fd::{self, DirEntryKind};
+use crate::commands::prefix_batch::{self, CompatdataBatch, DirOpenOutcome};
 use crate::commands::scope::EnvironmentState;
 use crate::commands::spawn_blocking_io;
-use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs;
-use std::io;
-use std::os::fd::{AsRawFd, OwnedFd, RawFd};
+use std::os::fd::{AsRawFd, RawFd};
 use std::path::Path;
 use tauri::State;
 
@@ -64,12 +63,6 @@ impl OrphanSaveHint {
     }
 }
 
-enum DirOpenOutcome {
-    Opened(OwnedFd),
-    Missing,
-    Failed,
-}
-
 struct WalkBudget {
     visited_entries: usize,
     file_count: u32,
@@ -78,39 +71,7 @@ struct WalkBudget {
     max_depth: usize,
 }
 
-fn open_dir_with(
-    parent_fd: RawFd,
-    name: &OsStr,
-    opener: impl FnOnce(RawFd) -> io::Result<OwnedFd>,
-) -> DirOpenOutcome {
-    let snap = match fd::entry_snapshot_at(parent_fd, name) {
-        Ok(snap) => snap,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return DirOpenOutcome::Missing,
-        Err(_) => return DirOpenOutcome::Failed,
-    };
-    if snap.kind != DirEntryKind::Directory {
-        return DirOpenOutcome::Failed;
-    }
-    let dir_fd = match opener(parent_fd) {
-        Ok(dir_fd) => dir_fd,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return DirOpenOutcome::Missing,
-        Err(_) => return DirOpenOutcome::Failed,
-    };
-    match fd::fd_identity(dir_fd.as_raw_fd()) {
-        Ok(identity) if identity == snap.identity => DirOpenOutcome::Opened(dir_fd),
-        _ => DirOpenOutcome::Failed,
-    }
-}
-
-fn open_dir_checked(parent_fd: RawFd, name: &OsStr) -> DirOpenOutcome {
-    open_dir_with(parent_fd, name, |parent| fd::open_dir_at(parent, name))
-}
-
-fn open_steamapps_checked(library_fd: RawFd) -> DirOpenOutcome {
-    open_dir_with(library_fd, OsStr::new("steamapps"), fd::open_steamapps_fd)
-}
-
-fn walk_save_dir(dir_fd: &OwnedFd, depth: usize, budget: &mut WalkBudget) -> Result<(), ()> {
+fn walk_save_dir(dir_fd: &impl AsRawFd, depth: usize, budget: &mut WalkBudget) -> Result<(), ()> {
     if depth > budget.max_depth {
         return Err(());
     }
@@ -156,9 +117,9 @@ fn walk_optional_subtree(
     name: &OsStr,
     budget: &mut WalkBudget,
 ) -> Result<(), ()> {
-    match open_dir_checked(parent_fd, name) {
+    match prefix_batch::open_dir_checked(parent_fd, name) {
         DirOpenOutcome::Missing => Ok(()),
-        DirOpenOutcome::Failed => Err(()),
+        DirOpenOutcome::Symlink | DirOpenOutcome::Unreadable => Err(()),
         DirOpenOutcome::Opened(root_fd) => walk_save_dir(&root_fd, 0, budget),
     }
 }
@@ -171,18 +132,21 @@ fn inspect_orphan_app(
     max_depth: usize,
 ) -> OrphanSaveHint {
     let app_name = app_id.to_string();
-    let mut current_fd = match open_dir_checked(compatdata_fd, OsStr::new(&app_name)) {
+    let mut current_fd = match prefix_batch::open_dir_checked(compatdata_fd, OsStr::new(&app_name))
+    {
         DirOpenOutcome::Opened(fd) => fd,
-        DirOpenOutcome::Missing | DirOpenOutcome::Failed => {
+        DirOpenOutcome::Missing | DirOpenOutcome::Symlink | DirOpenOutcome::Unreadable => {
             return OrphanSaveHint::unknown(app_id, library);
         }
     };
 
     for segment in OPTIONAL_PREFIX_CHAIN {
-        match open_dir_checked(current_fd.as_raw_fd(), OsStr::new(segment)) {
+        match prefix_batch::open_dir_checked(current_fd.as_raw_fd(), OsStr::new(segment)) {
             DirOpenOutcome::Opened(next_fd) => current_fd = next_fd,
             DirOpenOutcome::Missing => return OrphanSaveHint::empty(app_id, library),
-            DirOpenOutcome::Failed => return OrphanSaveHint::unknown(app_id, library),
+            DirOpenOutcome::Symlink | DirOpenOutcome::Unreadable => {
+                return OrphanSaveHint::unknown(app_id, library);
+            }
         }
     }
 
@@ -205,9 +169,11 @@ fn inspect_orphan_app(
         return OrphanSaveHint::unknown(app_id, library);
     }
 
-    match open_dir_checked(steamuser_fd.as_raw_fd(), OsStr::new("AppData")) {
+    match prefix_batch::open_dir_checked(steamuser_fd.as_raw_fd(), OsStr::new("AppData")) {
         DirOpenOutcome::Missing => {}
-        DirOpenOutcome::Failed => return OrphanSaveHint::unknown(app_id, library),
+        DirOpenOutcome::Symlink | DirOpenOutcome::Unreadable => {
+            return OrphanSaveHint::unknown(app_id, library);
+        }
         DirOpenOutcome::Opened(appdata_fd) => {
             if walk_optional_subtree(appdata_fd.as_raw_fd(), OsStr::new("Roaming"), &mut budget)
                 .is_err()
@@ -248,119 +214,76 @@ fn inspect_orphan_app(
     }
 }
 
+struct OrphanSaveLimits {
+    max_entries: usize,
+    max_depth: usize,
+}
+
+struct OrphanSaveBatch;
+
+impl CompatdataBatch for OrphanSaveBatch {
+    type Entry = OrphanSaveRequest;
+    type Item = OrphanSaveHint;
+    type Context = OrphanSaveLimits;
+
+    const MAX_BATCH: usize = MAX_ORPHAN_SAVE_BATCH;
+    const BATCH_DETAIL: &'static str = "orphan save batch";
+    const ITEM_MESSAGE: &'static str = "every request entry produces an OrphanSaveHint";
+
+    fn app_id(entry: &Self::Entry) -> u32 {
+        entry.app_id
+    }
+
+    fn library(entry: &Self::Entry) -> &str {
+        &entry.library
+    }
+
+    fn invalid_item(app_id: u32, library: String) -> Self::Item {
+        OrphanSaveHint::unknown(app_id, library)
+    }
+
+    fn library_open_error_item(
+        _error: &errcode::AppError,
+        app_id: u32,
+        library: String,
+    ) -> Self::Item {
+        OrphanSaveHint::unknown(app_id, library)
+    }
+
+    fn dir_failure_item(_outcome: &DirOpenOutcome, app_id: u32, library: String) -> Self::Item {
+        OrphanSaveHint::unknown(app_id, library)
+    }
+
+    fn inspect_app(
+        compatdata_fd: RawFd,
+        app_id: u32,
+        library: String,
+        context: &Self::Context,
+    ) -> Self::Item {
+        inspect_orphan_app(
+            compatdata_fd,
+            app_id,
+            library,
+            context.max_entries,
+            context.max_depth,
+        )
+    }
+}
+
 pub(crate) fn inspect_orphan_saves_with_limits(
     state: &EnvironmentState,
     entries: Vec<OrphanSaveRequest>,
     max_entries: usize,
     max_depth: usize,
 ) -> Result<Vec<OrphanSaveHint>, errcode::AppError> {
-    if entries.len() > MAX_ORPHAN_SAVE_BATCH {
-        return Err(errcode::AppError::with_detail(
-            errcode::SIZE_LIMIT,
-            "orphan save batch",
-        ));
-    }
-    let initial_generation = state.current()?.generation;
-    if entries.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    let mut results: Vec<Option<OrphanSaveHint>> = vec![None; entries.len()];
-    let mut grouped: HashMap<String, Vec<usize>> = HashMap::new();
-    let mut library_order: Vec<String> = Vec::new();
-
-    for (index, entry) in entries.iter().enumerate() {
-        if entry.app_id == 0 {
-            results[index] = Some(OrphanSaveHint::unknown(0, entry.library.clone()));
-            continue;
-        }
-        let bucket = grouped.entry(entry.library.clone()).or_insert_with(|| {
-            library_order.push(entry.library.clone());
-            Vec::new()
-        });
-        bucket.push(index);
-    }
-
-    for library in library_order {
-        let Some(indices) = grouped.remove(&library) else {
-            continue;
-        };
-        let auth_result = state.with_authorized_library(&library, |canonical_library| {
-            let unknown_all = || {
-                indices
-                    .iter()
-                    .map(|&index| {
-                        (
-                            index,
-                            OrphanSaveHint::unknown(entries[index].app_id, library.clone()),
-                        )
-                    })
-                    .collect::<Vec<_>>()
-            };
-            let Ok(library_fd) = fd::open_bound_root_fd(&canonical_library, &mut || {}) else {
-                return Ok(unknown_all());
-            };
-            let DirOpenOutcome::Opened(steamapps_fd) =
-                open_steamapps_checked(library_fd.as_raw_fd())
-            else {
-                return Ok(unknown_all());
-            };
-            let DirOpenOutcome::Opened(compatdata_fd) =
-                open_dir_checked(steamapps_fd.as_raw_fd(), OsStr::new("compatdata"))
-            else {
-                return Ok(unknown_all());
-            };
-            Ok(indices
-                .iter()
-                .map(|&index| {
-                    (
-                        index,
-                        inspect_orphan_app(
-                            compatdata_fd.as_raw_fd(),
-                            entries[index].app_id,
-                            library.clone(),
-                            max_entries,
-                            max_depth,
-                        ),
-                    )
-                })
-                .collect())
-        });
-
-        match auth_result {
-            Ok(batch) => {
-                for (index, item) in batch {
-                    results[index] = Some(item);
-                }
-            }
-            Err(error)
-                if error.has_code(errcode::UNAVAILABLE)
-                    || error.has_code(errcode::TARGET_CHANGED) =>
-            {
-                return Err(error);
-            }
-            Err(_) => {
-                for index in indices {
-                    results[index] = Some(OrphanSaveHint::unknown(
-                        entries[index].app_id,
-                        library.clone(),
-                    ));
-                }
-            }
-        }
-    }
-
-    if state.current()?.generation != initial_generation {
-        return Err(errcode::AppError::with_detail(
-            errcode::TARGET_CHANGED,
-            "environment snapshot replaced during operation",
-        ));
-    }
-
-    Ok(results
-        .into_iter()
-        .map(|item| item.expect("every request entry produces an OrphanSaveHint"))
-        .collect())
+    prefix_batch::run_compatdata_batch::<OrphanSaveBatch>(
+        state,
+        entries,
+        &OrphanSaveLimits {
+            max_entries,
+            max_depth,
+        },
+    )
 }
 
 pub(crate) fn inspect_orphan_saves_with_state(

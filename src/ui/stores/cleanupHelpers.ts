@@ -1,6 +1,5 @@
 // Reine UI-Helfer des Cleanup-Stores (Größenübernahme, Fehler- und Dialogtexte).
-// Alle UI-freien Gate-/Sperrregeln liegen in `src/core/cleanupGate.ts` (INV-5)
-// und werden hier für Store- und Test-Aufrufer weitergereicht.
+// Alle UI-freien Gate-/Sperrregeln liegen in `src/core/cleanupGate.ts` (INV-5).
 
 import { ProtiumError } from "../../core/errors";
 import { isRecord, validNonNegativeInteger } from "../../core/guards";
@@ -8,15 +7,6 @@ import type { DirectorySize, OrphanSaveHint, System } from "../../core/ports";
 import type { OrphanEntry } from "../../core/types";
 import type { Key } from "../i18n";
 import { t } from "../i18n";
-
-export {
-  cleanupBlockedFlags,
-  collectInstalledAppIds,
-  hasOrphanUnavailableBase,
-  hasUnreadableOrphanType,
-  isCurrentForScan,
-  mergeOrphanUnreadable,
-} from "../../core/cleanupGate";
 
 /** übernimmt ausschließlich bestätigte messwerte. Jeder fehlende, unbekannte
  *  oder ungültige wert ist ein harter fehler, still 0 zu setzen würde einen

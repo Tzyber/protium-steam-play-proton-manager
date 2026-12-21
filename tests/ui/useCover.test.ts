@@ -8,9 +8,10 @@ const { mockReadFile } = vi.hoisted(() => ({
   mockReadFile: vi.fn<(path: string) => Promise<Uint8Array>>(),
 }));
 
-vi.mock("../../src/core/adapters/tauri", () => ({
-  tauriPorts: { fs: { readFile: mockReadFile } },
-}));
+vi.mock("../../src/core/adapters/tauri", async () => {
+  const { fakePorts } = await import("../support/fakePorts");
+  return { tauriPorts: fakePorts({ fs: { readFile: mockReadFile } }) };
+});
 
 import { useCover } from "../../src/ui/composables/useCover";
 import { game as makeGame } from "../support/factories";

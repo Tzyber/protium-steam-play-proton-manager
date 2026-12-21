@@ -6,23 +6,15 @@ import GameDetailHeader from "../../src/ui/components/GameDetailHeader.vue";
 import { setLocale } from "../../src/ui/i18n";
 import { game as makeGame } from "../support/factories";
 
-vi.mock("../../src/ui/stores/uiStore", () => ({
-  useUiStore: () => ({
-    inertMain: false,
-    explanationCount: 0,
-    openExplanation: vi.fn(),
-    closeExplanation: vi.fn(),
-    showNotification: vi.fn(),
-  }),
-}));
+vi.mock("../../src/ui/stores/uiStore", async () => {
+  const { createUiStoreStub } = await import("../support/uiStoreStub");
+  return { useUiStore: () => createUiStoreStub() };
+});
 
-vi.mock("../../src/ui/ports", () => ({
-  ports: {
-    system: {
-      launchGame: vi.fn(),
-    },
-  },
-}));
+vi.mock("../../src/core/adapters/tauri", async () => {
+  const { fakePorts } = await import("../support/fakePorts");
+  return { tauriPorts: fakePorts() };
+});
 
 function mountHeader(protonDb: ReturnType<typeof makeGame>["protonDb"], protonDbLoading = false) {
   return mount(GameDetailHeader, {

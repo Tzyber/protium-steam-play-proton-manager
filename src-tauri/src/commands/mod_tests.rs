@@ -1,6 +1,67 @@
 use super::spawn_blocking_io;
 use crate::commands::errcode;
 
+fn collect_source_files(root: &std::path::Path, files: &mut Vec<(std::path::PathBuf, String)>) {
+    for entry in std::fs::read_dir(root).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            collect_source_files(&path, files);
+        } else if matches!(
+            path.extension().and_then(|ext| ext.to_str()),
+            Some("rs" | "ts" | "vue")
+        ) {
+            files.push((path.clone(), std::fs::read_to_string(path).unwrap()));
+        }
+    }
+}
+
+#[test]
+fn dialog_sicherheitsgrenze_bleibt_statisch_geschlossen() {
+    let manifest_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let mut source_files = Vec::new();
+    collect_source_files(&manifest_dir.join("src"), &mut source_files);
+    collect_source_files(&manifest_dir.join("../src"), &mut source_files);
+
+    let forbidden = [
+        ["dialog", ":"].concat(),
+        ["@tauri-apps/plugin-", "dialog"].concat(),
+        ["zen", "ity"].concat(),
+        ["k", "dialog"].concat(),
+        ["PROTIUM", "_TEST_CONFIRM"].concat(),
+    ];
+    let capabilities =
+        std::fs::read_to_string(manifest_dir.join("capabilities/default.json")).unwrap();
+    assert!(!capabilities.contains(&forbidden[0]));
+    for (path, content) in &source_files {
+        for pattern in forbidden.iter().skip(1) {
+            assert!(
+                !content.contains(pattern),
+                "forbidden dialog hook in {}",
+                path.display()
+            );
+        }
+    }
+
+    let rust_plugin = ["tauri", "_plugin_", "dialog"].concat();
+    let allowed = [
+        manifest_dir.join("src/commands/ge_confirm.rs"),
+        manifest_dir.join("src/commands/ge_install.rs"),
+        manifest_dir.join("src/lib.rs"),
+    ];
+    for (path, content) in source_files
+        .iter()
+        .filter(|(path, _)| path.extension().and_then(|ext| ext.to_str()) == Some("rs"))
+    {
+        if content.contains(&rust_plugin) {
+            assert!(
+                allowed.iter().any(|candidate| candidate == path),
+                "dialog plugin outside delete adapter: {}",
+                path.display()
+            );
+        }
+    }
+}
+
 /// 3.5: ein JoinError ist ein ausgefallener blocking-pool, kein fachlicher
 /// fehler des commands. Ohne die abbildung landet sein display-text als
 /// rohfehler in der oberfläche.
@@ -124,7 +185,7 @@ fn prepare_app_dir_laeuft_im_blocking_pool() {
             "pub async fn open_logs_folder(",
         ),
         (
-            include_str!("steam.rs"),
+            include_str!("steam_backups.rs"),
             "pub async fn open_backups_folder(",
         ),
         (
@@ -223,8 +284,7 @@ fn kein_string_error_wrapper_im_quelltext() {
         visited += 1;
         let text = std::fs::read_to_string(&path).unwrap();
         let has_test_module = text.contains("\n#[cfg(test)]\n#[path =")
-            || text.contains("\n#[cfg(test)]\nmod tests {")
-            || text.contains("\n#[cfg(all(test, target_os = \"linux\"))]\n#[path =");
+            || text.contains("\n#[cfg(test)]\nmod tests {");
         let production = if has_test_module {
             crate::commands::test_util::production_source(&text)
         } else {

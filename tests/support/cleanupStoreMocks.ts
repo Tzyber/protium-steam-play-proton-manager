@@ -162,33 +162,35 @@ export const {
   mockRestoreTrashEntry,
 } = hoisted;
 
-vi.mock("../../src/core/adapters/tauri", () => ({
-  tauriPorts: {
-    fs: {
-      exists: hoisted.mockExists,
-      readDir: hoisted.mockReadDir,
-      readTextFile: hoisted.mockReadTextFile,
-      readFile: hoisted.mockReadFile,
-    },
-    http: {},
-    system: {
-      isSteamRunning: hoisted.mockIsSteamRunning,
-      listTrashEntries: hoisted.mockListTrashEntries,
-      restoreTrashEntry: hoisted.mockRestoreTrashEntry,
-      batchDirSizes: hoisted.mockBatchDirSizes,
-      inspectOrphanSaves: hoisted.mockInspectOrphanSaves,
-      prepareDelete: hoisted.mockPrepareDelete,
-      executeDelete: hoisted.mockExecuteDelete,
-      cancelDelete: hoisted.mockCancelDelete,
-    },
-    cache: {
-      get: async (k: string) => hoisted.cacheStore.get(k) ?? null,
-      set: async (k: string, v: string) => {
-        hoisted.cacheStore.set(k, v);
+vi.mock("../../src/core/adapters/tauri", async () => {
+  const { fakePorts } = await import("./fakePorts");
+  return {
+    tauriPorts: fakePorts({
+      fs: {
+        exists: hoisted.mockExists,
+        readDir: hoisted.mockReadDir,
+        readTextFile: hoisted.mockReadTextFile,
+        readFile: hoisted.mockReadFile,
       },
-    },
-  },
-}));
+      system: {
+        isSteamRunning: hoisted.mockIsSteamRunning,
+        listTrashEntries: hoisted.mockListTrashEntries,
+        restoreTrashEntry: hoisted.mockRestoreTrashEntry,
+        batchDirSizes: hoisted.mockBatchDirSizes,
+        inspectOrphanSaves: hoisted.mockInspectOrphanSaves,
+        prepareDelete: hoisted.mockPrepareDelete,
+        executeDelete: hoisted.mockExecuteDelete,
+        cancelDelete: hoisted.mockCancelDelete,
+      },
+      cache: {
+        get: async (k: string) => hoisted.cacheStore.get(k) ?? null,
+        set: async (k: string, v: string) => {
+          hoisted.cacheStore.set(k, v);
+        },
+      },
+    }),
+  };
+});
 
 /** Stellt einen sauberen VFS- und Spy-Zustand her. `clearCache = false`
  *  behält den in-memory Cache für Pinia-Neustart-Tests bei. */

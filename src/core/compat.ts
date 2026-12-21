@@ -53,7 +53,7 @@ function failCompatTool(
  *  `null`, wenn der ordner fehlt, unlesbar ist oder ein duplikat ist. */
 async function readCompatDirEntries(
   fs: FileSystem,
-  system: System,
+  system: Pick<System, "pathIdentity">,
   dir: string,
   seenDirs: Set<string>,
   warnings: ScanWarning[],
@@ -100,7 +100,7 @@ async function readCompatDirEntries(
  *  fehlgeschlagene größenmessung bleibt im inventar (größe unbekannt). */
 async function readCompatToolInfo(
   fs: FileSystem,
-  system: System,
+  system: Pick<System, "dirSize">,
   dir: string,
   entry: DirEntry,
   warnings: ScanWarning[],
@@ -207,7 +207,7 @@ async function readCompatToolInfo(
 
 export async function listCompatTools(
   fs: FileSystem,
-  system: System,
+  system: Pick<System, "pathIdentity" | "dirSize">,
   steamRoot: string,
   mapping: CompatToolMapping,
   installedAppIds: ReadonlySet<number>,

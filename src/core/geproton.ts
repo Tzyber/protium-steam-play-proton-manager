@@ -127,7 +127,10 @@ interface InstallOpts {
 }
 
 // delegiert an das backend (download → sha512-prüfung → swap-schutz → entpacken).
-export async function installRelease(ports: { system: System }, opts: InstallOpts): Promise<void> {
+export async function installRelease(
+  ports: { system: Pick<System, "installGeProton"> },
+  opts: InstallOpts,
+): Promise<void> {
   const { system } = ports;
 
   // der abbruchcode "cancelled" ist teil des kontrakts: protonStore

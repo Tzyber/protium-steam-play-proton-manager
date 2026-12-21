@@ -6,13 +6,18 @@ import PlayButton from "../../src/ui/components/PlayButton.vue";
 
 const mockLaunchGame = vi.hoisted(() => vi.fn(async () => {}));
 const mockShowNotification = vi.hoisted(() => vi.fn());
-const mockUseUiStore = vi.hoisted(() => vi.fn(() => ({ showNotification: mockShowNotification })));
-vi.mock("../../src/core/adapters/tauri", () => ({
-  tauriPorts: { system: { launchGame: mockLaunchGame } },
-}));
-vi.mock("../../src/ui/stores/uiStore", () => ({
-  useUiStore: mockUseUiStore,
-}));
+const mockUseUiStore = vi.hoisted(() => vi.fn());
+vi.mock("../../src/core/adapters/tauri", async () => {
+  const { fakePorts } = await import("../support/fakePorts");
+  return { tauriPorts: fakePorts({ system: { launchGame: mockLaunchGame } }) };
+});
+vi.mock("../../src/ui/stores/uiStore", async () => {
+  const { createUiStoreStub } = await import("../support/uiStoreStub");
+  mockUseUiStore.mockImplementation(() =>
+    createUiStoreStub({ showNotification: mockShowNotification }),
+  );
+  return { useUiStore: mockUseUiStore };
+});
 
 // i18n: minimale nachbildung, t() bildet key auf label ab.
 // params werden angehängt, damit interpolation-argumente (z. b. {error})

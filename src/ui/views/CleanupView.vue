@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, watch } from "vue";
-import { nextTabIndex } from "../a11y";
+import { computed, reactive, ref, watch } from "vue";
 import CleanupActionBar from "../components/CleanupActionBar.vue";
 import CleanupNotices from "../components/CleanupNotices.vue";
 import OrphanPanel from "../components/OrphanPanel.vue";
+import TabList from "../components/TabList.vue";
 import TrashPanel from "../components/TrashPanel.vue";
 import { useSelection } from "../composables/useSelection";
 import { logError } from "../diagnostics";
@@ -21,21 +21,10 @@ const scan = useScanStore();
 type Tab = "shaders" | "prefixes" | "trash";
 const TABS: Tab[] = ["shaders", "prefixes", "trash"];
 const tab = ref<Tab>("shaders");
-const tabEls = ref<(HTMLButtonElement | null)[]>([]);
 
-function setTabRef(el: unknown, i: number) {
-  tabEls.value[i] = el instanceof HTMLButtonElement ? el : null;
-}
-
-/** pfeiltasten-navigation nach WAI-ARIA tabs-pattern */
-function onTabKeydown(e: KeyboardEvent, i: number) {
-  const next = nextTabIndex(e.key, i, TABS.length);
-  if (next === null) return;
-  const target = TABS[next];
-  if (!target) return;
-  e.preventDefault();
-  tab.value = target;
-  nextTick(() => tabEls.value[next]?.focus());
+function selectTab(id: string) {
+  const next = TABS.find((candidate) => candidate === id);
+  if (next) tab.value = next;
 }
 
 // ---- verwaiste daten ----
@@ -180,6 +169,8 @@ const tabLabel = (id: Tab) =>
     : id === "prefixes"
       ? t("cleanup.winePrefixes")
       : t("cleanup.trash");
+
+const tabs = computed(() => TABS.map((id) => ({ id, label: tabLabel(id), count: tabCount(id) })));
 </script>
 
 <template>
@@ -209,26 +200,13 @@ const tabLabel = (id: Tab) =>
     <div v-if="cleanup.error" class="hint" role="alert">{{ cleanup.error }}</div>
 
     <!-- tabs: eine liste sichtbar, eine aktionsleiste, kein endloses scrollen -->
-    <div class="tabs" role="tablist" :aria-label="t('cleanup.tabsLabel')">
-      <button
-        v-for="(id, i) in TABS"
-        :key="id"
-        :ref="(el) => setTabRef(el, i)"
-        type="button"
-        class="tab"
-        :class="{ on: tab === id }"
-        role="tab"
-        :id="`cv-tab-${id}`"
-        :aria-selected="tab === id"
-        :aria-controls="`cv-panel-${id}`"
-        :tabindex="tab === id ? 0 : -1"
-        @click="tab = id"
-        @keydown="onTabKeydown($event, i)"
-      >
-        {{ tabLabel(id) }}
-        <span class="tab-count">{{ tabCount(id) }}</span>
-      </button>
-    </div>
+    <TabList
+      :tabs="tabs"
+      :model-value="tab"
+      id-prefix="cv"
+      :aria-label="t('cleanup.tabsLabel')"
+      @update:model-value="selectTab"
+    />
 
     <!-- alles zwischen kopf und aktionsleiste scrollt; leiste und tabs nicht -->
     <div class="scroller">

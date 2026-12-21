@@ -207,7 +207,6 @@ fn read_library_folders_lehnt_dateien_ueber_dem_read_limit_ab() {
 /// Die alte Pfad-Lesung scheitert dann erst an `read` (EISDIR), die
 /// Deskriptorkette erkennt den Typ am Deskriptor. Bewusst kein FIFO: ein
 /// FIFO macht den alten Pfad nur blockierend sichtbar, nicht rot.
-#[cfg(target_os = "linux")]
 #[test]
 fn getauschtes_verzeichnis_libraryfolders_wird_am_deskriptor_abgelehnt() {
     use std::sync::mpsc;
@@ -255,7 +254,6 @@ fn getauschtes_verzeichnis_libraryfolders_wird_am_deskriptor_abgelehnt() {
 /// Statischer FIFO an der Stelle der Datei: die alte Pfad-Lesung hängt im
 /// Open, die Deskriptorkette lehnt ihn wegen `O_NONBLOCK` und der
 /// Typprüfung sofort ab.
-#[cfg(target_os = "linux")]
 #[test]
 fn fifo_libraryfolders_blockiert_den_delete_pfad_nicht() {
     use std::os::unix::ffi::OsStrExt;

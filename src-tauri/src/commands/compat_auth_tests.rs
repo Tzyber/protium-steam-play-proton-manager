@@ -1,12 +1,10 @@
 use super::*;
-#[cfg(target_os = "linux")]
 use crate::commands::fd::{open_absolute_dir, open_bound_root_fd};
 use crate::commands::test_util::{
     funktion_body, production_source, write_appmanifest, wsg_env, wsg_fixture,
 };
 use std::os::unix::fs::PermissionsExt;
 
-#[cfg(target_os = "linux")]
 fn valve_authority_fixture(tag: &str) -> (PathBuf, PathBuf) {
     let root = wsg_fixture(tag);
     let steam = root.join("steam");
@@ -14,7 +12,6 @@ fn valve_authority_fixture(tag: &str) -> (PathBuf, PathBuf) {
     (root, steam)
 }
 
-#[cfg(target_os = "linux")]
 fn tool_vdf(tool_name: &str) -> String {
     format!("\"compatibilitytools\" {{ \"compat_tools\" {{ \"{tool_name}\" {{ }} }} }}")
 }
@@ -23,7 +20,6 @@ fn tool_vdf(tool_name: &str) -> String {
 // fixtures steht `BrokenTool` zuerst, damit der kaputte ordner zuerst
 // gelesen wird (fs::read_dir liefert einträge in anlagereihenfolge) und
 // der test den alten abbruch reproduziert.
-#[cfg(target_os = "linux")]
 fn compat_tools_fixture(tag: &str, dirs: &[(&str, &[u8])]) -> PathBuf {
     let root = wsg_fixture(tag);
     for (dir, vdf_bytes) in dirs {
@@ -34,7 +30,6 @@ fn compat_tools_fixture(tag: &str, dirs: &[(&str, &[u8])]) -> PathBuf {
     root
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn compat_autorisiert_trotz_kaputter_vdf_und_lehnt_unbekannte_namen_ab() {
     let intact_dir = "GE-Proton9-27";
@@ -117,7 +112,6 @@ fn compat_autorisiert_trotz_kaputter_vdf_und_lehnt_unbekannte_namen_ab() {
     let _ = std::fs::remove_dir_all(mixed);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn compat_parsefehler_eines_kandidaten_bricht_die_suche_nicht_ab() {
     let intact_dir = "GE-Proton9-27";
@@ -161,7 +155,6 @@ fn compat_parsefehler_eines_kandidaten_bricht_die_suche_nicht_ab() {
     let _ = std::fs::remove_dir_all(mixed);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn valve_libraryfolders_descriptor_reader_nutzt_gemeinsamen_parser() {
     let (root, steam) = valve_authority_fixture("libraryfolders-descriptor-reader");
@@ -198,7 +191,6 @@ fn valve_libraryfolders_descriptor_reader_nutzt_gemeinsamen_parser() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn valve_libraryfolders_obergrenze_ist_die_der_discovery() {
     let (root, steam) = valve_authority_fixture("libraryfolders-oversized");
@@ -227,7 +219,6 @@ fn valve_libraryfolders_obergrenze_ist_die_der_discovery() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn valve_libraryfolders_leerer_block_bleibt_leer() {
     let (root, steam) = valve_authority_fixture("libraryfolders-empty");
@@ -245,7 +236,6 @@ fn valve_libraryfolders_leerer_block_bleibt_leer() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn valve_libraryfolders_fehlende_vdf_nutzt_steamapps_fallback() {
     let (root, steam) = valve_authority_fixture("libraryfolders-missing");
@@ -258,7 +248,6 @@ fn valve_libraryfolders_fehlende_vdf_nutzt_steamapps_fallback() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn valve_authority_nutzt_die_discovery_kanonisierung_fuer_beide_library_aufrufer() {
     // FR-2: die Library-Auflösung der Compat-Autorität geht durch
@@ -291,7 +280,6 @@ fn valve_authority_nutzt_die_discovery_kanonisierung_fuer_beide_library_aufrufer
 /// FR-2: eine Library, die die Discovery-Härtung nicht besteht (hier:
 /// `..`-Komponente), autorisiert nichts und wird übersprungen; derselbe Pfad
 /// ohne `..` autorisiert weiterhin.
-#[cfg(target_os = "linux")]
 #[test]
 fn valve_authority_ueberspringt_library_ausserhalb_der_discovery_haftung() {
     let (root, steam) = valve_authority_fixture("valve-authority-unsafe-library");
@@ -332,7 +320,6 @@ fn valve_authority_ueberspringt_library_ausserhalb_der_discovery_haftung() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn valve_authority_missing_local_compat_root_is_false() {
     let (root, steam) = valve_authority_fixture("compat-missing-local-root");
@@ -344,7 +331,6 @@ fn valve_authority_missing_local_compat_root_is_false() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn steam_root_identity_swap_between_capture_and_open_fails_closed() {
     let (root, steam) = valve_authority_fixture("valve-root-open-race");
@@ -368,7 +354,6 @@ fn steam_root_identity_swap_between_capture_and_open_fails_closed() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn valve_authority_root_and_libraryfolders_race_use_bound_fds() {
     let (root, steam) = valve_authority_fixture("valve-root-vdf-races");
@@ -422,7 +407,6 @@ fn valve_authority_root_and_libraryfolders_race_use_bound_fds() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn valve_authority_external_library_identity_race_fails_closed() {
     let (root, steam) = valve_authority_fixture("valve-external-library-race");
@@ -467,7 +451,6 @@ fn valve_authority_external_library_identity_race_fails_closed() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn valve_authority_nicht_gemountete_library_blockiert_spaetere_nicht() {
     let (root, steam) = valve_authority_fixture("valve-unmounted-library");
@@ -536,7 +519,6 @@ fn valve_authority_nicht_gemountete_library_blockiert_spaetere_nicht() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn valve_authority_manifest_swap_reads_same_fd() {
     let (root, steam) = valve_authority_fixture("valve-manifest-race");
@@ -568,7 +550,6 @@ fn valve_authority_manifest_swap_reads_same_fd() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn compat_authority_bleibt_an_root_tooldir_und_vdf_fd_gebunden() {
     let (home, _cache, steam) = wsg_env("compat-fd-races");
@@ -707,7 +688,7 @@ fn parse_compat_tool_vdf_verlangt_genau_einen_eintrag() {
     }
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod manifest_reader_tests {
     use super::*;
     use crate::commands::manifest::{is_app_installed_in_steamapps_fd, ManifestReadError};

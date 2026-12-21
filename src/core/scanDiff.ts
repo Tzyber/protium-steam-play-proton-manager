@@ -15,26 +15,25 @@ import {
   type ScanResult,
 } from "./types.js";
 
-export { sha256Hex };
-export const SCAN_SNAPSHOT_CACHE_KEY = "scan-snapshot:v1";
+const SCAN_SNAPSHOT_CACHE_KEY = "scan-snapshot:v1";
 
 const HEX_64_RE = /^[0-9a-f]{64}$/;
 
-export function hashLaunchOptions(launchOptions: string | undefined): string {
+function hashLaunchOptions(launchOptions: string | undefined): string {
   return sha256Hex(`protium:launch:v1:${launchOptions ?? ""}`);
 }
 
-export function hashEnvironment(steamRoot: string, steamUserId: string | null): string {
+function hashEnvironment(steamRoot: string, steamUserId: string | null): string {
   return sha256Hex(`protium:env:v1:${steamRoot}\0${steamUserId ?? ""}`);
 }
 
-export interface ScanSnapshotGame {
+interface ScanSnapshotGame {
   compatTool: string;
   compatToolSource: CompatToolSource;
   launchOptionsHash: string;
 }
 
-export interface ScanSnapshotV1 {
+interface ScanSnapshotV1 {
   v: 1;
   scannedAt: number;
   environmentHash: string;
@@ -67,7 +66,7 @@ export interface OwnWritePatch {
   globalDefaultCompatTool?: string | null;
 }
 
-export function buildScanSnapshot(result: ScanResult, scannedAt: number): ScanSnapshotV1 {
+function buildScanSnapshot(result: ScanResult, scannedAt: number): ScanSnapshotV1 {
   const games: Record<string, ScanSnapshotGame> = {};
   for (const g of result.games) {
     games[String(g.appId)] = {
@@ -87,7 +86,7 @@ export function buildScanSnapshot(result: ScanResult, scannedAt: number): ScanSn
   };
 }
 
-export function parseScanSnapshot(raw: string | null): ScanSnapshotV1 | null {
+function parseScanSnapshot(raw: string | null): ScanSnapshotV1 | null {
   if (!raw) return null;
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -129,7 +128,7 @@ export function parseScanSnapshot(raw: string | null): ScanSnapshotV1 | null {
   }
 }
 
-export function diffScanSnapshots(
+function diffScanSnapshots(
   previous: ScanSnapshotV1 | null,
   currentResult: ScanResult,
   now = Date.now(),
@@ -188,7 +187,7 @@ export function diffScanSnapshots(
   };
 }
 
-export function applyOwnWriteToSnapshot(
+function applyOwnWriteToSnapshot(
   snapshot: ScanSnapshotV1,
   environmentHash: string,
   patch: OwnWritePatch,

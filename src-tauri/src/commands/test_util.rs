@@ -1,8 +1,107 @@
+use crate::commands::scope::{EnvironmentSnapshot, EnvironmentState};
 use serde::ser::{self, Impossible, Serialize, SerializeMap, SerializeStruct, Serializer};
+use std::ops::Deref;
+use std::path::{Path, PathBuf};
+
+/// RAII-Tempverzeichnis: räumt beim Drop auf, auch wenn eine Assertion panikt.
+pub(super) struct TestDir {
+    path: PathBuf,
+}
+
+impl TestDir {
+    pub(super) fn new(prefix: &str, tag: &str) -> Self {
+        let mut path = std::env::temp_dir();
+        path.push(format!("protium-{prefix}-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        let path = std::fs::canonicalize(&path).unwrap();
+        Self { path }
+    }
+
+    pub(super) fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Deref for TestDir {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl AsRef<Path> for TestDir {
+    fn as_ref(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.path);
+    }
+}
+
+/// Minimaler binärer `shortcuts.vdf`-Fixture für Parser- und Usage-Tests.
+pub(super) fn make_test_bin_shortcuts(app_ids: &[u32]) -> Vec<u8> {
+    let mut buf = Vec::new();
+    buf.push(0x00);
+    buf.extend_from_slice(b"shortcuts\0");
+    for (i, id) in app_ids.iter().enumerate() {
+        buf.push(0x00); // map
+        buf.extend_from_slice(format!("{i}\0").as_bytes());
+        buf.push(0x02); // type u32
+        buf.extend_from_slice(b"appid\0");
+        buf.extend_from_slice(&id.to_le_bytes());
+        buf.push(0x01); // type string
+        buf.extend_from_slice(b"appname\0Test\0");
+        buf.push(0x08); // map end
+    }
+    buf.push(0x08); // root map end
+    buf
+}
+
+/// Gemeinsame compatdata-Library-Fixture für orphan-saves- und prefix-meta-Tests.
+pub(super) struct CompatdataFixture {
+    pub(super) root: TestDir,
+    pub(super) library: PathBuf,
+    pub(super) state: EnvironmentState,
+}
+
+impl CompatdataFixture {
+    pub(super) fn new(prefix: &str, tag: &str) -> Self {
+        let root = TestDir::new(prefix, tag);
+        let library = root.join("library");
+        std::fs::create_dir_all(library.join("steamapps/compatdata")).unwrap();
+        let state = EnvironmentState::for_test(EnvironmentSnapshot::for_test(
+            library.clone(),
+            vec![library.clone()],
+            vec![],
+            root.join("cache"),
+            root.join("config"),
+        ));
+        Self {
+            root,
+            library,
+            state,
+        }
+    }
+
+    pub(super) fn library_str(&self) -> String {
+        self.library.to_string_lossy().into_owned()
+    }
+
+    pub(super) fn app_dir(&self, app_id: u32) -> PathBuf {
+        let dir = self.library.join(format!("steamapps/compatdata/{app_id}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+}
 
 // gemeinsame fixture-helper der command-tests: tempdir-fixtures für
 // state-, trash- und write-gate-tests.
-pub(super) fn fixture_dir(prefix: &str, tag: &str) -> std::path::PathBuf {
+pub(super) fn fixture_dir(prefix: &str, tag: &str) -> PathBuf {
     let mut p = std::env::temp_dir();
     p.push(format!("protium-{prefix}-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&p);
@@ -109,14 +208,13 @@ pub(super) fn production_source(source: &str) -> &str {
     // fehlender Marker bleibt ein harter Fehler, damit ein still zu kurz
     // geschnittener Text nicht als grüner Test durchgeht.
     //
-    // `prefix.rs` hängt sein Testmodul an `cfg(all(test, target_os =
-    // "linux"))`. Der Marker verlangt `#[path =` direkt danach: ein
-    // cfg-gated Import weiter oben im Text ist keine Modulgrenze und würde
-    // den Schnitt sonst zu früh setzen.
+    // Auch ausgelagerte Testmodule tragen `#[cfg(test)]` direkt vor
+    // `#[path = "…"]` (z. B. `prefix.rs`). Der Marker verlangt `#[path =`
+    // direkt danach: ein cfg-gated Import weiter oben im Text ist keine
+    // Modulgrenze und würde den Schnitt sonst zu früh setzen.
     let module = source.find("\n#[cfg(test)]\n#[path =");
     let inline = source.find("\n#[cfg(test)]\nmod tests {");
-    let platform_module = source.find("\n#[cfg(all(test, target_os = \"linux\"))]\n#[path =");
-    let end = [module, inline, platform_module]
+    let end = [module, inline]
         .into_iter()
         .flatten()
         // kein Testmodul im Text: der ganze text ist produktionscode. Die

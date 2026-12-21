@@ -11,22 +11,17 @@ import { customTool, game, scanResult } from "../support/factories";
 const saveGlobalDefaultCompatTool = vi.hoisted(() => vi.fn(async () => "written" as const));
 const prepareDelete = vi.hoisted(() => vi.fn());
 
-vi.mock("../../src/core/adapters/tauri", () => ({
-  tauriPorts: {
-    fs: {},
-    http: {},
-    cache: {
-      get: vi.fn(async () => null),
-      set: vi.fn(async () => {}),
-    },
-    settings: {},
-    system: {
-      logDiagnostic: vi.fn(async () => {}),
-      saveGlobalDefaultCompatTool,
-      prepareDelete,
-    },
-  },
-}));
+vi.mock("../../src/core/adapters/tauri", async () => {
+  const { fakePorts } = await import("../support/fakePorts");
+  return {
+    tauriPorts: fakePorts({
+      system: {
+        saveGlobalDefaultCompatTool,
+        prepareDelete,
+      },
+    }),
+  };
+});
 
 import { setLocale, t } from "../../src/ui/i18n";
 import { useConfirmStore } from "../../src/ui/stores/confirmStore";
@@ -819,23 +814,25 @@ describe("ProtonManagerView Tab-Navigation", () => {
     expect(releasesPanel.attributes("aria-labelledby")).toBe("pm-tab-releases");
     expect(builtinPanel.attributes("aria-labelledby")).toBe("pm-tab-builtin");
 
-    expect(installedPanel.attributes("style")).toBeUndefined();
-    expect(releasesPanel.attributes("style")).toContain("display: none");
-    expect(builtinPanel.attributes("style")).toContain("display: none");
+    expect(installedPanel.isVisible()).toBe(true);
+    expect(releasesPanel.isVisible()).toBe(false);
+    expect(builtinPanel.isVisible()).toBe(false);
     expect(releasesTab.text()).toContain("1");
 
     await releasesTab.trigger("click");
     expect(releasesTab.attributes("aria-selected")).toBe("true");
     expect(releasesTab.attributes("tabindex")).toBe("0");
     expect(installedTab.attributes("tabindex")).toBe("-1");
-    expect(releasesPanel.attributes("style")).toBeUndefined();
-    expect(installedPanel.attributes("style")).toContain("display: none");
+    expect(releasesPanel.isVisible()).toBe(true);
+    expect(installedPanel.isVisible()).toBe(false);
+    expect(builtinPanel.isVisible()).toBe(false);
 
     await releasesTab.trigger("keydown", { key: "ArrowRight" });
     await wrapper.vm.$nextTick();
     expect(builtinTab.attributes("aria-selected")).toBe("true");
     expect(document.activeElement).toBe(builtinTab.element);
-    expect(builtinPanel.attributes("style")).toBeUndefined();
+    expect(builtinPanel.isVisible()).toBe(true);
+    expect(releasesPanel.isVisible()).toBe(false);
 
     // Wrap-Around über ArrowLeft von installed -> builtin
     await builtinTab.trigger("keydown", { key: "Home" });
@@ -855,10 +852,10 @@ describe("ProtonManagerView Tab-Navigation", () => {
     expect(builtinTab.attributes("aria-selected")).toBe("true");
 
     wrapper.unmount();
-    const remounted = mountView();
+    const remounted = mountView({ attachTo: document.body });
     expect(remounted.get("#pm-tab-builtin").attributes("aria-selected")).toBe("true");
-    expect(remounted.get("#pm-panel-builtin").attributes("style")).toBeUndefined();
-    expect(remounted.get("#pm-panel-installed").attributes("style")).toContain("display: none");
+    expect(remounted.get("#pm-panel-builtin").isVisible()).toBe(true);
+    expect(remounted.get("#pm-panel-installed").isVisible()).toBe(false);
   });
 
   it("zeigt verständliche Leerzustände für leere Installiert- und Builtin-Tabs", () => {
@@ -881,7 +878,7 @@ describe("ProtonManagerView Tab-Navigation", () => {
     proton._removeErrorSource = { error: "unreadable" };
     proton._loadErrorSource = { kind: "no-releases" };
 
-    const wrapper = mountView();
+    const wrapper = mountView({ attachTo: document.body });
     const installedPanel = wrapper.get("#pm-panel-installed");
     const releasesPanel = wrapper.get("#pm-panel-releases");
     const removeError = wrapper.get('[data-testid="remove-error"]');
@@ -891,6 +888,8 @@ describe("ProtonManagerView Tab-Navigation", () => {
     expect(releasesPanel.element.contains(releasesError.element)).toBe(true);
     expect(installedPanel.element.contains(releasesError.element)).toBe(false);
     expect(releasesPanel.element.contains(removeError.element)).toBe(false);
+    expect(removeError.isVisible()).toBe(true);
+    expect(releasesError.isVisible()).toBe(false);
   });
 
   it("leftover removal error is visible on the releases tab", async () => {

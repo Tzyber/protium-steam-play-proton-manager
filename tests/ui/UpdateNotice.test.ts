@@ -11,9 +11,10 @@ vi.mock("../../src/core/update", () => ({
   checkForUpdate: mockCheckForUpdate,
   UPDATE_RELEASE_URL: "https://github.com/Tzyber/protium-steam-play-proton-manager/releases",
 }));
-vi.mock("../../src/core/adapters/tauri", () => ({
-  tauriPorts: { http: {}, system: { openExternal: mockOpenExternal } },
-}));
+vi.mock("../../src/core/adapters/tauri", async () => {
+  const { fakePorts } = await import("../support/fakePorts");
+  return { tauriPorts: fakePorts({ system: { openExternal: mockOpenExternal } }) };
+});
 
 import UpdateNotice from "../../src/ui/components/UpdateNotice.vue";
 

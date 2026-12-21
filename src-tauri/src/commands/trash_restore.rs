@@ -2,12 +2,9 @@
 // nach `compatdata/<appId>` (Auflagen D-1..D-3).
 
 use serde::{Deserialize, Serialize};
-#[cfg(target_os = "linux")]
 use std::ffi::OsStr;
-#[cfg(target_os = "linux")]
 use std::fs;
 use std::io;
-#[cfg(target_os = "linux")]
 use std::os::fd::AsRawFd;
 use std::os::fd::RawFd;
 use std::path::Path;
@@ -16,7 +13,6 @@ use tauri::State;
 use crate::commands::errcode;
 use crate::commands::scope::{EnvironmentSnapshot, EnvironmentState};
 use crate::commands::spawn_blocking_io;
-#[cfg(target_os = "linux")]
 use crate::commands::steam_layout::TRASH_DIR_NAME;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -30,7 +26,6 @@ pub struct RestoreTrashResult {
 /// `ELOOP`/`ENOTDIR`/`ENOENT` behalten ihren Code, alles andere trägt den
 /// io-Code des Aufrufers (`code_for_io` beim Lesen, `code_for_write_io` beim
 /// Anlegen) samt Label.
-#[cfg(target_os = "linux")]
 fn map_dir_io_error(
     label: &str,
     error: io::Error,
@@ -44,7 +39,6 @@ fn map_dir_io_error(
     }
 }
 
-#[cfg(target_os = "linux")]
 fn check_steam_stopped(
     is_steam_running_fn: &impl Fn() -> Result<bool, errcode::AppError>,
 ) -> Result<(), errcode::AppError> {
@@ -54,91 +48,17 @@ fn check_steam_stopped(
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
 fn parse_restorable_trash_entry_name(entry_name: &str) -> Result<(u32, &str), errcode::AppError> {
-    if entry_name.is_empty()
-        || entry_name == "."
-        || entry_name == ".."
-        || entry_name.contains('/')
-        || entry_name.contains('\\')
-        || entry_name.contains('\0')
-    {
-        return Err(errcode::AppError::with_detail(
-            errcode::INVALID_VALUE,
-            "invalid trash entry name",
-        ));
-    }
-
-    let mut fields = entry_name.split('_');
-    let Some(typ) = fields.next() else {
-        return Err(errcode::AppError::with_detail(
-            errcode::INVALID_VALUE,
-            "invalid trash entry format",
-        ));
-    };
-    let Some(app_id_str) = fields.next() else {
-        return Err(errcode::AppError::with_detail(
-            errcode::INVALID_VALUE,
-            "invalid trash entry format",
-        ));
-    };
-    let Some(ts_str) = fields.next() else {
-        return Err(errcode::AppError::with_detail(
-            errcode::INVALID_VALUE,
-            "invalid trash entry format",
-        ));
-    };
-    if fields.next().is_some() {
-        return Err(errcode::AppError::with_detail(
-            errcode::INVALID_VALUE,
-            "invalid trash entry format",
-        ));
-    }
-
-    if typ == "shadercache" {
+    let entry = crate::commands::delete_inspect::parse_trash_entry_name(entry_name)?;
+    if entry.kind != crate::commands::delete_inspect::TrashEntryKind::Compatdata {
         return Err(errcode::AppError::with_detail(
             errcode::UNSUPPORTED_TARGET,
             "shader caches are not restored from trash",
         ));
     }
-    if typ != "compatdata" {
-        return Err(errcode::AppError::with_detail(
-            errcode::INVALID_VALUE,
-            "unsupported trash entry prefix",
-        ));
-    }
-
-    let app_id = crate::commands::scope::parse_app_id(app_id_str)?;
-    if app_id.to_string() != app_id_str {
-        return Err(errcode::AppError::with_detail(
-            errcode::INVALID_VALUE,
-            format!("non-canonical appId in trash entry: {app_id_str}"),
-        ));
-    }
-
-    if !crate::commands::scope::is_ascii_digits(ts_str) {
-        return Err(errcode::AppError::with_detail(
-            errcode::INVALID_VALUE,
-            format!("invalid timestamp in trash entry: {ts_str}"),
-        ));
-    }
-    let ts = ts_str.parse::<u64>().map_err(|_| {
-        errcode::AppError::with_detail(
-            errcode::INVALID_VALUE,
-            format!("timestamp out of range in trash entry: {ts_str}"),
-        )
-    })?;
-    if ts == 0 || ts.to_string() != ts_str {
-        return Err(errcode::AppError::with_detail(
-            errcode::INVALID_VALUE,
-            format!("invalid timestamp in trash entry: {ts_str}"),
-        ));
-    }
-
-    Ok((app_id, app_id_str))
+    Ok((entry.app_id, entry.app_id_str))
 }
 
-#[cfg(target_os = "linux")]
 fn authorize_restore_library(
     snapshot: &EnvironmentSnapshot,
     library: &str,
@@ -178,7 +98,6 @@ fn authorize_restore_library(
     Ok(canonical_lib)
 }
 
-#[cfg(target_os = "linux")]
 fn ensure_existing_dir_entry(
     parent_fd: RawFd,
     name: &OsStr,
@@ -197,7 +116,6 @@ fn ensure_existing_dir_entry(
     }
 }
 
-#[cfg(target_os = "linux")]
 fn ensure_target_parent_not_symlink(
     parent_fd: RawFd,
     name: &OsStr,
@@ -218,7 +136,6 @@ fn ensure_target_parent_not_symlink(
     }
 }
 
-#[cfg(target_os = "linux")]
 pub(super) fn restore_trash_entry_inner(
     snapshot: &EnvironmentSnapshot,
     library: &str,
@@ -235,7 +152,6 @@ pub(super) fn restore_trash_entry_inner(
     )
 }
 
-#[cfg(target_os = "linux")]
 fn restore_trash_entry_inner_with_hooks(
     snapshot: &EnvironmentSnapshot,
     library: &str,
@@ -284,7 +200,7 @@ fn restore_trash_entry_inner_with_hooks(
     ensure_existing_dir_entry(trash_dir.as_raw_fd(), OsStr::new(entry_name), "trash entry")?;
 
     // D-3: atomarer Move ohne Überschreiben bestehender Prefixe.
-    crate::commands::delete_ops::renameat2_no_replace(
+    crate::commands::fd::renameat2_no_replace(
         &trash_dir,
         OsStr::new(entry_name),
         &compatdata_dir,

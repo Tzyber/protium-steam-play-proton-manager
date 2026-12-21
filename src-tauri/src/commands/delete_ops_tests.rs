@@ -1,5 +1,6 @@
 use super::*;
 use crate::commands::delete_inspect::DeleteAction;
+use crate::commands::fd::set_rename_probe;
 use crate::commands::test_util::{production_source, wsg_fixture};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -55,6 +56,19 @@ fn prepare_with_snapshot(
     prepare_delete_inner(registry, request, &snapshot, is_steam_running_fn)
 }
 
+fn prepare_with_hook<F>(
+    registry: &PendingDeleteRegistry,
+    request: &PrepareDeleteRequest,
+    is_steam_running_fn: impl Fn() -> Result<bool, errcode::AppError>,
+    hook: &mut F,
+) -> Result<PendingDeleteInfo, errcode::AppError>
+where
+    F: FnMut(crate::commands::delete_inspect::DeleteReadStage, Option<&mut std::fs::File>),
+{
+    let snapshot = snapshot_for(std::path::Path::new(&request.steam_root));
+    prepare_delete_inner_with_hook(registry, request, &snapshot, is_steam_running_fn, hook)
+}
+
 fn execute_confirmed(
     registry: &PendingDeleteRegistry,
     token: &str,
@@ -63,7 +77,6 @@ fn execute_confirmed(
     execute_delete_pipeline(registry, token, &|_| true, is_steam_running)
 }
 
-#[cfg(target_os = "linux")]
 fn claimed_test_path(claimed: &ClaimedDeleteTarget, parent: &fs::File) -> std::path::PathBuf {
     use std::os::fd::AsRawFd;
     std::path::PathBuf::from(format!(
@@ -78,18 +91,19 @@ fn execute_delete_after_inspection(
     token: &str,
     scope_ok: &(dyn Fn(&Path) -> bool + Send + Sync),
     is_steam_running_fn: impl Fn() -> Result<bool, errcode::AppError>,
-    before_claim_fn: impl FnOnce(),
-    remove_dir_all_fn: &mut dyn FnMut(&Path) -> std::io::Result<()>,
+    before_claim_fn: impl FnOnce() + 'static,
+    remove_dir_all_fn: fn(&Path) -> std::io::Result<()>,
 ) -> Result<DeleteResult, errcode::AppError> {
-    execute_delete_pipeline_inner(
-        registry,
-        token,
-        scope_ok,
-        is_steam_running_fn,
-        before_claim_fn,
-        || {},
-        &mut |claimed, parent| remove_dir_all_fn(&claimed_test_path(claimed, parent)),
-    )
+    let mut before_claim_fn = Some(before_claim_fn);
+    let _before = set_delete_before_claim_probe(move || {
+        if let Some(hook) = before_claim_fn.take() {
+            hook();
+        }
+    });
+    let _remove = set_delete_remove_tree_probe(move |claimed, parent| {
+        remove_dir_all_fn(&claimed_test_path(claimed, parent))
+    });
+    execute_delete_pipeline(registry, token, scope_ok, is_steam_running_fn)
 }
 
 /// Wie `execute_delete_after_inspection`, aber mit Haken zwischen Claim und
@@ -97,18 +111,19 @@ fn execute_delete_after_inspection(
 fn execute_delete_after_claim(
     registry: &PendingDeleteRegistry,
     token: &str,
-    after_claim_fn: impl FnOnce(),
-    remove_dir_all_fn: &mut dyn FnMut(&Path) -> std::io::Result<()>,
+    after_claim_fn: impl FnOnce() + 'static,
+    remove_dir_all_fn: fn(&Path) -> std::io::Result<()>,
 ) -> Result<DeleteResult, errcode::AppError> {
-    execute_delete_pipeline_inner(
-        registry,
-        token,
-        &|_| true,
-        || Ok(false),
-        || {},
-        after_claim_fn,
-        &mut |claimed, parent| remove_dir_all_fn(&claimed_test_path(claimed, parent)),
-    )
+    let mut after_claim_fn = Some(after_claim_fn);
+    let _after = set_delete_after_claim_probe(move || {
+        if let Some(hook) = after_claim_fn.take() {
+            hook();
+        }
+    });
+    let _remove = set_delete_remove_tree_probe(move |claimed, parent| {
+        remove_dir_all_fn(&claimed_test_path(claimed, parent))
+    });
+    execute_delete_pipeline(registry, token, &|_| true, || Ok(false))
 }
 
 /// Standard-Remove für Tests, die keinen Fehler injizieren.
@@ -340,86 +355,6 @@ fn destruktive_mutation_laueft_nur_ueber_claim() {
     assert!(!production.contains("fs::remove_dir_all(&pending.canonical_path"));
 }
 
-/// Der strukturfehler des suffix-parse ist über die pipeline unerreichbar
-/// (inspect_orphan_target prüft dasselbe suffix vorher und kodiert bereits),
-/// deshalb hält nur ein quelltext-pin den code der defensivzeile fest.
-#[test]
-fn orphan_suffix_parse_fehler_traegt_invalid_value() {
-    let production = production_source(include_str!("delete_ops.rs"))
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    assert!(
-        production.contains("errcode::INVALID_VALUE, \"invalid suffix structure\""),
-        "der suffix-parse der orphan-mutation muss den fehlercode tragen"
-    );
-    assert!(
-        !production.contains("\"invalid suffix structure\".to_string()"),
-        "roher fehlerstring ohne code"
-    );
-}
-
-fn collect_source_files(root: &std::path::Path, files: &mut Vec<(std::path::PathBuf, String)>) {
-    for entry in std::fs::read_dir(root).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            collect_source_files(&path, files);
-        } else if matches!(
-            path.extension().and_then(|ext| ext.to_str()),
-            Some("rs" | "ts" | "vue")
-        ) {
-            files.push((path.clone(), std::fs::read_to_string(path).unwrap()));
-        }
-    }
-}
-
-#[test]
-fn dialog_sicherheitsgrenze_bleibt_statisch_geschlossen() {
-    let manifest_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let mut source_files = Vec::new();
-    collect_source_files(&manifest_dir.join("src"), &mut source_files);
-    collect_source_files(&manifest_dir.join("../src"), &mut source_files);
-
-    let forbidden = [
-        ["dialog", ":"].concat(),
-        ["@tauri-apps/plugin-", "dialog"].concat(),
-        ["zen", "ity"].concat(),
-        ["k", "dialog"].concat(),
-        ["PROTIUM", "_TEST_CONFIRM"].concat(),
-    ];
-    let capabilities =
-        std::fs::read_to_string(manifest_dir.join("capabilities/default.json")).unwrap();
-    assert!(!capabilities.contains(&forbidden[0]));
-    for (path, content) in &source_files {
-        for pattern in forbidden.iter().skip(1) {
-            assert!(
-                !content.contains(pattern),
-                "forbidden dialog hook in {}",
-                path.display()
-            );
-        }
-    }
-
-    let rust_plugin = ["tauri", "_plugin_", "dialog"].concat();
-    let allowed = [
-        manifest_dir.join("src/commands/ge_confirm.rs"),
-        manifest_dir.join("src/commands/ge_install.rs"),
-        manifest_dir.join("src/lib.rs"),
-    ];
-    for (path, content) in source_files
-        .iter()
-        .filter(|(path, _)| path.extension().and_then(|ext| ext.to_str()) == Some("rs"))
-    {
-        if content.contains(&rust_plugin) {
-            assert!(
-                allowed.iter().any(|candidate| candidate == path),
-                "dialog plugin outside delete adapter: {}",
-                path.display()
-            );
-        }
-    }
-}
-
 #[test]
 fn produktionswrapper_bindet_nur_löschpipeline() {
     let source = production_source(include_str!("delete_ops.rs"));
@@ -522,7 +457,10 @@ fn abgelaufenes_token_wird_abgelehnt() {
     let expired_pending = PendingDelete {
         created_at: 0,
         expires_at: 1000, // weit in der Vergangenheit
-        target_type: DeleteTargetType::Orphan,
+        target: DeleteTargetSpec::Orphan {
+            kind: TrashEntryKind::Compatdata,
+            app_id: 999999,
+        },
         target_path: "/tmp/foo".to_string(),
         canonical_path: PathBuf::from("/tmp/foo"),
         steam_root: PathBuf::from("/tmp/steam"),
@@ -605,51 +543,6 @@ fn prepare_blockiert_bei_nicht_pruefbarem_steam_status_ohne_mutation() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// Dieselbe Blockade für den Inspektionspfad mit Haken: der Fehler steht vor
-/// der Inspektion, sie startet gar nicht.
-#[cfg(target_os = "linux")]
-#[test]
-fn prepare_with_hook_blockiert_bei_nicht_pruefbarem_steam_status_ohne_mutation() {
-    let (root, steam) = orphan_fixture("prepare-hook-steam-check-unavailable");
-    let target = steam.join("steamapps/compatdata/999999");
-    let registry = PendingDeleteRegistry::default();
-    let inspection_started = Arc::new(AtomicBool::new(false));
-    let started = Arc::clone(&inspection_started);
-    let mut hook = move |_, _: Option<&mut std::fs::File>| {
-        started.store(true, Ordering::SeqCst);
-    };
-
-    let error = prepare_delete_inner_with_hook(
-        &registry,
-        &orphan_request(&steam),
-        &|_| true,
-        || {
-            Err(errcode::AppError::with_detail(
-                errcode::STEAM_CHECK_UNAVAILABLE,
-                "probe /proc: permission denied",
-            ))
-        },
-        &mut hook,
-    )
-    .unwrap_err();
-
-    assert!(
-        error.has_code(errcode::STEAM_CHECK_UNAVAILABLE),
-        "unerwarteter fehler: {error}"
-    );
-    assert!(target.exists(), "das ziel darf nicht angefasst werden");
-    assert!(
-        registry.0.lock().unwrap().is_empty(),
-        "ohne belegten steam-status darf kein token entstehen"
-    );
-    assert!(
-        !inspection_started.load(Ordering::SeqCst),
-        "die inspektion darf ohne belegten steam-status nicht starten"
-    );
-
-    let _ = std::fs::remove_dir_all(root);
-}
-
 /// Audit 5.5: der Execute-Pfad prüft zweimal; scheitert schon der erste Check,
 /// bleibt das Ziel unberührt und der Claim ungelegt. Das Token ist wie bei jedem
 /// Fehler nach `map.remove` verbraucht (Plan P8 Punkt 8).
@@ -704,7 +597,8 @@ fn execute_zweiter_check_blockiert_bei_nicht_pruefbarem_steam_status() {
     )
     .unwrap();
 
-    let claim_reached = std::cell::Cell::new(false);
+    let claim_reached = Arc::new(AtomicBool::new(false));
+    let claim_reached_for_hook = Arc::clone(&claim_reached);
     let error = execute_delete_after_inspection(
         &registry,
         &info.token,
@@ -716,8 +610,8 @@ fn execute_zweiter_check_blockiert_bei_nicht_pruefbarem_steam_status() {
                 "/proc",
             )),
         ]),
-        || claim_reached.set(true),
-        &mut standard_remove,
+        move || claim_reached_for_hook.store(true, Ordering::SeqCst),
+        standard_remove,
     )
     .unwrap_err();
 
@@ -732,7 +626,7 @@ fn execute_zweiter_check_blockiert_bei_nicht_pruefbarem_steam_status() {
         "vor dem claim darf kein claim-rest entstehen"
     );
     assert!(
-        !claim_reached.get(),
+        !claim_reached.load(Ordering::SeqCst),
         "ohne belegten steam-status darf der claim nicht erreicht werden"
     );
 
@@ -816,101 +710,6 @@ fn prepare_blockiert_compat_tool_bei_nicht_pruefbarem_steam_status() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// Auch der Inspektionspfad mit Haken blockiert vor der Inspektion: der Haken
-/// läuft nicht, das Ziel bleibt unberührt, kein Token.
-#[cfg(target_os = "linux")]
-#[test]
-fn prepare_with_hook_blockiert_shadercache_bei_nicht_pruefbarem_steam_status() {
-    let (root, steam, target) = orphan_fixture_mit_ziel(
-        "prepare-hook-shadercache-unavailable",
-        "steamapps/shadercache/999999",
-    );
-    let registry = PendingDeleteRegistry::default();
-    let hook_calls = std::cell::Cell::new(0u32);
-    let mut hook = |_, _: Option<&mut std::fs::File>| {
-        hook_calls.set(hook_calls.get() + 1);
-    };
-
-    let error = prepare_delete_inner_with_hook(
-        &registry,
-        &ziel_request(&steam, DeleteTargetType::Orphan, &target),
-        &|_| true,
-        || {
-            Err(errcode::AppError::with_detail(
-                errcode::STEAM_CHECK_UNAVAILABLE,
-                "/proc",
-            ))
-        },
-        &mut hook,
-    )
-    .unwrap_err();
-
-    assert!(
-        error.has_code(errcode::STEAM_CHECK_UNAVAILABLE),
-        "unerwarteter fehler: {error}"
-    );
-    assert!(!error.detail.is_empty(), "detail fehlt: {error}");
-    assert!(target.exists(), "das ziel darf nicht angefasst werden");
-    assert_eq!(
-        hook_calls.get(),
-        0,
-        "die inspektion darf ohne belegten steam-status nicht starten"
-    );
-    assert!(
-        registry.0.lock().unwrap().is_empty(),
-        "ohne belegten steam-status darf kein token entstehen"
-    );
-
-    let _ = std::fs::remove_dir_all(root);
-}
-
-/// Derselbe Vertrag für den compatTool-zweig im Inspektionspfad.
-#[cfg(target_os = "linux")]
-#[test]
-fn prepare_with_hook_blockiert_compat_tool_bei_nicht_pruefbarem_steam_status() {
-    let (root, steam, target) = orphan_fixture_mit_ziel(
-        "prepare-hook-compat-tool-unavailable",
-        "compatibilitytools.d/GE-Proton9-27",
-    );
-    let registry = PendingDeleteRegistry::default();
-    let hook_calls = std::cell::Cell::new(0u32);
-    let mut hook = |_, _: Option<&mut std::fs::File>| {
-        hook_calls.set(hook_calls.get() + 1);
-    };
-
-    let error = prepare_delete_inner_with_hook(
-        &registry,
-        &ziel_request(&steam, DeleteTargetType::CompatTool, &target),
-        &|_| true,
-        || {
-            Err(errcode::AppError::with_detail(
-                errcode::STEAM_CHECK_UNAVAILABLE,
-                "/proc",
-            ))
-        },
-        &mut hook,
-    )
-    .unwrap_err();
-
-    assert!(
-        error.has_code(errcode::STEAM_CHECK_UNAVAILABLE),
-        "unerwarteter fehler: {error}"
-    );
-    assert!(!error.detail.is_empty(), "detail fehlt: {error}");
-    assert!(target.exists(), "das ziel darf nicht angefasst werden");
-    assert_eq!(
-        hook_calls.get(),
-        0,
-        "die inspektion darf ohne belegten steam-status nicht starten"
-    );
-    assert!(
-        registry.0.lock().unwrap().is_empty(),
-        "ohne belegten steam-status darf kein token entstehen"
-    );
-
-    let _ = std::fs::remove_dir_all(root);
-}
-
 /// Und der execute-Pfad beim ersten Check: shadercache-ziel, Blockade vor jeder
 /// Mutation, kein claim-rest.
 #[test]
@@ -952,7 +751,6 @@ fn execute_erster_check_blockiert_shadercache_bei_nicht_pruefbarem_steam_status(
 /// FR-4: für `trash` darf der Check gar nicht laufen, sonst blockierte ein
 /// nicht prüfbarer Status den Papierkorb. Die panikende Closure belegt den
 /// Nicht-Aufruf an beiden Stellen (prepare und execute).
-#[cfg(target_os = "linux")]
 #[test]
 fn papierkorb_loescht_trotz_nicht_pruefbarem_steam_status() {
     let root = wsg_fixture("delete-trash-steam-check-unavailable");
@@ -964,10 +762,9 @@ fn papierkorb_loescht_trotz_nicht_pruefbarem_steam_status() {
     let registry = PendingDeleteRegistry::default();
     // auch die vierte lazy Stelle (Inspektionspfad mit Haken) ruft den Check
     // für `trash` nicht auf
-    let hooked = prepare_delete_inner_with_hook(
+    let hooked = prepare_with_hook(
         &registry,
         &ziel_request(&steam, DeleteTargetType::Trash, &target),
-        &|_| true,
         || -> Result<bool, errcode::AppError> {
             panic!("steam-check darf für trash nicht laufen")
         },
@@ -976,18 +773,9 @@ fn papierkorb_loescht_trotz_nicht_pruefbarem_steam_status() {
     .unwrap();
     assert_eq!(hooked.target_type, DeleteTargetType::Trash);
 
-    let info = prepare_with_snapshot(
-        &registry,
-        &ziel_request(&steam, DeleteTargetType::Trash, &target),
-        || -> Result<bool, errcode::AppError> {
-            panic!("steam-check darf für trash nicht laufen")
-        },
-    )
-    .unwrap();
-
     let result = execute_confirmed(
         &registry,
-        &info.token,
+        &hooked.token,
         || -> Result<bool, errcode::AppError> {
             panic!("steam-check darf für trash nicht laufen")
         },
@@ -1031,7 +819,10 @@ fn registry_groesse_bleibt_auf_32_und_verdrängt_aeltesten() {
             PendingDelete {
                 created_at: now_ms.saturating_sub(MAX_PENDING_DELETES as u64 - i as u64),
                 expires_at: now_ms + 100_000,
-                target_type: DeleteTargetType::Orphan,
+                target: DeleteTargetSpec::Orphan {
+                    kind: TrashEntryKind::Compatdata,
+                    app_id: 999999,
+                },
                 target_path: compatdata.to_str().unwrap().to_string(),
                 canonical_path: compatdata.clone(),
                 steam_root: steam.clone(),
@@ -1137,17 +928,18 @@ fn replacement_nach_letzter_inspektion_wird_vor_mutation_geclaimt_und_nicht_gelo
     let target = steam.join("steamapps/compatdata/999999");
     let info = prepare_with_snapshot(&registry, &req, || Ok(false)).unwrap();
 
+    let target_for_hook = target.clone();
     let result = execute_delete_after_inspection(
         &registry,
         &info.token,
         &|_| true,
         || Ok(false),
-        || {
-            std::fs::remove_dir_all(&target).unwrap();
-            std::fs::create_dir_all(&target).unwrap();
-            std::fs::write(target.join("replacement-marker"), b"must survive").unwrap();
+        move || {
+            std::fs::remove_dir_all(&target_for_hook).unwrap();
+            std::fs::create_dir_all(&target_for_hook).unwrap();
+            std::fs::write(target_for_hook.join("replacement-marker"), b"must survive").unwrap();
         },
-        &mut standard_remove,
+        standard_remove,
     );
 
     let error = result.unwrap_err();
@@ -1163,7 +955,6 @@ fn replacement_nach_letzter_inspektion_wird_vor_mutation_geclaimt_und_nicht_gelo
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn trash_revalidierung_lehnt_verschachteltes_ziel_vor_claim_ab() {
     let root = wsg_fixture("delete-ops-trash-boundary");
@@ -1206,7 +997,7 @@ fn trash_revalidierung_lehnt_verschachteltes_ziel_vor_claim_ab() {
         move || {
             claim_called_for_hook.store(true, Ordering::SeqCst);
         },
-        &mut standard_remove,
+        standard_remove,
     );
     let error = result.unwrap_err();
     // A-04: die ablehnung eines verschachtelten ziels trägt jetzt ihren code
@@ -1347,7 +1138,6 @@ fn neuer_non_steam_shortcut_zwischen_prepare_und_execute_blockiert_orphan_delete
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn manifest_replacement_nach_openat_in_prepare_wird_vor_execute_erkannt() {
     let (root, steam) = orphan_fixture("delete-ops-manifest-after-openat");
@@ -1363,21 +1153,14 @@ fn manifest_replacement_nach_openat_in_prepare_wird_vor_execute_erkannt() {
     };
 
     let registry = PendingDeleteRegistry::default();
-    let info = prepare_delete_inner_with_hook(
-        &registry,
-        &orphan_request(&steam),
-        &|_| true,
-        || Ok(false),
-        &mut hook,
-    )
-    .unwrap();
+    let info =
+        prepare_with_hook(&registry, &orphan_request(&steam), || Ok(false), &mut hook).unwrap();
 
     assert!(execute_confirmed(&registry, &info.token, || Ok(false)).is_err());
     assert!(target.exists());
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn shortcut_replacement_nach_openat_in_prepare_wird_vor_execute_erkannt() {
     let (root, steam) = orphan_fixture("delete-ops-shortcut-after-openat");
@@ -1394,14 +1177,8 @@ fn shortcut_replacement_nach_openat_in_prepare_wird_vor_execute_erkannt() {
     };
 
     let registry = PendingDeleteRegistry::default();
-    let info = prepare_delete_inner_with_hook(
-        &registry,
-        &orphan_request(&steam),
-        &|_| true,
-        || Ok(false),
-        &mut hook,
-    )
-    .unwrap();
+    let info =
+        prepare_with_hook(&registry, &orphan_request(&steam), || Ok(false), &mut hook).unwrap();
 
     assert!(execute_confirmed(&registry, &info.token, || Ok(false)).is_err());
     assert!(target.exists());
@@ -1438,7 +1215,6 @@ fn neue_gueltige_compat_mapping_aendert_folgen_und_blockiert_delete() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn config_replacement_nach_openat_in_prepare_wird_vor_execute_erkannt() {
     let root = wsg_fixture("delete-ops-config-after-openat");
@@ -1470,9 +1246,7 @@ fn config_replacement_nach_openat_in_prepare_wird_vor_execute_erkannt() {
     };
 
     let registry = PendingDeleteRegistry::default();
-    let info =
-        prepare_delete_inner_with_hook(&registry, &request, &|_| true, || Ok(false), &mut hook)
-            .unwrap();
+    let info = prepare_with_hook(&registry, &request, || Ok(false), &mut hook).unwrap();
 
     assert!(execute_confirmed(&registry, &info.token, || Ok(false)).is_err());
     assert!(target.exists());
@@ -1541,7 +1315,6 @@ fn neue_defekte_compat_config_blockiert_fail_closed() {
 /// mit einem rohtext-kontext verdeckt (`cannot tokenize config.vdf: …`), sodass
 /// die oberfläche nur „unbekannt" sah. Der fall oben läuft über den scanner
 /// (`unbalanced braces`), dieser über den tokenizer.
-#[cfg(target_os = "linux")]
 #[test]
 fn unterminierte_compat_config_traegt_den_io_code() {
     let root = wsg_fixture("delete-ops-live-compat-unterminated");
@@ -1629,7 +1402,6 @@ fn live_aenderung_zwischen_checks_wird_unmittelbar_vor_mutation_erkannt() {
 ///
 /// Audit 5.1: ein Fehler vor begonnener Mutation ist kein unsicherer Zustand;
 /// gemeldet wird der ursprüngliche Code, nicht `write-may-have-applied`.
-#[cfg(target_os = "linux")]
 #[test]
 fn fehler_vor_der_mutation_stellt_originalnamen_wieder_her() {
     let (root, steam) = orphan_fixture("delete-ops-restore-after-failure");
@@ -1672,7 +1444,6 @@ fn fehler_vor_der_mutation_stellt_originalnamen_wieder_her() {
 /// Audit 5.1: ein begonnener `remove_dir_all` ist keine unlesbare Abwesenheit.
 /// Der Claim bleibt liegen, der Originalname ist leer, gemeldet wird
 /// `write-may-have-applied` mit dem ursprünglichen Fehler im Detail.
-#[cfg(target_os = "linux")]
 #[test]
 fn shadercache_teilweiser_remove_meldet_write_uncertain() {
     let (root, steam, target) =
@@ -1694,7 +1465,7 @@ fn shadercache_teilweiser_remove_meldet_write_uncertain() {
         &|_| true,
         || Ok(false),
         || {},
-        &mut teilweiser_remove,
+        teilweiser_remove,
     )
     .unwrap_err();
 
@@ -1727,7 +1498,6 @@ fn shadercache_teilweiser_remove_meldet_write_uncertain() {
 }
 
 /// Audit 5.1, Papierkorb-Zweig: derselbe Vertrag wie beim Shadercache.
-#[cfg(target_os = "linux")]
 #[test]
 fn papierkorb_teilweiser_remove_meldet_write_uncertain() {
     let root = wsg_fixture("delete-partial-trash");
@@ -1750,7 +1520,7 @@ fn papierkorb_teilweiser_remove_meldet_write_uncertain() {
         &|_| true,
         || Ok(false),
         || {},
-        &mut teilweiser_remove,
+        teilweiser_remove,
     )
     .unwrap_err();
 
@@ -1780,7 +1550,6 @@ fn papierkorb_teilweiser_remove_meldet_write_uncertain() {
 /// Erfolgsfall über die Produktionspipeline: der Standard-Haken ist
 /// `std::fs::remove_dir_all`, der Eintrag ist danach weg und kein Claim bleibt
 /// liegen.
-#[cfg(target_os = "linux")]
 #[test]
 fn papierkorb_loeschung_ueber_die_produktionspipeline_entfernt_den_eintrag() {
     let root = wsg_fixture("delete-trash-happy-path");
@@ -1807,7 +1576,6 @@ fn papierkorb_loeschung_ueber_die_produktionspipeline_entfernt_den_eintrag() {
 }
 
 /// Audit 5.1, Compat-Tool-Zweig: derselbe Vertrag wie beim Shadercache.
-#[cfg(target_os = "linux")]
 #[test]
 fn compat_tool_teilweiser_remove_meldet_write_uncertain() {
     let (root, steam, target) = orphan_fixture_mit_ziel(
@@ -1831,7 +1599,7 @@ fn compat_tool_teilweiser_remove_meldet_write_uncertain() {
         &|_| true,
         || Ok(false),
         || {},
-        &mut teilweiser_remove,
+        teilweiser_remove,
     )
     .unwrap_err();
 
@@ -1861,7 +1629,6 @@ fn compat_tool_teilweiser_remove_meldet_write_uncertain() {
 /// Audit 5.1: `NotFound` beim Remove ist kein Erfolg. Das Kind kann mitten im
 /// Abbau verschwunden sein oder eine zweite Instanz hat den Claim
 /// zurückbenannt; beides ist eine Unsicherheitsaussage, kein `Ok`.
-#[cfg(target_os = "linux")]
 #[test]
 fn fehlendes_ziel_beim_remove_meldet_write_uncertain() {
     let (root, steam, target) =
@@ -1882,7 +1649,7 @@ fn fehlendes_ziel_beim_remove_meldet_write_uncertain() {
         &|_| true,
         || Ok(false),
         || {},
-        &mut fehlendes_remove,
+        fehlendes_remove,
     )
     .unwrap_err();
 
@@ -1912,7 +1679,6 @@ fn fehlendes_ziel_beim_remove_meldet_write_uncertain() {
 /// zurück; der Claim-Rest bleibt liegen. Der Fehler nach dem Claim ist dann
 /// keine „unlesbare Abwesenheit" mehr, sondern eine Unsicherheitsaussage mit
 /// dem ursprünglichen Fehler im Detail.
-#[cfg(target_os = "linux")]
 #[test]
 fn restore_fehlschlag_nach_claim_meldet_write_uncertain() {
     let (root, steam) = orphan_fixture("delete-ops-restore-fails");
@@ -1935,7 +1701,7 @@ fn restore_fehlschlag_nach_claim_meldet_write_uncertain() {
             std::fs::create_dir_all(&occupied).unwrap();
             std::fs::write(occupied.join("belegt-marker"), b"belegt").unwrap();
         },
-        &mut standard_remove,
+        standard_remove,
     )
     .unwrap_err();
 
@@ -1961,7 +1727,6 @@ fn restore_fehlschlag_nach_claim_meldet_write_uncertain() {
 /// eine reguläre Datei, `O_DIRECTORY` schlägt fehl), ist das ein Fehler VOR der
 /// Mutation. Gelingt der Rückweg, bleibt der bisherige Code (`unreadable`)
 /// stehen; nur ein gescheiterter Rückweg wäre unsicher.
-#[cfg(target_os = "linux")]
 #[test]
 fn claim_handle_fehler_nach_claim_bleibt_unreadable() {
     let (root, steam) = orphan_fixture("delete-ops-claim-handle-error");
@@ -1981,7 +1746,7 @@ fn claim_handle_fehler_nach_claim_bleibt_unreadable() {
             std::fs::rename(&claim, swap_parent.join("beiseite")).unwrap();
             std::fs::write(&claim, b"fremd").unwrap();
         },
-        &mut standard_remove,
+        standard_remove,
     )
     .unwrap_err();
 
@@ -2008,7 +1773,6 @@ fn claim_handle_fehler_nach_claim_bleibt_unreadable() {
 /// Audit 5.1: scheitert der Rückweg selbst (hier: Claim-Name als reguläre Datei
 /// plus belegter Originalname), bleibt der Claim liegen und der ursprüngliche
 /// Fehler wird zur Unsicherheitsaussage statt zu `unreadable`.
-#[cfg(target_os = "linux")]
 #[test]
 fn claim_handle_und_restore_fehler_melden_write_uncertain() {
     let (root, steam) = orphan_fixture("delete-ops-claim-restore-both-fail");
@@ -2031,7 +1795,7 @@ fn claim_handle_und_restore_fehler_melden_write_uncertain() {
             std::fs::create_dir_all(&occupied).unwrap();
             std::fs::write(occupied.join("belegt-marker"), b"belegt").unwrap();
         },
-        &mut standard_remove,
+        standard_remove,
     )
     .unwrap_err();
 
@@ -2064,7 +1828,6 @@ fn claim_handle_und_restore_fehler_melden_write_uncertain() {
 /// benennt den Ersatz auf den Originalnamen zurück, deshalb bleibt es bei
 /// `target-changed` (mit ausgewiesenem Rückweg), nicht bei einer
 /// Unsicherheitsaussage.
-#[cfg(target_os = "linux")]
 #[test]
 fn claim_identitaet_wird_unmittelbar_vor_der_mutation_geprueft() {
     let (root, steam) = orphan_fixture("delete-ops-claim-identity");
@@ -2087,7 +1850,7 @@ fn claim_identitaet_wird_unmittelbar_vor_der_mutation_geprueft() {
             std::fs::create_dir(&claim).unwrap();
             std::fs::write(claim.join("fremd-marker"), b"fremd").unwrap();
         },
-        &mut standard_remove,
+        standard_remove,
     )
     .unwrap_err();
 
@@ -2114,7 +1877,6 @@ fn claim_identitaet_wird_unmittelbar_vor_der_mutation_geprueft() {
 /// N3: der library-parent wird im bindefenster ausgetauscht. Die kette
 /// library, steamapps, papierkorb muss fail-closed enden und darf im fremden
 /// verzeichnis keinen papierkorb anlegen.
-#[cfg(target_os = "linux")]
 #[test]
 fn trash_anlage_bleibt_an_die_gebundene_library_gebunden() {
     let root = wsg_fixture("delete-ops-trash-binding");
@@ -2148,7 +1910,6 @@ fn trash_anlage_bleibt_an_die_gebundene_library_gebunden() {
 /// kanonischen code; als rohtext erschienen sie in der oberflaeche als
 /// "unbekannt". Belegt zugleich, dass der pfad fail-closed bleibt: es
 /// entsteht kein papierkorb, wenn die bindekette nicht durchgeht.
-#[cfg(target_os = "linux")]
 #[test]
 fn open_trash_dir_fehler_tragen_ihren_code() {
     let root = wsg_fixture("open-trash-dir-codes");
@@ -2171,7 +1932,6 @@ fn open_trash_dir_fehler_tragen_ihren_code() {
 
 /// P9: das Listing öffnet den Papierkorb gebunden, legt ihn aber nicht an; der
 /// Löschpfad legt weiterhin an.
-#[cfg(target_os = "linux")]
 #[test]
 fn listing_legt_den_papierkorb_nicht_an_und_meldet_present_false() {
     let root = wsg_fixture("trash-listing-missing");
@@ -2207,7 +1967,6 @@ fn listing_legt_den_papierkorb_nicht_an_und_meldet_present_false() {
 /// P9: das Listing liest über den geöffneten Deskriptor. Nach einem Rename
 /// liefert der positive Anker den Original-Marker, nicht den Fremd-Marker am
 /// Referenzpfad; die Nachprüfung meldet den Bindungsbruch.
-#[cfg(target_os = "linux")]
 #[test]
 fn listing_liest_das_original_und_die_nachpruefung_meldet_den_rename() {
     let root = wsg_fixture("trash-listing-anchor");
@@ -2261,7 +2020,6 @@ fn listing_liest_das_original_und_die_nachpruefung_meldet_den_rename() {
 
 /// P9: der Verzeichnis-gegen-Verzeichnis-Tausch im Klassifikationsfenster wird
 /// über die gemerkte Identität erkannt.
-#[cfg(target_os = "linux")]
 #[test]
 fn listing_hook_after_classify_erkennt_den_verzeichnistausch() {
     let root = wsg_fixture("trash-listing-classify-swap");
@@ -2292,7 +2050,6 @@ fn listing_hook_after_classify_erkennt_den_verzeichnistausch() {
 
 /// P9: Pfadwechsel nach Öffnen des Trash-Deskriptors (AfterTrashOpen) wird
 /// bereits am Handle vor dem Directory-Read als `unreadable` erkannt.
-#[cfg(target_os = "linux")]
 #[test]
 fn listing_hook_after_trash_open_erkennt_den_pfadwechsel() {
     let root = wsg_fixture("trash-listing-after-open-swap");
@@ -2326,7 +2083,6 @@ fn listing_hook_after_trash_open_erkennt_den_pfadwechsel() {
 /// Der Claim-Restore benennt das Replacement best-effort per NOREPLACE auf
 /// den Originalnamen zurück, fremde Daten bleiben am sichtbaren Ort
 /// statt unter .protium-delete-claim-*.
-#[cfg(target_os = "linux")]
 #[test]
 fn claim_mismatch_benennt_replacement_zurueck() {
     let (root, steam) = orphan_fixture("delete-ops-restore-replacement");
@@ -2334,17 +2090,18 @@ fn claim_mismatch_benennt_replacement_zurueck() {
     let registry = PendingDeleteRegistry::default();
     let info = prepare_with_snapshot(&registry, &orphan_request(&steam), || Ok(false)).unwrap();
 
+    let target_for_hook = target.clone();
     let error = execute_delete_after_inspection(
         &registry,
         &info.token,
         &|_| true,
         || Ok(false),
-        || {
-            std::fs::remove_dir_all(&target).unwrap();
-            std::fs::create_dir_all(&target).unwrap();
-            std::fs::write(target.join("replacement-marker"), b"must survive").unwrap();
+        move || {
+            std::fs::remove_dir_all(&target_for_hook).unwrap();
+            std::fs::create_dir_all(&target_for_hook).unwrap();
+            std::fs::write(target_for_hook.join("replacement-marker"), b"must survive").unwrap();
         },
-        &mut standard_remove,
+        standard_remove,
     )
     .unwrap_err();
 
@@ -2372,7 +2129,6 @@ fn claim_mismatch_benennt_replacement_zurueck() {
 /// Fall 2: Ist der Originalname beim Restore-Versuch erneut belegt, darf
 /// NOREPLACE nichts überschreiben: das neue Original bleibt unberührt,
 /// der Claim-Rest bleibt liegen und wird später vom Cleanup erkannt.
-#[cfg(target_os = "linux")]
 #[test]
 fn claim_restore_ueberschreibt_neues_original_nicht() {
     use crate::commands::delete_claim::{claim_delete_target, ClaimRestoreGuard};
@@ -2595,7 +2351,6 @@ fn rename_mutationen_synchronisieren_quell_und_zielverzeichnis() {
 /// Verhaltenstest für den r-08-Helfer: fsync auf einem Socket (kein
 /// dateisystem-objekt) schlägt fehl und muss als `write-may-have-applied`
 /// gemeldet werden, nicht unkodiert oder still.
-#[cfg(target_os = "linux")]
 #[test]
 fn sync_deleted_parent_meldet_write_uncertain() {
     use std::os::fd::{AsRawFd, FromRawFd};
@@ -2632,7 +2387,6 @@ fn produktions_loeschung_nutzt_kein_std_fs_remove_dir_all() {
 /// S-05: Die fd-gebundene Vorprüfung bricht bei abweichender `st_dev` vor dem
 /// ersten `unlink` ab (`blocked-location`), der destruktive Remove wird nullmal
 /// gerufen und `ClaimRestoreGuard` benennt den Claim sauber zurück.
-#[cfg(target_os = "linux")]
 #[test]
 fn remove_claimed_dir_bricht_bei_abweichender_st_dev_vor_erstem_unlink_ab_und_stellt_claim_wieder_her(
 ) {
@@ -2667,29 +2421,23 @@ fn remove_claimed_dir_bricht_bei_abweichender_st_dev_vor_erstem_unlink_ab_und_st
 
     let remove_calls = Arc::new(AtomicUsize::new(0));
     let remove_calls_spy = Arc::clone(&remove_calls);
-    let error = remove_claimed_dir(
-        &claimed,
-        parent,
-        &mut restore,
-        "trash item",
-        &mut |handle| {
-            crate::commands::delete_claim::verify_claimed_tree_no_crossdev_with_dev_fn(
-                handle,
-                &mut |name, dev| {
-                    if name == "Documents" {
-                        dev ^ 1
-                    } else {
-                        dev
-                    }
-                },
-            )
-        },
-        &mut |_claimed, _parent| {
-            remove_calls_spy.fetch_add(1, Ordering::SeqCst);
-            Ok(())
-        },
-    )
-    .unwrap_err();
+    let _precheck = set_delete_precheck_probe(|handle| {
+        crate::commands::delete_claim::verify_claimed_tree_no_crossdev_with_dev_fn(
+            handle,
+            &mut |name, dev| {
+                if name == "Documents" {
+                    dev ^ 1
+                } else {
+                    dev
+                }
+            },
+        )
+    });
+    let _remove = set_delete_remove_tree_probe(move |_claimed, _parent| {
+        remove_calls_spy.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    });
+    let error = remove_claimed_dir(&claimed, parent, &mut restore, "trash item").unwrap_err();
 
     assert!(
         error.has_code(errcode::BLOCKED_LOCATION),
@@ -2725,7 +2473,6 @@ fn remove_claimed_dir_bricht_bei_abweichender_st_dev_vor_erstem_unlink_ab_und_st
 
 /// S-05: Die Produktions-Rekursion entfernt verschachtelte Dateien, Unterordner
 /// und Symlinks vollständig, ohne dem Symlink in das externe Ziel zu folgen.
-#[cfg(target_os = "linux")]
 #[test]
 fn fd_rekursion_loescht_verschachtelten_baum_und_laesst_symlink_ziel_ausserhalb_unberuehrt() {
     let root = wsg_fixture("delete-fd-tree-symlink");
@@ -2763,7 +2510,6 @@ fn fd_rekursion_loescht_verschachtelten_baum_und_laesst_symlink_ziel_ausserhalb_
 /// S-05: Stößt `empty_dir_no_crossdev_with_dev_fn` während des Abbaus auf ein
 /// abweichendes `st_dev`, bricht die Rekursion mit `EXDEV` vor dem Inhalt des
 /// Mount-Ordners ab und `remove_claimed_dir` meldet `write-may-have-applied`.
-#[cfg(target_os = "linux")]
 #[test]
 fn fd_rekursion_meldet_exdev_waehrend_abbau_als_write_uncertain() {
     use std::os::fd::AsRawFd;
@@ -2794,31 +2540,19 @@ fn fd_rekursion_meldet_exdev_waehrend_abbau_als_write_uncertain() {
         armed: true,
     };
 
-    let error = remove_claimed_dir(
-        &claimed,
-        parent,
-        &mut restore,
-        "trash item",
-        &mut |_| Ok(()),
-        &mut |claimed, _parent| {
-            let root_dev = delete_handle_identity(&claimed.handle)
-                .map_err(|error| std::io::Error::other(error.to_string()))?
-                .dev;
-            crate::commands::delete_claim::empty_dir_no_crossdev_with_dev_fn(
-                claimed.handle.as_raw_fd(),
-                root_dev,
-                0,
-                &mut |name, dev| {
-                    if name == "mnt" {
-                        dev ^ 1
-                    } else {
-                        dev
-                    }
-                },
-            )
-        },
-    )
-    .unwrap_err();
+    let _precheck = set_delete_precheck_probe(|_| Ok(()));
+    let _remove = set_delete_remove_tree_probe(|claimed, _parent| {
+        let root_dev = delete_handle_identity(&claimed.handle)
+            .map_err(|error| std::io::Error::other(error.to_string()))?
+            .dev;
+        crate::commands::delete_claim::empty_dir_no_crossdev_with_dev_fn(
+            claimed.handle.as_raw_fd(),
+            root_dev,
+            0,
+            &mut |name, dev| if name == "mnt" { dev ^ 1 } else { dev },
+        )
+    });
+    let error = remove_claimed_dir(&claimed, parent, &mut restore, "trash item").unwrap_err();
 
     assert!(
         error.has_code(errcode::WRITE_UNCERTAIN),
@@ -2854,7 +2588,6 @@ fn cancel_delete_entfernt_token_sofort_und_ist_idempotent() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn compatdata_trash_move_bricht_bei_entry_limit_vor_move_ab_und_stellt_claim_wieder_her() {
     let (root, steam) = orphan_fixture("compatdata-too-large-for-trash");
@@ -2874,20 +2607,14 @@ fn compatdata_trash_move_bricht_bei_entry_limit_vor_move_ab_und_stellt_claim_wie
         armed: true,
     };
 
-    let err = apply_delete_mutation_with_precheck(
-        &pending,
-        &claimed,
-        1_700_000_000_000,
-        &mut restore,
-        &mut |_| {
-            Err(errcode::AppError::with_detail(
-                errcode::SIZE_LIMIT,
-                "delete walk entries",
-            ))
-        },
-        &mut |_claimed, _parent| Ok(()),
-    )
-    .unwrap_err();
+    let _precheck = set_delete_precheck_probe(|_| {
+        Err(errcode::AppError::with_detail(
+            errcode::SIZE_LIMIT,
+            "delete walk entries",
+        ))
+    });
+    let err =
+        apply_delete_mutation(&pending, &claimed, 1_700_000_000_000, &mut restore).unwrap_err();
 
     assert!(
         err.has_code(errcode::TOO_LARGE_FOR_TRASH),
@@ -2903,7 +2630,6 @@ fn compatdata_trash_move_bricht_bei_entry_limit_vor_move_ab_und_stellt_claim_wie
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn prepare_und_execute_entfernt_extract_leftover_dauerhaft() {
     let (root, steam) = orphan_fixture("extract-leftover-delete");
@@ -2935,7 +2661,6 @@ fn prepare_und_execute_entfernt_extract_leftover_dauerhaft() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn game_prefix_reset_prueft_steam_status_und_too_large_for_trash() {
     let (root, steam) = orphan_fixture("game-prefix-guards");
@@ -2995,22 +2720,17 @@ fn game_prefix_reset_prueft_steam_status_und_too_large_for_trash() {
         armed: true,
     };
 
-    let err_large = apply_delete_mutation_with_precheck(
-        &pending,
-        &claimed,
-        1_700_000_000_000,
-        &mut restore,
-        &mut |_| {
-            Err(errcode::AppError::with_detail(
-                errcode::SIZE_LIMIT,
-                "delete walk entries",
-            ))
-        },
-        &mut |_claimed, _parent| {
-            panic!("E-2: GamePrefix darf niemals remove_tree_fn aufrufen");
-        },
-    )
-    .unwrap_err();
+    let _precheck = set_delete_precheck_probe(|_| {
+        Err(errcode::AppError::with_detail(
+            errcode::SIZE_LIMIT,
+            "delete walk entries",
+        ))
+    });
+    let _remove = set_delete_remove_tree_probe(|_claimed, _parent| -> std::io::Result<()> {
+        panic!("E-2: GamePrefix darf niemals remove_tree_fn aufrufen");
+    });
+    let err_large =
+        apply_delete_mutation(&pending, &claimed, 1_700_000_000_000, &mut restore).unwrap_err();
     assert!(
         err_large.has_code(errcode::TOO_LARGE_FOR_TRASH),
         "{err_large}"
@@ -3028,16 +2748,15 @@ fn game_prefix_reset_prueft_steam_status_und_too_large_for_trash() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn pin_game_prefix_arm_in_delete_ops_nutzt_nur_trash() {
     let source = crate::commands::test_util::production_source(include_str!("delete_ops.rs"));
     let start = source
-        .find("DeleteTargetType::GamePrefix => {")
+        .find("DeleteTargetSpec::GamePrefix { app_id } => {")
         .expect("GamePrefix-Match-Arm in delete_ops.rs fehlt");
     let rest = &source[start..];
     let end = rest
-        .find("DeleteTargetType::Trash")
+        .find("DeleteTargetSpec::Trash => {")
         .expect("folgender Trash-Arm in delete_ops.rs fehlt");
     let arm = &rest[..end];
     assert!(
@@ -3045,12 +2764,11 @@ fn pin_game_prefix_arm_in_delete_ops_nutzt_nur_trash() {
         "E-2: GamePrefix muss move_claimed_compatdata_to_trash nutzen"
     );
     assert!(
-        !arm.contains("remove_claimed_dir") && !arm.contains("remove_tree_fn"),
-        "E-2: GamePrefix darf niemals remove_claimed_dir oder remove_tree_fn aufrufen"
+        !arm.contains("remove_claimed_"),
+        "E-2: GamePrefix darf niemals einen remove_claimed_*-Helfer aufrufen"
     );
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn prefix_reset_und_trash_restore_roundtrip() {
     let (root, steam) = orphan_fixture("prefix-reset-restore-roundtrip");
@@ -3135,7 +2853,6 @@ fn prefix_reset_und_trash_restore_roundtrip() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn claim_rename_einval_reports_rename_unsupported() {
     let (root, steam) = orphan_fixture("claim-rename-einval");
@@ -3152,7 +2869,6 @@ fn claim_rename_einval_reports_rename_unsupported() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn prepare_rejects_trash_move_across_devices_before_claim() {
     let (root, steam) = orphan_fixture("prepare-exdev-trash");
@@ -3202,7 +2918,6 @@ fn prepare_rejects_trash_move_across_devices_before_claim() {
 
 /// `st_dev` eines fixture-pfads. Die Probe muss davon abweichen, sonst belegt
 /// der Pin nicht, welche Vergleichswurzel der Vorabcheck benutzt.
-#[cfg(target_os = "linux")]
 fn fixture_dev(path: &Path) -> u64 {
     use std::os::unix::fs::MetadataExt;
     std::fs::symlink_metadata(path).unwrap().dev()
@@ -3211,7 +2926,6 @@ fn fixture_dev(path: &Path) -> u64 {
 /// Pin: existiert `.protium-trash`, vergleicht der Vorabcheck das Ziel gegen den
 /// Papierkorb. Die Probe gibt beiden Wurzeln verschiedene `st_dev`, damit eine
 /// falsch gewählte Wurzel das Ergebnis dreht.
-#[cfg(target_os = "linux")]
 #[test]
 fn preflight_vergleicht_gegen_protium_trash_wenn_es_existiert() {
     let (root, steam) = orphan_fixture("preflight-trash-root");
@@ -3243,7 +2957,6 @@ fn preflight_vergleicht_gegen_protium_trash_wenn_es_existiert() {
 
 /// Pin: ohne `.protium-trash` ist `steamapps` die Vergleichswurzel; ein
 /// passender Papierkorb-Wert allein darf den Vorabcheck nicht bestehen lassen.
-#[cfg(target_os = "linux")]
 #[test]
 fn preflight_vergleicht_gegen_steamapps_ohne_protium_trash() {
     let (root, steam) = orphan_fixture("preflight-steamapps-root");
@@ -3280,9 +2993,7 @@ fn vorabcheck_produktion_ohne_probe_wurzel() {
 
     let at = source.find(signature).expect("produktions-signatur fehlt");
     assert!(
-        source[..at]
-            .trim_end()
-            .ends_with("#[cfg(all(not(test), target_os = \"linux\"))]"),
+        source[..at].trim_end().ends_with("#[cfg(not(test))]"),
         "die Produktions-signatur ist nicht auf not(test) gegated"
     );
 

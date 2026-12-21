@@ -15,17 +15,20 @@ const { prepareDeleteMock, executeDeleteMock, cancelDeleteMock, openExternalMock
     openPrefixMock: vi.fn(async () => {}),
   }));
 
-vi.mock("../../src/core/adapters/tauri", () => ({
-  tauriPorts: {
-    system: {
-      openExternal: openExternalMock,
-      openPrefixFolder: openPrefixMock,
-      prepareDelete: prepareDeleteMock,
-      executeDelete: executeDeleteMock,
-      cancelDelete: cancelDeleteMock,
-    },
-  },
-}));
+vi.mock("../../src/core/adapters/tauri", async () => {
+  const { fakePorts } = await import("../support/fakePorts");
+  return {
+    tauriPorts: fakePorts({
+      system: {
+        openExternal: openExternalMock,
+        openPrefixFolder: openPrefixMock,
+        prepareDelete: prepareDeleteMock,
+        executeDelete: executeDeleteMock,
+        cancelDelete: cancelDeleteMock,
+      },
+    }),
+  };
+});
 vi.mock("../../src/core/footprint", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/core/footprint")>();
   return { ...actual, measureGameFootprint: vi.fn() };

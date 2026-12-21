@@ -4,18 +4,12 @@ import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import NoticeRail from "../../src/ui/components/NoticeRail.vue";
 
-const getMock = vi.fn().mockResolvedValue({ status: 200, body: "[]" });
+const getMock = vi.hoisted(() => vi.fn().mockResolvedValue({ status: 200, body: "[]" }));
 
-vi.mock("../../src/core/adapters/tauri", () => ({
-  tauriPorts: {
-    http: {
-      get: (...args: unknown[]) => getMock(...args),
-    },
-    system: {
-      openExternal: vi.fn(),
-    },
-  },
-}));
+vi.mock("../../src/core/adapters/tauri", async () => {
+  const { fakePorts } = await import("../support/fakePorts");
+  return { tauriPorts: fakePorts({ http: { get: getMock } }) };
+});
 
 describe("NoticeRail", () => {
   beforeEach(() => {

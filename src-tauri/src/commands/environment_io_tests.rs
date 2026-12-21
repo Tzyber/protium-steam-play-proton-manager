@@ -1,12 +1,12 @@
 use super::*;
 use crate::commands::scope::{EnvironmentSnapshot, EnvironmentState};
-#[cfg(target_os = "linux")]
+use crate::commands::test_util::TestDir;
 use crate::commands::vdf_patch::tests::BEIDE_LAYOUTS;
 use std::os::unix::fs as unixfs;
 
 #[test]
 fn environment_exists_not_found_is_false_only_inside_snapshot() {
-    let root = std::env::temp_dir().join(format!("protium-env-exists-{}", std::process::id()));
+    let root = TestDir::new("env", "exists");
     let library = root.join("library");
     std::fs::create_dir_all(&library).unwrap();
     let snapshot = EnvironmentSnapshot::for_test(
@@ -23,12 +23,11 @@ fn environment_exists_not_found_is_false_only_inside_snapshot() {
     assert!(state
         .exists_for_test(&root.join("Documents/missing.jpg"))
         .is_err());
-    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]
 fn environment_binary_read_requires_current_snapshot_root() {
-    let root = std::env::temp_dir().join(format!("protium-env-read-{}", std::process::id()));
+    let root = TestDir::new("env", "read");
     let library = root.join("library");
     std::fs::create_dir_all(library.join("steamapps")).unwrap();
     let cover = library.join("steamapps/appmanifest_1.acf");
@@ -46,16 +45,13 @@ fn environment_binary_read_requires_current_snapshot_root() {
         [1, 2, 3]
     );
     assert!(read_environment_file(&state, "/tmp/protium-not-authorized.jpg", "test").is_err());
-
-    let _ = std::fs::remove_dir_all(root);
 }
 
 // S-03: inhalte nur aus den dateien, die das frontend liest; config.vdf ohne
 // login-tokens.
 #[test]
 fn environment_read_liefert_nur_freigegebene_inhalte() {
-    let root = std::env::temp_dir().join(format!("protium-env-content-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let root = TestDir::new("env", "content");
     let steam = root.join("steam");
     for dir in [
         "config/htmlcache",
@@ -114,16 +110,13 @@ fn environment_read_liefert_nur_freigegebene_inhalte() {
         let error = read(rel).unwrap_err();
         assert!(error.has_code(errcode::BLOCKED_LOCATION), "{rel}: {error}");
     }
-    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]
 fn environment_read_file_erkennt_parent_tausch_vor_open() {
-    let root = std::env::temp_dir().join(format!("protium-env-file-swap-{}", std::process::id()));
+    let root = TestDir::new("env", "file-swap");
     let library = root.join("library");
     let old = library.with_extension("old");
-    let _ = std::fs::remove_dir_all(&root);
-    let _ = std::fs::remove_dir_all(&old);
     std::fs::create_dir_all(library.join("steamapps")).unwrap();
     let cover = library.join("steamapps/appmanifest_1.acf");
     std::fs::write(&cover, [1u8, 2, 3]).unwrap();
@@ -151,15 +144,12 @@ fn environment_read_file_erkennt_parent_tausch_vor_open() {
     );
     assert!(result.is_err(), "parent-tausch muss abbrechen: {result:?}");
     assert!(result.unwrap_err().detail.contains("changed while opening"));
-    let _ = std::fs::remove_dir_all(&root);
-    let _ = std::fs::remove_dir_all(&old);
 }
 
 #[test]
 fn environment_read_file_begrenzt_wachstum_des_geoeffneten_deskriptors() {
-    let root = std::env::temp_dir().join(format!("protium-env-file-growth-{}", std::process::id()));
+    let root = TestDir::new("env", "file-growth");
     let library = root.join("library");
-    let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(library.join("steamapps")).unwrap();
     let cover = library.join("steamapps/appmanifest_1.acf");
     std::fs::write(&cover, [1u8, 2, 3]).unwrap();
@@ -192,14 +182,12 @@ fn environment_read_file_begrenzt_wachstum_des_geoeffneten_deskriptors() {
         &mut hook,
     );
     assert!(result.unwrap_err().has_code(errcode::SIZE_LIMIT));
-    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]
 fn environment_read_dir_listet_typ_und_symlink_ueber_gebundenen_deskriptor() {
-    let root = std::env::temp_dir().join(format!("protium-env-dir-list-{}", std::process::id()));
+    let root = TestDir::new("env", "dir-list");
     let library = root.join("library");
-    let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&library).unwrap();
     std::fs::write(library.join("a.bin"), [1u8]).unwrap();
     std::fs::create_dir_all(library.join("sub")).unwrap();
@@ -224,14 +212,12 @@ fn environment_read_dir_listet_typ_und_symlink_ueber_gebundenen_deskriptor() {
     assert!(dir.is_directory);
     let link = entries.iter().find(|entry| entry.name == "link").unwrap();
     assert!(link.is_symlink);
-    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]
 fn environment_read_dir_begrenzt_eintraege_auf_descriptor() {
-    let root = std::env::temp_dir().join(format!("protium-env-dir-limit-{}", std::process::id()));
+    let root = TestDir::new("env", "dir-limit");
     let library = root.join("library");
-    let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&library).unwrap();
     for index in 0..=super::MAX_ENVIRONMENT_DIR_ENTRIES {
         std::fs::write(library.join(format!("f{index}")), []).unwrap();
@@ -247,16 +233,13 @@ fn environment_read_dir_begrenzt_eintraege_auf_descriptor() {
     let result =
         read_environment_dir_with_hook(&state, library.to_str().unwrap(), "test", &mut || {});
     assert!(result.unwrap_err().has_code(errcode::SIZE_LIMIT));
-    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]
 fn environment_read_dir_erkennt_verzeichnis_tausch_vor_open() {
-    let root = std::env::temp_dir().join(format!("protium-env-dir-swap-{}", std::process::id()));
+    let root = TestDir::new("env", "dir-swap");
     let library = root.join("library");
     let old = library.with_extension("old");
-    let _ = std::fs::remove_dir_all(&root);
-    let _ = std::fs::remove_dir_all(&old);
     std::fs::create_dir_all(&library).unwrap();
     std::fs::write(library.join("a.bin"), [1u8]).unwrap();
     let state = EnvironmentState::for_test(EnvironmentSnapshot::for_test(
@@ -279,8 +262,6 @@ fn environment_read_dir_erkennt_verzeichnis_tausch_vor_open() {
         "verzeichnis-tausch muss abbrechen: {result:?}"
     );
     assert!(result.unwrap_err().detail.contains("changed while opening"));
-    let _ = std::fs::remove_dir_all(&root);
-    let _ = std::fs::remove_dir_all(&old);
 }
 
 // B1-Beleg: cover-bytes als serde-json-zahlen-array sind ein Wire-Engpass.
@@ -307,7 +288,6 @@ fn binary_wire_form_als_json_array_ist_mehr_als_doppelt_so_gross() {
 // tests/core/compatTools.test.ts. Den eingabetext (`BEIDE_LAYOUTS`) teilt
 // dieses modul mit `vdf_patch::tests`; er stand vorher wortgleich in beiden
 // testdateien (Befund 12).
-#[cfg(target_os = "linux")]
 #[test]
 fn reduce_compat_config_enthaelt_beide_layouts_und_keine_fremden_bloecke() {
     let reduced = reduce_compat_config(BEIDE_LAYOUTS).unwrap();
@@ -363,7 +343,6 @@ fn reduce_compat_config_enthaelt_beide_layouts_und_keine_fremden_bloecke() {
 // Cross-parser-vertrag für beide layouts: die fixture ist der byte-genaue
 // output von `reduce_compat_config`, nicht handgeformt. Dieselbe datei liest
 // tests/core/compatTools.test.ts über `parseCompatToolMapping` zurück.
-#[cfg(target_os = "linux")]
 #[test]
 fn reduce_compat_config_beide_layouts_ist_byte_gleich_der_fixture() {
     let expected = include_str!("../../../tests/fixtures/cross-parser-mapping-both-layouts.vdf");
@@ -375,7 +354,6 @@ fn reduce_compat_config_beide_layouts_ist_byte_gleich_der_fixture() {
 // root-knoten stehen. Der klassische teil ist byte-gleich der S-03-fixture
 // (cross-parser-config-input.vdf trägt nur das klassische layout), sodass die
 // erwartung nicht frei erfunden ist.
-#[cfg(target_os = "linux")]
 #[test]
 fn reduce_compat_config_klassisch_ohne_flach_haelt_leeres_geruest() {
     let klassisch_only = include_str!("../../../tests/fixtures/cross-parser-config-input.vdf");

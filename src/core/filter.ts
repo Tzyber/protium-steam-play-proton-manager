@@ -27,9 +27,8 @@ function tierRank(tier: Tier): number {
   return TIER_ORDER.length - 1 - TIER_ORDER.indexOf(tier);
 }
 
-/** case-insensitiv: substring ODER subsequence (leichtgewichtiges fuzzy).
- *  export nur für den test (tests/core/filter.test.ts; K-13). */
-export function fuzzyMatch(name: string, query: string): boolean {
+/** case-insensitiv: substring ODER subsequence (leichtgewichtiges fuzzy). */
+function fuzzyMatch(name: string, query: string): boolean {
   const q = query.toLowerCase().trim();
   if (!q) return true;
   const n = name.toLowerCase();

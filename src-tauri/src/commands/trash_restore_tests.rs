@@ -193,10 +193,10 @@ fn trash_restore_prueft_namen_streng_und_legt_kein_compatdata_an() {
         ("compatdata_0620_1", errcode::INVALID_VALUE),
         ("compatdata_620_0", errcode::INVALID_VALUE),
         ("compatdata_620_01", errcode::INVALID_VALUE),
-        ("compatdata_abc_1", errcode::UNREADABLE),
+        ("compatdata_abc_1", errcode::INVALID_VALUE),
         ("fremd", errcode::INVALID_VALUE),
         ("compatdata_620_1_extra", errcode::INVALID_VALUE),
-        ("compatdata_4294967296_1", errcode::UNREADABLE),
+        ("compatdata_4294967296_1", errcode::INVALID_VALUE),
         (
             "compatdata_620_18446744073709551616",
             errcode::INVALID_VALUE,

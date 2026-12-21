@@ -1,7 +1,7 @@
 use super::*;
 use crate::commands::discovery::build_environment_snapshot;
 use crate::commands::libraryfolders::read_library_folders_with_failures;
-use crate::commands::test_util::{production_source, wsg_fixture};
+use crate::commands::test_util::{production_source, wsg_fixture, TestDir};
 use std::path::PathBuf;
 
 /// Kodierungsrunde: die symlinK-ablehnung der pfad-komponenten ist kodiert,
@@ -81,7 +81,7 @@ fn snapshot(root: &std::path::Path, library: &std::path::Path) -> EnvironmentSna
 
 #[test]
 fn snapshot_rejects_unregistered_user_path() {
-    let root = std::env::temp_dir().join(format!("protium-env-root-{}", std::process::id()));
+    let root = TestDir::new("env", "root");
     let library = root.join("library");
     let documents = root.join("Documents/steamapps");
     std::fs::create_dir_all(&library).unwrap();
@@ -89,8 +89,6 @@ fn snapshot_rejects_unregistered_user_path() {
     let state = EnvironmentState::for_test(snapshot(&root, &library));
 
     assert!(state.authorize_for_test(&documents.join("x")).is_err());
-
-    let _ = std::fs::remove_dir_all(root);
 }
 
 /// FR-1/6.2: `$APPCACHE` und `$APPCONFIG` sind keine Environment-Wurzeln.
@@ -182,7 +180,7 @@ fn environment_read_dir_ist_auf_app_backups_blockiert() {
 
 #[test]
 fn discovery_replaces_old_snapshot_authority_atomically() {
-    let root = std::env::temp_dir().join(format!("protium-env-swap-{}", std::process::id()));
+    let root = TestDir::new("env", "swap");
     let library_a = root.join("a");
     let library_b = root.join("b");
     std::fs::create_dir_all(&library_a).unwrap();
@@ -193,13 +191,11 @@ fn discovery_replaces_old_snapshot_authority_atomically() {
 
     assert!(state.authorize_for_test(&library_a).is_err());
     assert!(state.authorize_for_test(&library_b).is_ok());
-
-    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]
 fn authorized_missing_path_keeps_root_authority_for_exists() {
-    let root = std::env::temp_dir().join(format!("protium-env-missing-{}", std::process::id()));
+    let root = TestDir::new("env", "missing");
     let library = root.join("library");
     std::fs::create_dir_all(&library).unwrap();
     let state = EnvironmentState::for_test(snapshot(&root, &library));
@@ -207,14 +203,11 @@ fn authorized_missing_path_keeps_root_authority_for_exists() {
 
     let authorized = state.authorize_for_test(&missing).unwrap();
     assert_eq!(authorized, library);
-
-    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]
 fn authorized_batch_preserves_existing_and_missing_paths() {
-    let root =
-        std::env::temp_dir().join(format!("protium-env-batch-missing-{}", std::process::id()));
+    let root = TestDir::new("env", "batch-missing");
     let library = root.join("library");
     let existing = library.join("steamapps/compatdata/12345");
     let missing = library.join("steamapps/compatdata/99999");
@@ -235,15 +228,12 @@ fn authorized_batch_preserves_existing_and_missing_paths() {
             Ok(())
         })
         .unwrap();
-
-    let _ = std::fs::remove_dir_all(root);
 }
 
 #[cfg(unix)]
 #[test]
 fn authorized_batch_isolates_symlink_path_from_the_rest() {
-    let root =
-        std::env::temp_dir().join(format!("protium-env-batch-symlink-{}", std::process::id()));
+    let root = TestDir::new("env", "batch-symlink");
     let library = root.join("library");
     let existing = library.join("steamapps/compatdata/12345");
     let elsewhere = root.join("other-disk/Game");
@@ -265,16 +255,11 @@ fn authorized_batch_isolates_symlink_path_from_the_rest() {
             Ok(())
         })
         .unwrap();
-
-    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]
 fn authorized_optional_keeps_authorization_and_existence_observation_consistent() {
-    let root = std::env::temp_dir().join(format!(
-        "protium-env-optional-status-{}",
-        std::process::id()
-    ));
+    let root = TestDir::new("env", "optional-status");
     let library = root.join("library");
     let existing = library.join("steamapps/compatdata/12345");
     let missing = library.join("steamapps/compatdata/99999");
@@ -293,8 +278,6 @@ fn authorized_optional_keeps_authorization_and_existence_observation_consistent(
             Ok(())
         })
         .unwrap();
-
-    let _ = std::fs::remove_dir_all(root);
 }
 
 /// S-10: `with_authorized_existing` hält den Snapshot-Mutex während `operation`
@@ -305,7 +288,7 @@ fn snapshot_replacement_waits_for_running_authorized_read() {
     use std::sync::{Arc, Barrier};
     use std::thread;
 
-    let root = std::env::temp_dir().join(format!("protium-env-concurrent-{}", std::process::id()));
+    let root = TestDir::new("env", "concurrent");
     let library_a = root.join("a");
     let library_b = root.join("b");
     std::fs::create_dir_all(&library_a).unwrap();
@@ -349,7 +332,6 @@ fn snapshot_replacement_waits_for_running_authorized_read() {
 
     assert!(state.authorize_for_test(&library_a).is_err());
     assert!(state.authorize_for_test(&library_b).is_ok());
-    let _ = std::fs::remove_dir_all(root);
 }
 
 /// S-10: Auch `with_authorized_batch` gibt den Snapshot-Lock vor dem IO-Walk
@@ -806,7 +788,6 @@ fn prepare_app_dir_lehnt_toten_blatt_symlink_ab() {
 
 /// B4: der pfadbasierte Fallback überspringt ein Blatt-Symlink und verengt das
 /// Ziel dahinter nicht.
-#[cfg(target_os = "linux")]
 #[test]
 fn restrict_dir_to_owner_verengt_kein_blatt_symlink_ziel() {
     use std::os::unix::fs::PermissionsExt;
@@ -834,7 +815,6 @@ fn restrict_dir_to_owner_verengt_kein_blatt_symlink_ziel() {
 
 /// B4: ohne Leserecht (EACCES beim Deskriptor-Open) greift der pfadbasierte
 /// Fallback und verengt trotzdem.
-#[cfg(target_os = "linux")]
 #[test]
 fn restrict_dir_to_owner_verengt_trotz_fehlendem_leserecht() {
     use std::os::unix::fs::PermissionsExt;
@@ -888,8 +868,7 @@ fn ensure_private_dir_verengt_bestand_auf_0700() {
 #[test]
 fn discovery_verengt_bestand_mit_spezialbits_auf_0700() {
     use std::os::unix::fs::PermissionsExt;
-    let home =
-        std::env::temp_dir().join(format!("protium-discovery-special-{}", std::process::id()));
+    let home = TestDir::new("discovery", "special");
     let root = home.join(".local/share/Steam");
     let cache = home.join("app-cache");
     let config = home.join("app-config");
@@ -905,7 +884,6 @@ fn discovery_verengt_bestand_mit_spezialbits_auf_0700() {
 
     assert_eq!(mode(&snapshot.app_cache_dir), 0o700, "cache");
     assert_eq!(mode(&snapshot.app_config_dir), 0o700, "config");
-    let _ = std::fs::remove_dir_all(home);
 }
 
 /// Pin (am HEAD gruen): ohne Vormodus entstehen Cache und Config bereits privat.
@@ -913,8 +891,7 @@ fn discovery_verengt_bestand_mit_spezialbits_auf_0700() {
 #[test]
 fn discovery_legt_cache_und_config_privat_an() {
     use std::os::unix::fs::PermissionsExt;
-    let home =
-        std::env::temp_dir().join(format!("protium-discovery-private-{}", std::process::id()));
+    let home = TestDir::new("discovery", "private");
     let root = home.join(".local/share/Steam");
     let cache = home.join("app-cache");
     let config = home.join("app-config");
@@ -926,7 +903,6 @@ fn discovery_legt_cache_und_config_privat_an() {
 
     assert_eq!(mode(&snapshot.app_cache_dir), 0o700, "cache");
     assert_eq!(mode(&snapshot.app_config_dir), 0o700, "config");
-    let _ = std::fs::remove_dir_all(home);
 }
 
 #[test]

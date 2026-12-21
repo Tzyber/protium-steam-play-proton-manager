@@ -1,39 +1,27 @@
 // Persistenz fuer App-Settings (`ui-settings.json`) und Fenstergroesse
 // (`protium-window`) im bestehenden 0700-`$APPCONFIG`.
 
-#[cfg(target_os = "linux")]
 use std::ffi::{OsStr, OsString};
-#[cfg(target_os = "linux")]
 use std::io::{self, Write};
-#[cfg(target_os = "linux")]
 use std::os::fd::AsRawFd;
 use std::path::Path;
 
 use tauri::Manager;
 
 use crate::commands::errcode;
-#[cfg(target_os = "linux")]
 use crate::commands::fd;
-#[cfg(target_os = "linux")]
 use crate::commands::path::random_suffix;
-#[cfg(target_os = "linux")]
 use crate::commands::scope::prepare_app_dir;
-#[cfg(target_os = "linux")]
 use crate::commands::spawn_blocking_io;
-#[cfg(target_os = "linux")]
 use crate::commands::write_gate::ensure_size;
 
 pub(crate) const DEFAULT_WINDOW_SIZE: (u32, u32) = (1480, 920);
 pub(crate) const MAX_INITIAL_WINDOW_SIZE: (u32, u32) = (1600, 980);
 pub(crate) const MIN_WINDOW_SIZE: (u32, u32) = (960, 600);
 
-#[cfg(target_os = "linux")]
 const SETTINGS_FILE_NAME: &str = "ui-settings.json";
-#[cfg(target_os = "linux")]
 const WINDOW_FILE_NAME: &str = "protium-window";
-#[cfg(target_os = "linux")]
 const MAX_SETTINGS_BYTES: u64 = 16 * 1024;
-#[cfg(target_os = "linux")]
 const MAX_WINDOW_BYTES: u64 = 64;
 
 pub(super) fn parse_window_size(raw: &str) -> Option<(u32, u32)> {
@@ -100,7 +88,6 @@ pub(crate) fn initial_window_size(
     clamp_window_size(DEFAULT_WINDOW_SIZE, MIN_WINDOW_SIZE, None)
 }
 
-#[cfg(target_os = "linux")]
 fn write_atomic_at(
     dir: &Path,
     target_name: &str,

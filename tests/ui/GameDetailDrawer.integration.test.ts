@@ -37,24 +37,21 @@ const {
   scanLocalMock: vi.fn<typeof scanLocal>(),
 }));
 
-vi.mock("../../src/core/adapters/tauri", () => ({
-  tauriPorts: {
-    cache: {
-      get: vi.fn(async () => null),
-      set: vi.fn(async () => {}),
-    },
-    system: {
-      openExternal: openExternalMock,
-      openPrefixFolder: openPrefixFolderMock,
-      prepareDelete: prepareDeleteMock,
-      executeDelete: executeDeleteMock,
-      cancelDelete: cancelDeleteMock,
-      discoverSteamEnvironment: discoverSteamEnvironmentMock,
-      readPrefixVersions: vi.fn(async () => []),
-      logDiagnostic: vi.fn(async () => {}),
-    },
-  },
-}));
+vi.mock("../../src/core/adapters/tauri", async () => {
+  const { fakePorts } = await import("../support/fakePorts");
+  return {
+    tauriPorts: fakePorts({
+      system: {
+        openExternal: openExternalMock,
+        openPrefixFolder: openPrefixFolderMock,
+        prepareDelete: prepareDeleteMock,
+        executeDelete: executeDeleteMock,
+        cancelDelete: cancelDeleteMock,
+        discoverSteamEnvironment: discoverSteamEnvironmentMock,
+      },
+    }),
+  };
+});
 vi.mock("../../src/core/scan/local", () => ({
   scanLocal: scanLocalMock,
 }));
@@ -414,9 +411,7 @@ describe("GameDetailDrawer SupportFacts-Integration", () => {
     // F3/F1-Regression: der Erfolgspfad muss über den echten Config-Store
     // laufen (applyGameConfig per appId) und darf den neuen Wächter nicht
     // verlieren.
-    const system = tauriPorts.system as { saveLaunchOptions?: unknown };
-    const save = vi.fn(async () => "written" as WriteResult);
-    system.saveLaunchOptions = save;
+    const save = vi.spyOn(tauriPorts.system, "saveLaunchOptions").mockResolvedValue("written");
     try {
       const { wrapper, current } = mountDrawer();
       const input = wrapper.get<HTMLInputElement>("#launch-options");
@@ -440,7 +435,7 @@ describe("GameDetailDrawer SupportFacts-Integration", () => {
       expect(saveButton?.disabled).toBe(true);
       expect(saveButton?.textContent).toContain(t("drawer.saved"));
     } finally {
-      Reflect.deleteProperty(system, "saveLaunchOptions");
+      save.mockRestore();
     }
   });
 

@@ -26,7 +26,6 @@ fn check_unpack_fits(free_bytes: u64, needed_bytes: u64) -> Result<(), errcode::
 /// Freier Platz am Ziel (Linux). Der Syscall hängt am echten Dateisystem und
 /// ist nicht injizierbar: gepinnt ist ausschließlich `check_unpack_fits`, der
 /// Wrapper selbst bleibt ungetestet.
-#[cfg(target_os = "linux")]
 fn free_bytes_at(path: &Path) -> Result<u64, errcode::AppError> {
     use std::os::unix::ffi::OsStrExt;
 
@@ -50,7 +49,6 @@ fn free_bytes_at(path: &Path) -> Result<u64, errcode::AppError> {
 
 /// Prüft den freien Platz am Entpackziel. Ein nicht belegbarer Platz ist ein
 /// Fehler mit Detail, kein Freibrief.
-#[cfg(target_os = "linux")]
 fn require_free_space(dest: &Path, needed_bytes: u64) -> Result<(), errcode::AppError> {
     check_unpack_fits(free_bytes_at(dest)?, needed_bytes)
 }
@@ -59,6 +57,46 @@ fn require_free_space(dest: &Path, needed_bytes: u64) -> Result<(), errcode::App
 /// legt die Sperre darum (A-10).
 type RenameGuard<'a> = dyn FnMut(&mut dyn FnMut() -> Result<(), errcode::AppError>) -> Result<(), errcode::AppError>
     + 'a;
+
+#[derive(Clone, Copy)]
+pub(super) struct ExtractLimits {
+    pub(super) max_unpack_bytes: u64,
+    pub(super) max_entries: usize,
+}
+
+pub(super) struct ExtractTarget<'a> {
+    pub(super) dest_dir: &'a str,
+    pub(super) expected_tag: Option<&'a str>,
+}
+
+#[cfg(test)]
+type ExtractBindProbe = Box<dyn FnMut()>;
+
+#[cfg(test)]
+thread_local! {
+    static EXTRACT_BIND_PROBE: std::cell::RefCell<Option<ExtractBindProbe>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub(super) struct ExtractBindProbeGuard;
+
+#[cfg(test)]
+impl Drop for ExtractBindProbeGuard {
+    fn drop(&mut self) {
+        EXTRACT_BIND_PROBE.with(|slot| {
+            slot.borrow_mut().take();
+        });
+    }
+}
+
+#[cfg(test)]
+pub(super) fn set_extract_bind_probe(probe: impl FnMut() + 'static) -> ExtractBindProbeGuard {
+    EXTRACT_BIND_PROBE.with(|slot| {
+        *slot.borrow_mut() = Some(Box::new(probe));
+    });
+    ExtractBindProbeGuard
+}
 
 fn archive_entry_path<R: std::io::Read>(
     entry: &tar::Entry<'_, R>,
@@ -261,13 +299,16 @@ pub(super) fn extract_blocking_with_tag(
 ) -> Result<(), errcode::AppError> {
     extract_blocking_with_tag_with_hook(
         file,
-        dest_dir,
-        expected_tag,
-        max_unpack_bytes,
-        MAX_ENTRIES,
+        ExtractTarget {
+            dest_dir,
+            expected_tag,
+        },
+        ExtractLimits {
+            max_unpack_bytes,
+            max_entries: MAX_ENTRIES,
+        },
         scope_ok,
         cancel,
-        &mut || {},
         &mut |rename| rename(),
     )
 }
@@ -731,23 +772,22 @@ fn validate_archive_entries(
     Ok(total)
 }
 
-/// wie `extract_blocking_with_tag`, zusätzlich mit Hooks: `before_bind` (Tests)
-/// läuft zwischen Stat und Open der Parent-Bindung, `guard_rename` bekommt den
-/// finalen Installations-Rename und führt ihn aus, etwa unter dem
+/// wie `extract_blocking_with_tag`, zusätzlich mit `guard_rename`: er bekommt
+/// den finalen Installations-Rename und führt ihn aus, etwa unter dem
 /// Environment-Mutex. Ein Fehler davor (etwa ein gewechselter Steam-Root)
 /// bricht ab, ohne umzubenennen.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn extract_blocking_with_tag_with_hook(
     file: &mut fs::File,
-    dest_dir: &str,
-    expected_tag: Option<&str>,
-    max_unpack_bytes: u64,
-    max_entries: usize,
+    target: ExtractTarget<'_>,
+    limits: ExtractLimits,
     scope_ok: &dyn Fn(&Path) -> bool,
     cancel: &CancelSignal,
-    before_bind: &mut dyn FnMut(),
     guard_rename: &mut RenameGuard<'_>,
 ) -> Result<(), errcode::AppError> {
+    let ExtractTarget {
+        dest_dir,
+        expected_tag,
+    } = target;
     let dest = Path::new(dest_dir);
     let dest_ancestor_canon = canonicalize_nearest_ancestor(dest, "extract dest")?;
     if !scope_ok(&dest_ancestor_canon) {
@@ -794,40 +834,43 @@ pub(super) fn extract_blocking_with_tag_with_hook(
         ));
     }
 
-    validate_archive_entries(file, expected_tag, max_unpack_bytes, max_entries, cancel)
-        .and_then(|unpack_total| require_free_space(&dest_canon, unpack_total))?;
+    validate_archive_entries(
+        file,
+        expected_tag,
+        limits.max_unpack_bytes,
+        limits.max_entries,
+        cancel,
+    )
+    .and_then(|unpack_total| require_free_space(&dest_canon, unpack_total))?;
 
     extract_archive_into_bound_parent_with_limits(
         file,
         &dest_canon,
         expected_tag,
-        max_unpack_bytes,
-        max_entries,
+        limits,
         cancel,
-        before_bind,
         guard_rename,
     )
 }
 
-#[cfg(all(test, target_os = "linux"))]
-#[allow(clippy::too_many_arguments)]
+#[cfg(test)]
 fn extract_archive_into_bound_parent(
     file: &mut fs::File,
     dest_canon: &Path,
     expected_tag: &str,
     max_unpack_bytes: u64,
     cancel: &CancelSignal,
-    before_bind: &mut dyn FnMut(),
     guard_rename: &mut RenameGuard<'_>,
 ) -> Result<(), errcode::AppError> {
     extract_archive_into_bound_parent_with_limits(
         file,
         dest_canon,
         expected_tag,
-        max_unpack_bytes,
-        MAX_ENTRIES,
+        ExtractLimits {
+            max_unpack_bytes,
+            max_entries: MAX_ENTRIES,
+        },
         cancel,
-        before_bind,
         guard_rename,
     )
 }
@@ -841,28 +884,18 @@ fn extract_archive_into_bound_parent(
 /// überschreibt kein zwischenzeitlich aufgetauchtes Ziel. Fehler und Cancel
 /// räumen das Temp-Verzeichnis auf; ein Crash hinterlässt einen sichtbaren
 /// `.protium-extract-*`-Rest, den der nächste Lauf meldet statt löscht.
-#[cfg(target_os = "linux")]
-#[allow(clippy::too_many_arguments)]
 fn extract_archive_into_bound_parent_with_limits(
     file: &mut fs::File,
     dest_canon: &Path,
     expected_tag: &str,
-    max_unpack_bytes: u64,
-    max_entries: usize,
+    limits: ExtractLimits,
     cancel: &CancelSignal,
-    before_bind: &mut dyn FnMut(),
     guard_rename: &mut RenameGuard<'_>,
 ) -> Result<(), errcode::AppError> {
-    use crate::commands::delete_ops::renameat2_no_replace;
-    use crate::commands::fd::{open_bound_root_fd, sync_dir_fd};
     use crate::commands::steam_layout::EXTRACT_PREFIX;
-    use flate2::read::GzDecoder;
     use std::os::fd::AsRawFd;
-    use std::os::unix::ffi::OsStrExt;
-    use tar::Archive;
 
-    let dest_fd = open_bound_root_fd(dest_canon, before_bind)
-        .map_err(|error| error.with_context("bind extract destination"))?;
+    let dest_fd = open_bound_extract_parent(dest_canon)?;
     let dest_dir_file = fs::File::from(dest_fd);
     let temp_name = format!("{EXTRACT_PREFIX}{}-{}", std::process::id(), random_suffix());
     let temp_path = Path::new("/proc/self/fd")
@@ -875,94 +908,141 @@ fn extract_archive_into_bound_parent_with_limits(
         )
     })?;
     let result = (|| -> Result<(), errcode::AppError> {
-        file.seek(SeekFrom::Start(0)).map_err(|error| {
-            errcode::AppError::with_detail(
-                errcode::code_for_io(&error),
-                format!("rewind archive before extraction: {error}"),
-            )
-        })?;
-        let decoder = GzDecoder::new(&mut *file);
-        let bounded = BoundedTarStream::new(decoder, max_unpack_bytes, max_entries);
-        let mut archive = Archive::new(bounded);
-        // a-08: explizites chmod (`mode & 0o777`) umgeht die prozess-umask.
-        // 0o022 nimmt gruppen- und weltschreibrechte, ein 0o777-binary wird 0o755.
-        archive.set_mask(0o022);
-        let mut total = 0u64;
-        for entry_result in archive
-            .entries()
-            .map_err(|error| map_tar_io_error(&error, "read archive"))?
-        {
-            if cancel.is_cancelled() {
-                return Err(errcode::AppError::new(errcode::CANCELLED));
-            }
-            let mut entry =
-                entry_result.map_err(|error| map_tar_io_error(&error, "read archive entry"))?;
-            if is_archive_metadata(entry.header().entry_type()) {
-                continue;
-            }
-            total = total.checked_add(entry.size()).ok_or_else(|| {
-                errcode::AppError::with_detail(errcode::SIZE_LIMIT, "archive size overflow")
-            })?;
-            if total > max_unpack_bytes {
-                return Err(errcode::AppError::with_detail(errcode::SIZE_LIMIT, total));
-            }
-            entry
-                .unpack_in(&temp_path)
-                .map_err(|error| map_tar_write_io_error(&error, "unpack archive entry"))?;
-        }
-        if cancel.is_cancelled() {
-            return Err(errcode::AppError::new(errcode::CANCELLED));
-        }
-        let unpacked = temp_path.join(expected_tag);
-        let metadata = fs::symlink_metadata(&unpacked).map_err(|error| {
-            errcode::AppError::with_detail(
-                errcode::code_for_io(&error),
-                format!("inspect extracted top-level directory: {error}"),
-            )
-        })?;
-        if !metadata.is_dir() || metadata.file_type().is_symlink() {
-            return Err(errcode::AppError::new(errcode::INCOMPLETE));
-        }
-        ensure_extracted_symlinks_stay_inside(&unpacked)?;
-        if exists_without_following(&dest_canon.join(expected_tag))? {
-            return Err(errcode::AppError::new(errcode::TOOL_EXISTS));
-        }
-        let mut relative_source = PathBuf::from(&temp_name);
-        relative_source.push(expected_tag);
-        guard_rename(&mut || {
-            renameat2_no_replace(
-                &dest_dir_file,
-                relative_source.as_os_str(),
-                &dest_dir_file,
-                std::ffi::OsStr::from_bytes(expected_tag.as_bytes()),
-            )
-            .map_err(|error| {
-                let code = match error.raw_os_error() {
-                    Some(libc::EEXIST | libc::ENOTEMPTY) => errcode::TOOL_EXISTS,
-                    _ => errcode::code_for_rename_io(&error),
-                };
-                errcode::AppError::with_detail(
-                    code,
-                    format!("atomically install extracted tool: {error}"),
-                )
-            })
-        })?;
-        // r-08: ohne verzeichnis-fsync kann die tool-installation nach absturz
-        // driftig sichtbar sein. quell- und zielendpunkt des renames liegen
-        // beide in dest_dir_file, ein sync deckt den neuen dirent ab; ein
-        // zusätzlicher sync des temp-verzeichnisses hätte keine wirkung, weil
-        // es direkt danach entfernt wird. ein sync-fehler meldet die möglich
-        // angewandte mutation statt "nichts passiert"
-        sync_dir_fd(dest_dir_file.as_raw_fd()).map_err(|error| {
-            errcode::AppError::with_detail(
-                errcode::WRITE_UNCERTAIN,
-                format!("extract target sync: {error}"),
-            )
-        })?;
-        Ok(())
+        unpack_bounded_archive_into(file, &temp_path, limits, cancel)?;
+        verify_extracted_tool(dest_canon, expected_tag, &temp_path)?;
+        install_extracted_tool(&dest_dir_file, &temp_name, expected_tag, guard_rename)
     })();
     let _ = fs::remove_dir_all(&temp_path);
     result
+}
+
+fn open_bound_extract_parent(dest_canon: &Path) -> Result<std::os::fd::OwnedFd, errcode::AppError> {
+    crate::commands::fd::open_bound_root_fd(dest_canon, &mut || {
+        #[cfg(test)]
+        EXTRACT_BIND_PROBE.with(|slot| {
+            if let Some(probe) = slot.borrow_mut().as_mut() {
+                probe();
+            }
+        });
+    })
+    .map_err(|error| error.with_context("bind extract destination"))
+}
+
+fn unpack_bounded_archive_into(
+    file: &mut fs::File,
+    temp_path: &Path,
+    limits: ExtractLimits,
+    cancel: &CancelSignal,
+) -> Result<(), errcode::AppError> {
+    use flate2::read::GzDecoder;
+    use tar::Archive;
+
+    file.seek(SeekFrom::Start(0)).map_err(|error| {
+        errcode::AppError::with_detail(
+            errcode::code_for_io(&error),
+            format!("rewind archive before extraction: {error}"),
+        )
+    })?;
+    let decoder = GzDecoder::new(&mut *file);
+    let bounded = BoundedTarStream::new(decoder, limits.max_unpack_bytes, limits.max_entries);
+    let mut archive = Archive::new(bounded);
+    // a-08: explizites chmod (`mode & 0o777`) umgeht die prozess-umask.
+    // 0o022 nimmt gruppen- und weltschreibrechte, ein 0o777-binary wird 0o755.
+    archive.set_mask(0o022);
+    let mut total = 0u64;
+    for entry_result in archive
+        .entries()
+        .map_err(|error| map_tar_io_error(&error, "read archive"))?
+    {
+        if cancel.is_cancelled() {
+            return Err(errcode::AppError::new(errcode::CANCELLED));
+        }
+        let mut entry =
+            entry_result.map_err(|error| map_tar_io_error(&error, "read archive entry"))?;
+        if is_archive_metadata(entry.header().entry_type()) {
+            continue;
+        }
+        total = total.checked_add(entry.size()).ok_or_else(|| {
+            errcode::AppError::with_detail(errcode::SIZE_LIMIT, "archive size overflow")
+        })?;
+        if total > limits.max_unpack_bytes {
+            return Err(errcode::AppError::with_detail(errcode::SIZE_LIMIT, total));
+        }
+        entry
+            .unpack_in(temp_path)
+            .map_err(|error| map_tar_write_io_error(&error, "unpack archive entry"))?;
+    }
+    if cancel.is_cancelled() {
+        return Err(errcode::AppError::new(errcode::CANCELLED));
+    }
+    Ok(())
+}
+
+fn verify_extracted_tool(
+    dest_canon: &Path,
+    expected_tag: &str,
+    temp_path: &Path,
+) -> Result<(), errcode::AppError> {
+    let unpacked = temp_path.join(expected_tag);
+    let metadata = fs::symlink_metadata(&unpacked).map_err(|error| {
+        errcode::AppError::with_detail(
+            errcode::code_for_io(&error),
+            format!("inspect extracted top-level directory: {error}"),
+        )
+    })?;
+    if !metadata.is_dir() || metadata.file_type().is_symlink() {
+        return Err(errcode::AppError::new(errcode::INCOMPLETE));
+    }
+    ensure_extracted_symlinks_stay_inside(&unpacked)?;
+    if exists_without_following(&dest_canon.join(expected_tag))? {
+        return Err(errcode::AppError::new(errcode::TOOL_EXISTS));
+    }
+    Ok(())
+}
+
+fn install_extracted_tool(
+    dest_dir_file: &fs::File,
+    temp_name: &str,
+    expected_tag: &str,
+    guard_rename: &mut RenameGuard<'_>,
+) -> Result<(), errcode::AppError> {
+    use crate::commands::fd::{renameat2_no_replace, sync_dir_fd};
+    use std::os::fd::AsRawFd;
+    use std::os::unix::ffi::OsStrExt;
+
+    let mut relative_source = PathBuf::from(temp_name);
+    relative_source.push(expected_tag);
+    guard_rename(&mut || {
+        renameat2_no_replace(
+            dest_dir_file,
+            relative_source.as_os_str(),
+            dest_dir_file,
+            std::ffi::OsStr::from_bytes(expected_tag.as_bytes()),
+        )
+        .map_err(|error| {
+            let code = match error.raw_os_error() {
+                Some(libc::EEXIST | libc::ENOTEMPTY) => errcode::TOOL_EXISTS,
+                _ => errcode::code_for_rename_io(&error),
+            };
+            errcode::AppError::with_detail(
+                code,
+                format!("atomically install extracted tool: {error}"),
+            )
+        })
+    })?;
+    // r-08: ohne verzeichnis-fsync kann die tool-installation nach absturz
+    // driftig sichtbar sein. quell- und zielendpunkt des renames liegen
+    // beide in dest_dir_file, ein sync deckt den neuen dirent ab; ein
+    // zusätzlicher sync des temp-verzeichnisses hätte keine wirkung, weil
+    // es direkt danach entfernt wird. ein sync-fehler meldet die möglich
+    // angewandte mutation statt "nichts passiert"
+    sync_dir_fd(dest_dir_file.as_raw_fd()).map_err(|error| {
+        errcode::AppError::with_detail(
+            errcode::WRITE_UNCERTAIN,
+            format!("extract target sync: {error}"),
+        )
+    })?;
+    Ok(())
 }
 
 #[cfg(test)]

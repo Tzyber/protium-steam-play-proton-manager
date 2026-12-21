@@ -6,14 +6,17 @@ const { mockExecuteDelete, mockCancelDelete } = vi.hoisted(() => ({
   mockCancelDelete: vi.fn(async (_token: string) => {}),
 }));
 
-vi.mock("../../src/core/adapters/tauri", () => ({
-  tauriPorts: {
-    system: {
-      executeDelete: mockExecuteDelete,
-      cancelDelete: mockCancelDelete,
-    },
-  },
-}));
+vi.mock("../../src/core/adapters/tauri", async () => {
+  const { fakePorts } = await import("../support/fakePorts");
+  return {
+    tauriPorts: fakePorts({
+      system: {
+        executeDelete: mockExecuteDelete,
+        cancelDelete: mockCancelDelete,
+      },
+    }),
+  };
+});
 
 import { useConfirmStore } from "../../src/ui/stores/confirmStore";
 import { runDeleteFlow } from "../../src/ui/stores/deleteFlow";

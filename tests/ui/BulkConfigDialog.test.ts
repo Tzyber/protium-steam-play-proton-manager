@@ -27,22 +27,18 @@ const mockSaveLaunchOptionsBulk = vi.hoisted(() =>
 );
 const mockLogDiagnostic = vi.hoisted(() => vi.fn(async () => {}));
 
-vi.mock("../../src/core/adapters/tauri", () => ({
-  tauriPorts: {
-    fs: {},
-    http: {},
-    settings: {},
-    cache: {
-      get: vi.fn(async () => null),
-      set: vi.fn(async () => {}),
-    },
-    system: {
-      saveCompatToolsBulk: mockSaveCompatToolsBulk,
-      saveLaunchOptionsBulk: mockSaveLaunchOptionsBulk,
-      logDiagnostic: mockLogDiagnostic,
-    },
-  },
-}));
+vi.mock("../../src/core/adapters/tauri", async () => {
+  const { fakePorts } = await import("../support/fakePorts");
+  return {
+    tauriPorts: fakePorts({
+      system: {
+        saveCompatToolsBulk: mockSaveCompatToolsBulk,
+        saveLaunchOptionsBulk: mockSaveLaunchOptionsBulk,
+        logDiagnostic: mockLogDiagnostic,
+      },
+    }),
+  };
+});
 
 import BulkConfigDialog from "../../src/ui/components/BulkConfigDialog.vue";
 import { setLocale, t } from "../../src/ui/i18n";

@@ -1,21 +1,49 @@
 use super::{
     check_unpack_fits, extract_archive_into_bound_parent,
     extract_archive_into_bound_parent_with_limits, extract_blocking_with_tag,
-    extract_blocking_with_tag_with_hook, free_bytes_at, link_target, validate_archive_entries,
-    validate_entry_type,
+    extract_blocking_with_tag_with_hook, free_bytes_at, link_target, set_extract_bind_probe,
+    validate_archive_entries, validate_entry_type, ExtractLimits, ExtractTarget,
 };
 use crate::commands::download::CancelSignal;
 use crate::commands::errcode;
 use crate::commands::limits::MAX_ENTRIES;
 use crate::commands::steam_layout::EXTRACT_PREFIX;
+use crate::commands::test_util::TestDir;
 use std::fs::{self, File};
 use std::io::Write;
+use std::ops::Deref;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+struct FixturePath {
+    _dir: TestDir,
+    path: PathBuf,
+}
+
+impl FixturePath {
+    fn new(_dir: TestDir, path: PathBuf) -> Self {
+        Self { _dir, path }
+    }
+}
+
+impl Deref for FixturePath {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl AsRef<Path> for FixturePath {
+    fn as_ref(&self) -> &Path {
+        &self.path
+    }
+}
 
 fn fixture(
     tag: &str,
     build: impl FnOnce(&mut tar::Builder<flate2::write::GzEncoder<&mut Vec<u8>>>),
-) -> (PathBuf, PathBuf) {
+) -> (FixturePath, PathBuf) {
     let mut bytes = Vec::new();
     {
         let encoder = flate2::write::GzEncoder::new(&mut bytes, flate2::Compression::default());
@@ -23,14 +51,13 @@ fn fixture(
         build(&mut archive);
         archive.finish().unwrap();
     }
-    let root = std::env::temp_dir().join(format!("protium-extract-{tag}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&root);
-    fs::create_dir_all(&root).unwrap();
+    let dir = TestDir::new("extract", tag);
+    let root = dir.path();
     let source = root.join("download");
     File::create(&source).unwrap().write_all(&bytes).unwrap();
     let destination = root.join("compatibilitytools.d");
     fs::create_dir(&destination).unwrap();
-    (source, destination)
+    (FixturePath::new(dir, source), destination)
 }
 
 fn directory_header(path: &str) -> tar::Header {
@@ -69,7 +96,6 @@ fn handle_extractor_installiert_exakten_top_level_ordner() {
         fs::read_to_string(destination.join("GE-Proton11-5-x86_64/version")).unwrap(),
         "ok\n"
     );
-    let _ = fs::remove_dir_all(source.parent().unwrap());
 }
 
 #[test]
@@ -93,7 +119,6 @@ fn handle_extractor_lehnt_flaches_archiv_ab() {
     )
     .is_err());
     assert!(!destination.join("GE-Proton11-5-x86_64").exists());
-    let _ = fs::remove_dir_all(source.parent().unwrap());
 }
 
 #[test]
@@ -114,7 +139,6 @@ fn handle_extractor_lehnt_fremden_top_level_ordner_ab() {
         &no_cancel
     )
     .is_err());
-    let _ = fs::remove_dir_all(source.parent().unwrap());
 }
 
 #[test]
@@ -139,7 +163,6 @@ fn handle_extractor_lehnt_top_level_symlink_ab() {
         &no_cancel
     )
     .is_err());
-    let _ = fs::remove_dir_all(source.parent().unwrap());
 }
 
 #[test]
@@ -164,7 +187,6 @@ fn handle_extractor_lehnt_mehrere_top_level_ordner_ab() {
     )
     .is_err());
     assert!(!destination.join("GE-Proton11-5-x86_64").exists());
-    let _ = fs::remove_dir_all(source.parent().unwrap());
 }
 
 #[test]
@@ -189,7 +211,6 @@ fn handle_extractor_ueberschreibt_keinen_bestehenden_target_ordner() {
     )
     .is_err());
     assert_eq!(fs::read(target.join("sentinel")).unwrap(), b"keep");
-    let _ = fs::remove_dir_all(source.parent().unwrap());
 }
 
 #[test]
@@ -211,7 +232,6 @@ fn handle_extractor_parent_tausch_vor_rename_installiert_in_gebundenen_parent() 
     });
     let moved = destination.with_extension("moved");
     let evil = destination.with_extension("evil");
-    let _ = fs::remove_dir_all(&evil);
     fs::create_dir_all(&evil).unwrap();
     let mut handle = File::open(&source).unwrap();
     let no_cancel = CancelSignal::new();
@@ -228,13 +248,16 @@ fn handle_extractor_parent_tausch_vor_rename_installiert_in_gebundenen_parent() 
     };
     let result = extract_blocking_with_tag_with_hook(
         &mut handle,
-        destination.to_str().unwrap(),
-        Some("GE-Proton11-5-x86_64"),
-        1024,
-        MAX_ENTRIES,
+        ExtractTarget {
+            dest_dir: destination.to_str().unwrap(),
+            expected_tag: Some("GE-Proton11-5-x86_64"),
+        },
+        ExtractLimits {
+            max_unpack_bytes: 1024,
+            max_entries: MAX_ENTRIES,
+        },
         &|_| true,
         &no_cancel,
-        &mut || {},
         &mut guard_rename,
     );
     assert!(result.is_ok(), "{result:?}");
@@ -246,7 +269,6 @@ fn handle_extractor_parent_tausch_vor_rename_installiert_in_gebundenen_parent() 
         !evil.join("GE-Proton11-5-x86_64").exists(),
         "fremder baum darf nichts erhalten"
     );
-    let _ = fs::remove_dir_all(source.parent().unwrap());
 }
 
 #[test]
@@ -259,19 +281,23 @@ fn handle_extractor_parent_tausch_zwischen_stat_und_open_bricht_ab() {
     let moved = destination.with_extension("moved");
     let mut handle = File::open(&source).unwrap();
     let no_cancel = CancelSignal::new();
-    let mut before_bind = || {
-        fs::rename(&destination, &moved).unwrap();
-        fs::create_dir_all(&destination).unwrap();
-    };
+    let (swap_destination, swap_moved) = (destination.clone(), moved.clone());
+    let _probe = set_extract_bind_probe(move || {
+        fs::rename(&swap_destination, &swap_moved).unwrap();
+        fs::create_dir_all(&swap_destination).unwrap();
+    });
     let result = extract_blocking_with_tag_with_hook(
         &mut handle,
-        destination.to_str().unwrap(),
-        Some("GE-Proton11-5-x86_64"),
-        1024,
-        MAX_ENTRIES,
+        ExtractTarget {
+            dest_dir: destination.to_str().unwrap(),
+            expected_tag: Some("GE-Proton11-5-x86_64"),
+        },
+        ExtractLimits {
+            max_unpack_bytes: 1024,
+            max_entries: MAX_ENTRIES,
+        },
         &|_| true,
         &no_cancel,
-        &mut before_bind,
         &mut |rename| rename(),
     );
     assert!(
@@ -283,7 +309,6 @@ fn handle_extractor_parent_tausch_zwischen_stat_und_open_bricht_ab() {
         "meldung soll die bindung nennen"
     );
     assert!(!moved.join("GE-Proton11-5-x86_64").exists());
-    let _ = fs::remove_dir_all(source.parent().unwrap());
 }
 
 #[test]
@@ -299,19 +324,23 @@ fn handle_extractor_cancel_raeumt_temp_auf_und_laesst_kein_ziel() {
         archive.append(&file, &b"ok\n"[..]).unwrap();
     });
     let mut handle = File::open(&source).unwrap();
-    let cancel = CancelSignal::new();
+    let cancel = Arc::new(CancelSignal::new());
     // cancel wird erst im zweiten pass gesetzt (nach der validierung):
     // der erste entry-check bricht ab, das temp wird aufgeräumt.
-    let mut before_bind = || cancel.cancel();
+    let cancel_for_probe = Arc::clone(&cancel);
+    let _probe = set_extract_bind_probe(move || cancel_for_probe.cancel());
     let result = extract_blocking_with_tag_with_hook(
         &mut handle,
-        destination.to_str().unwrap(),
-        Some("GE-Proton11-5-x86_64"),
-        1024,
-        MAX_ENTRIES,
+        ExtractTarget {
+            dest_dir: destination.to_str().unwrap(),
+            expected_tag: Some("GE-Proton11-5-x86_64"),
+        },
+        ExtractLimits {
+            max_unpack_bytes: 1024,
+            max_entries: MAX_ENTRIES,
+        },
         &|_| true,
         &cancel,
-        &mut before_bind,
         &mut |rename| rename(),
     );
     assert_eq!(
@@ -330,7 +359,6 @@ fn handle_extractor_cancel_raeumt_temp_auf_und_laesst_kein_ziel() {
         })
         .collect();
     assert!(leftovers.is_empty(), "cancel muss das temp aufräumen");
-    let _ = fs::remove_dir_all(source.parent().unwrap());
 }
 
 #[test]
@@ -341,9 +369,7 @@ fn handle_extractor_vorpruefung_lehnt_bestehendes_ziel_und_haengenden_symlink_vo
         ("precheck-existing-dir", false),
         ("precheck-dangling-symlink", true),
     ] {
-        let root =
-            std::env::temp_dir().join(format!("protium-extract-{tag}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
+        let root = TestDir::new("extract", tag);
         let destination = root.join("compatibilitytools.d");
         fs::create_dir_all(&destination).unwrap();
         let source = root.join("download");
@@ -374,7 +400,6 @@ fn handle_extractor_vorpruefung_lehnt_bestehendes_ziel_und_haengenden_symlink_vo
             "{tag}: expected 'extract target' detail, got {err}"
         );
         assert_no_extract_leftovers(&destination);
-        let _ = fs::remove_dir_all(&root);
     }
 }
 
@@ -394,22 +419,26 @@ fn handle_extractor_nachpruefung_lehnt_nachtraegliches_ziel_ohne_rename_ab() {
     let mut handle = File::open(&source).unwrap();
     let no_cancel = CancelSignal::new();
     let mut rename_called = false;
-    let mut before_bind = || {
-        fs::create_dir(&target).unwrap();
-    };
+    let target_for_probe = target.clone();
+    let _probe = set_extract_bind_probe(move || {
+        fs::create_dir(&target_for_probe).unwrap();
+    });
     let mut guard_rename = |rename: &mut dyn FnMut() -> Result<(), errcode::AppError>| {
         rename_called = true;
         rename()
     };
     let err = extract_blocking_with_tag_with_hook(
         &mut handle,
-        destination.to_str().unwrap(),
-        Some("GE-Proton11-5-x86_64"),
-        1024,
-        MAX_ENTRIES,
+        ExtractTarget {
+            dest_dir: destination.to_str().unwrap(),
+            expected_tag: Some("GE-Proton11-5-x86_64"),
+        },
+        ExtractLimits {
+            max_unpack_bytes: 1024,
+            max_entries: MAX_ENTRIES,
+        },
         &|_| true,
         &no_cancel,
-        &mut before_bind,
         &mut guard_rename,
     )
     .unwrap_err();
@@ -419,7 +448,6 @@ fn handle_extractor_nachpruefung_lehnt_nachtraegliches_ziel_ohne_rename_ab() {
         "guard_rename darf bei Nachprüfung nicht aufgerufen werden"
     );
     assert_no_extract_leftovers(&destination);
-    let _ = fs::remove_dir_all(source.parent().unwrap());
 }
 
 #[test]
@@ -454,13 +482,16 @@ fn handle_extractor_toctou_vor_rename_meldet_tool_exists_und_schont_sentinel() {
         };
         let err = extract_blocking_with_tag_with_hook(
             &mut handle,
-            destination.to_str().unwrap(),
-            Some("GE-Proton11-5-x86_64"),
-            1024,
-            MAX_ENTRIES,
+            ExtractTarget {
+                dest_dir: destination.to_str().unwrap(),
+                expected_tag: Some("GE-Proton11-5-x86_64"),
+            },
+            ExtractLimits {
+                max_unpack_bytes: 1024,
+                max_entries: MAX_ENTRIES,
+            },
             &|_| true,
             &no_cancel,
-            &mut || {},
             &mut guard_rename,
         )
         .unwrap_err();
@@ -477,7 +508,6 @@ fn handle_extractor_toctou_vor_rename_meldet_tool_exists_und_schont_sentinel() {
             assert_eq!(fs::read(target.join("sentinel")).unwrap(), b"keep");
         }
         assert_no_extract_leftovers(&destination);
-        let _ = fs::remove_dir_all(source.parent().unwrap());
     }
 }
 
@@ -551,10 +581,9 @@ fn tampered_archive(
     header: &tar::Header,
     data: &[u8],
     patch: impl FnOnce(&mut [u8]),
-) -> PathBuf {
-    let root = std::env::temp_dir().join(format!("protium-extract-{tag}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&root);
-    fs::create_dir_all(&root).unwrap();
+) -> FixturePath {
+    let dir = TestDir::new("extract", tag);
+    let root = dir.path();
     let source = root.join("download");
 
     let mut tar_bytes = Vec::new();
@@ -586,7 +615,7 @@ fn tampered_archive(
     let mut encoder = flate2::write::GzEncoder::new(file, flate2::Compression::default());
     encoder.write_all(&tar_bytes).unwrap();
     encoder.finish().unwrap();
-    source
+    FixturePath::new(dir, source)
 }
 
 /// A-02: das ziel eines tar-`Link` ist archivwurzel-relativ. Mit
@@ -610,7 +639,6 @@ fn erster_durchgang_lehnt_hardlink_ausbruch_ab() {
 
     let error = first_pass(&source, "GE-Proton11-5-x86_64", 1024).unwrap_err();
     assert!(error.has_code(errcode::INCOMPLETE), "{error}");
-    let _ = fs::remove_dir_all(source.parent().unwrap());
 }
 
 /// Gegenprobe zu A-02: ein hardlink auf ein ziel innerhalb des archivs
@@ -637,7 +665,6 @@ fn erster_durchgang_erlaubt_hardlink_auf_archivinternes_ziel() {
 
     let result = first_pass(&source, "GE-Proton11-5-x86_64", 1024);
     assert!(result.is_ok(), "{result:?}");
-    let _ = fs::remove_dir_all(source.parent().unwrap());
 }
 
 /// a-p1-1-rest: leere einträge zählen gegen das eintrags-cap. genau an der
@@ -662,13 +689,16 @@ fn eintrags_cap_stoppt_leere_eintraege_vor_dem_entpacken() {
         let mut handle = File::open(&source).unwrap();
         let result = extract_blocking_with_tag_with_hook(
             &mut handle,
-            destination.to_str().unwrap(),
-            Some("GE-Proton11-5-x86_64"),
-            1024,
-            cap,
+            ExtractTarget {
+                dest_dir: destination.to_str().unwrap(),
+                expected_tag: Some("GE-Proton11-5-x86_64"),
+            },
+            ExtractLimits {
+                max_unpack_bytes: 1024,
+                max_entries: cap,
+            },
             &|_| true,
             &CancelSignal::new(),
-            &mut || {},
             &mut |rename| rename(),
         );
         if allowed {
@@ -680,7 +710,6 @@ fn eintrags_cap_stoppt_leere_eintraege_vor_dem_entpacken() {
             assert!(!destination.join("GE-Proton11-5-x86_64").exists());
         }
         assert_no_extract_leftovers(&destination);
-        let _ = fs::remove_dir_all(source.parent().unwrap());
     }
 }
 
@@ -707,7 +736,6 @@ fn erster_durchgang_haelt_den_groessen_cap_exakt_ein() {
             let error = result.unwrap_err();
             assert!(error.has_code(errcode::SIZE_LIMIT), "{error}");
         }
-        let _ = fs::remove_dir_all(source.parent().unwrap());
     }
 }
 
@@ -743,7 +771,6 @@ fn erster_durchgang_lehnt_pfad_ausserhalb_der_wurzel_ab() {
 
     let error = first_pass(&source, "GE-Proton11-5-x86_64", 1024).unwrap_err();
     assert!(error.has_code(errcode::INCOMPLETE), "{error}");
-    let _ = fs::remove_dir_all(source.parent().unwrap());
 }
 
 /// A-13: ein symlink, dessen ziel aus dem archiv herauszeigt, wird
@@ -765,7 +792,6 @@ fn erster_durchgang_lehnt_symlink_ausbruch_ab() {
 
     let error = first_pass(&source, "GE-Proton11-5-x86_64", 1024).unwrap_err();
     assert!(error.has_code(errcode::INCOMPLETE), "{error}");
-    let _ = fs::remove_dir_all(source.parent().unwrap());
 }
 
 /// Producer 8 (A-04): ein link-eintrag ohne ziel wird mit `incomplete`
@@ -789,7 +815,6 @@ fn erster_durchgang_meldet_leeres_linkziel_mit_code() {
 
         let error = first_pass(&source, "GE-Proton11-5-x86_64", 1024).unwrap_err();
         assert!(error.has_code(errcode::INCOMPLETE), "{error}");
-        let _ = fs::remove_dir_all(source.parent().unwrap());
     }
 }
 
@@ -958,13 +983,12 @@ fn erster_durchgang_meldet_kaputten_eintragskopf_mit_code() {
 
     let error = first_pass(&source, "GE-Proton11-5-x86_64", 1024).unwrap_err();
     assert!(error.has_code(errcode::UNREADABLE), "{error}");
-    let _ = fs::remove_dir_all(source.parent().unwrap());
 }
 
 /// header-größe 0, pax-`size` 4096, leerer body. der iterator springt um
 /// die pax-größe weiter; ohne die nullen danach endet der strom vor dem
 /// sprung und der durchgang scheitert an eof statt am cap.
-fn pax_size_archive(tag: &str) -> (PathBuf, PathBuf) {
+fn pax_size_archive(tag: &str) -> (FixturePath, PathBuf) {
     fixture(tag, |archive| {
         archive
             .append(&directory_header("GE-Proton11-5-x86_64"), std::io::empty())
@@ -1014,7 +1038,6 @@ fn erster_durchgang_zaehlt_pax_groesse_gegen_den_cap() {
 
     let allowed = first_pass(&source, "GE-Proton11-5-x86_64", 4096);
     assert!(allowed.is_ok(), "{allowed:?}");
-    let _ = fs::remove_dir_all(source.parent().unwrap());
 }
 
 /// A-P1-1: der zweite durchgang zählt vor `unpack_in`. über dem cap kommt
@@ -1032,7 +1055,6 @@ fn zweiter_durchgang_lehnt_pax_groesse_vor_dem_entpacken_ab() {
         "GE-Proton11-5-x86_64",
         1024,
         &no_cancel,
-        &mut || {},
         &mut |rename| rename(),
     )
     .unwrap_err();
@@ -1041,7 +1063,6 @@ fn zweiter_durchgang_lehnt_pax_groesse_vor_dem_entpacken_ab() {
     assert!(!destination
         .join("GE-Proton11-5-x86_64/payload.bin")
         .exists());
-    let _ = fs::remove_dir_all(source.parent().unwrap());
 }
 
 fn directory_header_with_mode(path: &str, mode: u32) -> tar::Header {
@@ -1105,7 +1126,6 @@ fn entpacken_maskiert_weltschreibbares_binary() {
         0o755,
         "0o777 darf nicht stehen bleiben: {mode:o}"
     );
-    let _ = fs::remove_dir_all(source.parent().unwrap());
 }
 
 /// a-08: verzeichnis ohne u+rwx wird im ersten durchgang abgewiesen.
@@ -1144,7 +1164,6 @@ fn erster_durchgang_lehnt_verzeichnis_ohne_0700_ab() {
     assert!(installed.has_code(errcode::INCOMPLETE), "{installed}");
     assert!(!destination.join("GE-Proton11-5-x86_64").exists());
     assert_no_extract_leftovers(&destination);
-    let _ = fs::remove_dir_all(source.parent().unwrap());
 }
 
 /// Gegenprobe zu a-09: interne links, wie echte builds sie tragen
@@ -1210,7 +1229,6 @@ fn entpacken_installiert_legitime_interne_symlinks() {
         fs::canonicalize(&tool).unwrap()
     );
     assert_no_extract_leftovers(&destination);
-    let _ = fs::remove_dir_all(source.parent().unwrap());
 }
 
 /// a-09: `a/l -> ..`, `m -> a/l/..` bleibt lexikalisch im baum und zeigt
@@ -1271,7 +1289,6 @@ fn entpacken_lehnt_symlink_kette_aus_dem_baum_ab() {
         "zielordner darf nicht mitgelöscht werden"
     );
     assert_no_extract_leftovers(&destination);
-    let _ = fs::remove_dir_all(source.parent().unwrap());
 }
 
 /// a-09: ein dangling symlink bleibt lexikalisch im baum, lässt sich aber
@@ -1312,7 +1329,6 @@ fn entpacken_lehnt_dangling_symlink_ab() {
     assert!(error.detail.contains("resolve symlink"), "{error}");
     assert!(!destination.join("GE-Proton11-5-x86_64").exists());
     assert_no_extract_leftovers(&destination);
-    let _ = fs::remove_dir_all(source.parent().unwrap());
 }
 
 #[test]
@@ -1366,17 +1382,14 @@ fn s13_fehlerdetails_enthalten_weder_temp_noch_zielpfad() {
     let missing_stat = free_bytes_at(&destination.join("nicht-vorhanden")).unwrap_err();
     assert!(missing_stat.has_code(errcode::UNREADABLE), "{missing_stat}");
     assert!(!missing_stat.detail.contains(dest_str), "{missing_stat}");
-
-    let _ = fs::remove_dir_all(source.parent().unwrap());
 }
 
-fn raw_tar_gz_fixture(tag: &str, raw_tar: &[u8]) -> (PathBuf, PathBuf) {
+fn raw_tar_gz_fixture(tag: &str, raw_tar: &[u8]) -> (FixturePath, PathBuf) {
     use flate2::write::GzEncoder;
     use flate2::Compression;
 
-    let root =
-        std::env::temp_dir().join(format!("protium-extract-raw-{tag}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&root);
+    let dir = TestDir::new("extract-raw", tag);
+    let root = dir.path();
     let destination = root.join("compatibilitytools.d");
     fs::create_dir_all(&destination).unwrap();
     let source = root.join("archive.tar.gz");
@@ -1387,7 +1400,7 @@ fn raw_tar_gz_fixture(tag: &str, raw_tar: &[u8]) -> (PathBuf, PathBuf) {
         encoder.finish().unwrap();
     }
     fs::write(&source, compressed).unwrap();
-    (source, destination)
+    (FixturePath::new(dir, source), destination)
 }
 
 fn append_tar_record(out: &mut Vec<u8>, header: &tar::Header, payload: &[u8]) {
@@ -1424,7 +1437,6 @@ fn s13_uebergrosse_pax_und_gnu_metadaten_header_werden_mit_size_limit_abgelehnt(
             err.has_code(errcode::SIZE_LIMIT) && err.detail.contains("metadata"),
             "{tag}: expected metadata size-limit-exceeded, got {err}"
         );
-        let _ = fs::remove_dir_all(source.parent().unwrap());
     }
 }
 
@@ -1448,7 +1460,6 @@ fn s13_gnu_sparse_eintrag_wird_als_incomplete_abgelehnt() {
         err.has_code(errcode::INCOMPLETE) && err.detail.contains("GNUSparse"),
         "expected incomplete GNUSparse, got {err}"
     );
-    let _ = fs::remove_dir_all(source.parent().unwrap());
 }
 
 #[test]
@@ -1474,13 +1485,16 @@ fn s13_gzip_zero_block_bombe_bricht_am_stream_cap_ab() {
     let mut handle = File::open(&source).unwrap();
     let err = extract_blocking_with_tag_with_hook(
         &mut handle,
-        destination.to_str().unwrap(),
-        Some("GE-Proton11-5-x86_64"),
-        1024,
-        4,
+        ExtractTarget {
+            dest_dir: destination.to_str().unwrap(),
+            expected_tag: Some("GE-Proton11-5-x86_64"),
+        },
+        ExtractLimits {
+            max_unpack_bytes: 1024,
+            max_entries: 4,
+        },
         &|_| true,
         &CancelSignal::new(),
-        &mut || {},
         &mut |rename| rename(),
     )
     .unwrap_err();
@@ -1489,7 +1503,6 @@ fn s13_gzip_zero_block_bombe_bricht_am_stream_cap_ab() {
         "expected stream size-limit-exceeded, got {err}"
     );
     assert_no_extract_leftovers(&destination);
-    let _ = fs::remove_dir_all(source.parent().unwrap());
 }
 
 #[test]
@@ -1529,7 +1542,6 @@ fn s13_pax_size_override_haelt_stream_fuer_zweiten_eintrag_synchron() {
         fs::read(destination.join("GE-Proton11-5-x86_64/second.txt")).unwrap(),
         b"ok"
     );
-    let _ = fs::remove_dir_all(source.parent().unwrap());
 }
 
 #[test]
@@ -1597,7 +1609,6 @@ fn s13_pax_desync_wird_fail_closed_verworfen() {
                 "{tag}: expected fail-closed tar desync rejection, got {err}"
             );
         }
-        let _ = fs::remove_dir_all(source.parent().unwrap());
     }
 }
 
@@ -1630,10 +1641,11 @@ fn s13_zweiter_durchgang_unwrapped_tar_error_bei_stream_limit() {
         &mut handle,
         &dest_canon,
         "GE-Proton11-5-x86_64",
-        512,
-        1,
+        ExtractLimits {
+            max_unpack_bytes: 512,
+            max_entries: 1,
+        },
         &CancelSignal::new(),
-        &mut || {},
         &mut |rename| rename(),
     )
     .unwrap_err();
@@ -1642,5 +1654,4 @@ fn s13_zweiter_durchgang_unwrapped_tar_error_bei_stream_limit() {
         "expected unwrapped stream size-limit-exceeded in second pass, got {err}"
     );
     assert_no_extract_leftovers(&destination);
-    let _ = fs::remove_dir_all(source.parent().unwrap());
 }

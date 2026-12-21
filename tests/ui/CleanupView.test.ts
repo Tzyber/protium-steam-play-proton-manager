@@ -2,7 +2,7 @@
 
 import { mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TrashEntry } from "../../src/core/trash";
 import type { OrphanEntry } from "../../src/core/types";
 import ConfirmDialogHost from "../../src/ui/components/ConfirmDialogHost.vue";
@@ -19,9 +19,22 @@ import {
   scanResult,
 } from "../support/factories";
 
+const mounted: { unmount: () => void }[] = [];
+
+function mountCleanup(options?: Parameters<typeof mount>[1]) {
+  const wrapper = mount(CleanupView, options);
+  mounted.push(wrapper);
+  return wrapper;
+}
+
 describe("CleanupView incomplete deletions", () => {
   beforeEach(() => {
     setActivePinia(createPinia());
+  });
+
+  afterEach(() => {
+    for (const wrapper of mounted.splice(0)) wrapper.unmount();
+    document.body.innerHTML = "";
   });
 
   it("zeigt exakte summen für listen, auswahl, steam-owned und papierkorb", async () => {
@@ -45,7 +58,7 @@ describe("CleanupView incomplete deletions", () => {
     store.trash = [trash(7, 65536), trash(8, 131072)];
     store.trashLibraries = [{ library: "/lib", dir: "/lib/trash", present: true, count: 2 }];
 
-    const wrapper = mount(CleanupView);
+    const wrapper = mountCleanup();
     await wrapper.vm.$nextTick();
 
     expect(wrapper.get("[data-testid='shader-total']").text()).toBe(
@@ -91,7 +104,7 @@ describe("CleanupView incomplete deletions", () => {
     store.orphans = orphans;
     const deleteAll = vi.spyOn(store, "deleteOrphansAll").mockResolvedValue(undefined);
 
-    const wrapper = mount(CleanupView);
+    const wrapper = mountCleanup();
     await wrapper.vm.$nextTick();
 
     const button = wrapper
@@ -114,7 +127,7 @@ describe("CleanupView incomplete deletions", () => {
     ];
     store.setOrphanScanError({ error: "größenmessung fehlgeschlagen" });
 
-    const wrapper = mount(CleanupView);
+    const wrapper = mountCleanup();
     await wrapper.vm.$nextTick();
     await wrapper.get("#cv-panel-shaders .row").trigger("click");
 
@@ -149,7 +162,7 @@ describe("CleanupView incomplete deletions", () => {
       moveToken,
     );
 
-    const wrapper = mount(CleanupView, { attachTo: document.body });
+    const wrapper = mountCleanup({ attachTo: document.body });
     const host = mount(ConfirmDialogHost, { attachTo: document.body });
     await wrapper.vm.$nextTick();
     const confirmButton = () =>
@@ -186,7 +199,7 @@ describe("CleanupView incomplete deletions", () => {
     store.trash = [trash(7, 8192), trash(8)];
     store.trashLibraries = [{ library: "/lib", dir: "/lib/trash", present: true, count: 2 }];
 
-    const wrapper = mount(CleanupView);
+    const wrapper = mountCleanup();
     await wrapper.vm.$nextTick();
 
     expect(wrapper.get("[data-testid='shader-total']").text()).toContain(
@@ -238,7 +251,7 @@ describe("CleanupView incomplete deletions", () => {
       },
     ];
 
-    const wrapper = mount(CleanupView);
+    const wrapper = mountCleanup();
     await wrapper.vm.$nextTick();
 
     expect(wrapper.get("[data-testid='shader-total']").text()).toContain(t("common.notMeasured"));
@@ -270,7 +283,7 @@ describe("CleanupView incomplete deletions", () => {
     const reservation = useConfirmStore().reserve();
     expect(reservation).not.toBeNull();
 
-    const wrapper = mount(CleanupView);
+    const wrapper = mountCleanup();
     await wrapper.vm.$nextTick();
     expect(
       wrapper
@@ -293,7 +306,7 @@ describe("CleanupView incomplete deletions", () => {
     store.trash = [makeTrashEntry({ appId: 2, sizeBytes: 1024 })];
     store.setTrashScanError(t("cleanup.trashUnreadable", { paths: "/lib" }));
 
-    const wrapper = mount(CleanupView);
+    const wrapper = mountCleanup();
     await wrapper.vm.$nextTick();
     await wrapper.get("#cv-tab-trash").trigger("click");
     // auswahl setzen: sonst wäre der eintragsknopf schon wegen leerer auswahl gesperrt
@@ -319,7 +332,7 @@ describe("CleanupView incomplete deletions", () => {
     store.trash = [makeTrashEntry({ appId: 2, sizeBytes: 1024 })];
     store.setTrashScanError(t("cleanup.trashUnreadable", { paths: "/lib" }));
 
-    const wrapper = mount(CleanupView);
+    const wrapper = mountCleanup();
     await wrapper.vm.$nextTick();
     await wrapper.get("#cv-tab-trash").trigger("click");
     const german = wrapper.get("[data-testid='trash-delete-blocked']").text();
@@ -347,7 +360,7 @@ describe("CleanupView incomplete deletions", () => {
       },
     ];
 
-    const wrapper = mount(CleanupView);
+    const wrapper = mountCleanup();
     await vi.waitFor(() => expect(wrapper.text()).toContain(t("cleanup.incompleteDeletionsTitle")));
 
     const text = wrapper.text();
@@ -368,7 +381,7 @@ describe("CleanupView incomplete deletions", () => {
     store.setOrphanError({ key: "errors.steamRunningCleanup" });
     store.blockedBySkipped = true;
 
-    const wrapper = mount(CleanupView);
+    const wrapper = mountCleanup();
     await wrapper.vm.$nextTick();
 
     expect(wrapper.text()).toContain(
@@ -391,7 +404,7 @@ describe("CleanupView incomplete deletions", () => {
       params: { paths: unreadablePath },
     });
 
-    const wrapper = mount(CleanupView);
+    const wrapper = mountCleanup();
     await wrapper.vm.$nextTick();
 
     const alerts = wrapper
@@ -415,7 +428,7 @@ describe("CleanupView incomplete deletions", () => {
       calls.push("trash");
     });
 
-    mount(CleanupView);
+    mountCleanup();
     await settleView();
     expect(store.error).toBeNull();
     expect(calls).toEqual([]);
@@ -464,7 +477,7 @@ describe("CleanupView incomplete deletions", () => {
       calls.push("trash");
     });
 
-    mount(CleanupView);
+    mountCleanup();
     await vi.waitFor(() => expect(calls).toEqual(["orphans", "trash"]));
 
     scan.scanGeneration = 2;
@@ -514,10 +527,14 @@ describe("CleanupView incomplete deletions", () => {
     store.orphans = orphans;
     store.trash = trash;
 
-    const wrapper = mount(CleanupView);
+    const wrapper = mountCleanup({ attachTo: document.body });
     await settleView();
 
     expect(wrapper.get(`#cv-tab-${expected}`).attributes("aria-selected")).toBe("true");
+    for (const panel of ["shaders", "prefixes", "trash"] as const) {
+      expect(wrapper.get(`#cv-panel-${panel}`).isVisible()).toBe(panel === expected);
+    }
+    wrapper.unmount();
   });
 
   it("wechselt nach einem rescan auf den prefix-tab, wenn der shadercache leer wird", async () => {
@@ -530,10 +547,12 @@ describe("CleanupView incomplete deletions", () => {
     scan.result = scanResult({ steamRoot: "/lib", libraries: ["/lib"] });
     store.orphans = [makeOrphan(1, "shadercache"), makeOrphan(2, "compatdata")];
 
-    const wrapper = mount(CleanupView);
+    const wrapper = mountCleanup({ attachTo: document.body });
     await settleView();
     // der mount-scan findet shader-caches: der shadertab bleibt stehen
     expect(wrapper.get("#cv-tab-shaders").attributes("aria-selected")).toBe("true");
+    expect(wrapper.get("#cv-panel-shaders").isVisible()).toBe(true);
+    expect(wrapper.get("#cv-panel-prefixes").isVisible()).toBe(false);
 
     // rescan: der shadercache ist danach leer, compatdata bleibt bestehen
     scan.scanGeneration = 2;
@@ -546,6 +565,9 @@ describe("CleanupView incomplete deletions", () => {
     await vi.waitFor(() =>
       expect(wrapper.get("#cv-tab-prefixes").attributes("aria-selected")).toBe("true"),
     );
+    expect(wrapper.get("#cv-panel-prefixes").isVisible()).toBe(true);
+    expect(wrapper.get("#cv-panel-shaders").isVisible()).toBe(false);
+    wrapper.unmount();
   });
 
   it("wechselt vom leeren prefix-tab auf trash, wenn nach dem rescan nur trash gefüllt ist", async () => {
@@ -559,9 +581,11 @@ describe("CleanupView incomplete deletions", () => {
     store.orphans = [makeOrphan(1, "compatdata")];
     store.trash = [makeTrashEntry({ appId: 2, sizeBytes: 1024 })];
 
-    const wrapper = mount(CleanupView);
+    const wrapper = mountCleanup({ attachTo: document.body });
     await settleView();
     expect(wrapper.get("#cv-tab-prefixes").attributes("aria-selected")).toBe("true");
+    expect(wrapper.get("#cv-panel-prefixes").isVisible()).toBe(true);
+    expect(wrapper.get("#cv-panel-trash").isVisible()).toBe(false);
 
     scan.scanGeneration = 2;
     scan.status = "scanning";
@@ -574,6 +598,9 @@ describe("CleanupView incomplete deletions", () => {
     await vi.waitFor(() =>
       expect(wrapper.get("#cv-tab-trash").attributes("aria-selected")).toBe("true"),
     );
+    expect(wrapper.get("#cv-panel-trash").isVisible()).toBe(true);
+    expect(wrapper.get("#cv-panel-prefixes").isVisible()).toBe(false);
+    wrapper.unmount();
   });
 
   it("leert den cleanup-stand bei einem fehlerstatus", async () => {
@@ -584,7 +611,7 @@ describe("CleanupView incomplete deletions", () => {
     store.orphans = [makeOrphan(1, "shadercache")];
     store.trash = [makeTrashEntry({ appId: 2, sizeBytes: 1024 })];
 
-    mount(CleanupView);
+    mountCleanup();
     await settleView();
 
     expect(store.orphans).toEqual([]);
@@ -605,10 +632,13 @@ describe("CleanupView incomplete deletions", () => {
     store.orphans = [makeOrphan(1, "compatdata")];
     store.trash = [makeTrashEntry({ appId: 2, sizeBytes: 1024 })];
 
-    const wrapper = mount(CleanupView);
+    const wrapper = mountCleanup({ attachTo: document.body });
     await settleView();
     expect(wrapper.get("#cv-tab-prefixes").attributes("aria-selected")).toBe("true");
+    expect(wrapper.get("#cv-panel-prefixes").isVisible()).toBe(true);
     await wrapper.get("#cv-tab-trash").trigger("click");
+    expect(wrapper.get("#cv-panel-trash").isVisible()).toBe(true);
+    expect(wrapper.get("#cv-panel-prefixes").isVisible()).toBe(false);
 
     scan.scanGeneration = 2;
     scan.status = "scanning";
@@ -621,5 +651,8 @@ describe("CleanupView incomplete deletions", () => {
     await vi.waitFor(() => expect(calls).toEqual(["trash", "trash"]));
     await settleView();
     expect(wrapper.get("#cv-tab-trash").attributes("aria-selected")).toBe("true");
+    expect(wrapper.get("#cv-panel-trash").isVisible()).toBe(true);
+    expect(wrapper.get("#cv-panel-prefixes").isVisible()).toBe(false);
+    wrapper.unmount();
   });
 });

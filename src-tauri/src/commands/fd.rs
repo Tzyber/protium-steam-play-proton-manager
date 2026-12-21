@@ -5,8 +5,6 @@
 // Write-Gate-Modul fachlich schmal. Alle Helfer sind
 // Linux-no-follow-Deskriptor-Ketten (Linux-only-Build).
 
-#![cfg(target_os = "linux")]
-
 use std::ffi::CString;
 use std::ffi::OsStr;
 use std::fs;
@@ -29,6 +27,8 @@ const O_DIRECTORY: i32 = libc::O_DIRECTORY;
 const O_NOFOLLOW: i32 = libc::O_NOFOLLOW;
 const O_CLOEXEC: i32 = libc::O_CLOEXEC;
 const O_PATH: i32 = libc::O_PATH;
+// renameat2-flag: kein überschreiben des ziels (RENAME_NOREPLACE).
+pub(super) const RENAME_NOREPLACE_FLAG: u32 = 1;
 
 pub(super) fn component_name(component: &OsStr) -> io::Result<CString> {
     CString::new(component.as_bytes())
@@ -49,6 +49,34 @@ pub(super) fn open_dir_at(parent_fd: RawFd, component: &OsStr) -> io::Result<Own
         return Err(io::Error::last_os_error());
     }
     Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+}
+
+pub(super) fn open_delete_child_handle(
+    parent: &fs::File,
+    name: &OsStr,
+) -> Result<fs::File, errcode::AppError> {
+    // ein NUL ist in einem POSIX-namen unmöglich; der name kann dann keinen ort
+    // bezeichnen. blocked-location statt invalid-value, weil letzteres einen
+    // syntaktisch falschen eingabewert meint, nicht einen defekten bindungsnamen.
+    let name = CString::new(name.as_bytes()).map_err(|_| {
+        errcode::AppError::with_detail(errcode::BLOCKED_LOCATION, "delete target name contains NUL")
+    })?;
+    let raw = unsafe {
+        libc::openat(
+            parent.as_raw_fd(),
+            name.as_ptr(),
+            O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW,
+        )
+    };
+    if raw < 0 {
+        return Err(errcode::AppError::with_detail(
+            errcode::UNREADABLE,
+            std::io::Error::last_os_error(),
+        ));
+    }
+    let handle = fs::File::from(unsafe { OwnedFd::from_raw_fd(raw) });
+    let _ = crate::commands::delete_ops::delete_handle_identity(&handle)?;
+    Ok(handle)
 }
 
 /// fsync auf einem bereits geöffneten Deskriptor. Ein pfadbasiertes
@@ -312,6 +340,28 @@ pub(super) fn open_file_at(parent_fd: RawFd, name: &OsStr) -> io::Result<std::fs
     Ok(unsafe { std::fs::File::from_raw_fd(fd) })
 }
 
+pub(super) fn open_anonymous_at(directory: &fs::File) -> io::Result<fs::File> {
+    let anonymous_raw = unsafe {
+        libc::openat(
+            directory.as_raw_fd(),
+            c".".as_ptr(),
+            libc::O_TMPFILE | libc::O_RDWR | libc::O_CLOEXEC,
+            0o600,
+        )
+    };
+    if anonymous_raw < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let file = unsafe { fs::File::from(OwnedFd::from_raw_fd(anonymous_raw)) };
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "anonymous download is not a regular file",
+        ));
+    }
+    Ok(file)
+}
+
 /// Öffnet `steamapps` relativ zu einem gebundenen Library-Deskriptor. Der
 /// Fehler geht unverändert zurück; die Aufrufer behalten ihr eigenes Mapping
 /// (Anlege- und Lesepfad bewerten `ENOENT`/`ENOTDIR` verschieden).
@@ -507,26 +557,83 @@ pub(super) fn hex_lower(bytes: &[u8]) -> String {
     hex
 }
 
+pub(super) fn renameat2_no_replace(
+    source_dir: &fs::File,
+    source_name: &OsStr,
+    target_dir: &fs::File,
+    target_name: &OsStr,
+) -> Result<(), std::io::Error> {
+    let source_name = component_name(source_name)?;
+    let target_name = component_name(target_name)?;
+    #[cfg(test)]
+    if let Some(errno) = RENAME_PROBE.with(|slot| *slot.borrow()) {
+        return Err(std::io::Error::from_raw_os_error(errno));
+    }
+    let result = unsafe {
+        libc::syscall(
+            libc::SYS_renameat2,
+            source_dir.as_raw_fd(),
+            source_name.as_ptr(),
+            target_dir.as_raw_fd(),
+            target_name.as_ptr(),
+            RENAME_NOREPLACE_FLAG,
+        )
+    };
+    if result < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+thread_local! {
+    static RENAME_PROBE: std::cell::RefCell<Option<i32>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub(super) struct RenameProbeGuard;
+
+#[cfg(test)]
+impl Drop for RenameProbeGuard {
+    fn drop(&mut self) {
+        RENAME_PROBE.with(|slot| {
+            slot.borrow_mut().take();
+        });
+    }
+}
+
+#[cfg(test)]
+pub(super) fn set_rename_probe(errno: i32) -> RenameProbeGuard {
+    RENAME_PROBE.with(|slot| {
+        *slot.borrow_mut() = Some(errno);
+    });
+    RenameProbeGuard
+}
+
 #[cfg(test)]
 mod tests {
     // quelltext-statischer beleg fuer r-07/r-13: die stat-open-fstat-bindekette
     // lebt nur in dieser datei. Ein `open_absolute_dir(` und `fd_identity(` im
     // selben aufrufer wäre die alte duplizierung. Die testdateien liegen in
     // eigenen `*_tests.rs`, der hier gelesene text ist also produktion.
-    const CALLER_SOURCES: [(&str, &str); 15] = [
+    const CALLER_SOURCES: [(&str, &str); 19] = [
         ("compat_auth.rs", include_str!("compat_auth.rs")),
         ("prefix.rs", include_str!("prefix.rs")),
+        ("prefix_batch.rs", include_str!("prefix_batch.rs")),
         ("prefix_meta.rs", include_str!("prefix_meta.rs")),
         ("orphan_saves.rs", include_str!("orphan_saves.rs")),
         ("delete_ops.rs", include_str!("delete_ops.rs")),
         ("delete_claim.rs", include_str!("delete_claim.rs")),
         ("delete_inspect.rs", include_str!("delete_inspect.rs")),
         ("delete_usage.rs", include_str!("delete_usage.rs")),
+        ("download.rs", include_str!("download.rs")),
         ("environment_io.rs", include_str!("environment_io.rs")),
+        ("extract.rs", include_str!("extract.rs")),
         ("ge_install.rs", include_str!("ge_install.rs")),
         ("manifest.rs", include_str!("manifest.rs")),
         ("measure.rs", include_str!("measure.rs")),
         ("steam.rs", include_str!("steam.rs")),
+        ("steam_backups.rs", include_str!("steam_backups.rs")),
         ("trash_restore.rs", include_str!("trash_restore.rs")),
         ("write_gate.rs", include_str!("write_gate.rs")),
     ];
@@ -560,8 +667,50 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn syscall_wrapper_leben_nur_in_fd_rs() {
+        let commands_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/commands");
+        let mut visited = 0usize;
+        let mut offenders = Vec::new();
+        for entry in std::fs::read_dir(&commands_dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().and_then(std::ffi::OsStr::to_str) != Some("rs") {
+                continue;
+            }
+            let file_name = path.file_name().unwrap().to_string_lossy().into_owned();
+            if file_name == "fd.rs"
+                || file_name.ends_with("_tests.rs")
+                || file_name == "test_util.rs"
+            {
+                continue;
+            }
+            visited += 1;
+            let text = std::fs::read_to_string(&path).unwrap();
+            let has_test_module = text.contains("\n#[cfg(test)]\n#[path =")
+                || text.contains("\n#[cfg(test)]\nmod tests {");
+            let production = if has_test_module {
+                crate::commands::test_util::production_source(&text)
+            } else {
+                text.as_str()
+            };
+            for needle in ["libc::openat(", "libc::SYS_renameat2", "libc::open("] {
+                if production.contains(needle) {
+                    offenders.push((file_name.clone(), needle));
+                }
+            }
+        }
+        assert!(
+            visited >= 30,
+            "erwartet alle Command-Module, besucht: {visited}"
+        );
+        assert!(
+            offenders.is_empty(),
+            "rohe syscall-wrapper außerhalb von fd.rs gefunden: {offenders:?}"
+        );
+    }
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 #[path = "fd_tests.rs"]
 mod fd_tests;

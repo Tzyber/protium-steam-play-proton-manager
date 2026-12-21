@@ -2,15 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { DELETE_CLAIM_PREFIX } from "../../src/core/cleanup.js";
 import { EXTRACT_TEMP_PREFIX, listCompatTools } from "../../src/core/compat.js";
 import { recomputeToolUsedBy } from "../../src/core/compatTools.js";
-import type {
-  DirEntry,
-  DirectorySize,
-  FileSystem,
-  PathIdentity,
-  System,
-} from "../../src/core/ports.js";
-
-import { MOCK_TOKEN_TTL_MS } from "../support/mockTokenTtl";
+import type { DirEntry, DirectorySize, FileSystem } from "../../src/core/ports.js";
 
 describe("recomputeToolUsedBy", () => {
   it("rechnet usedBy aus dem spielstand neu (wechsel + entfernen)", () => {
@@ -99,7 +91,7 @@ describe("listCompatTools", () => {
             ? { status: "measured", sizeBytes: 12 }
             : { status: "missing" },
       ),
-    } as unknown as System;
+    };
 
     const result = await listCompatTools(fs, system, "/fake/steam", new Map(), new Set());
 
@@ -141,69 +133,9 @@ describe("listCompatTools", () => {
       readDir: vi.fn(async () => entries),
     };
 
-    const pi: PathIdentity = { realpath: "/compat", dev: "1", ino: "1" };
-
-    const system: System = {
-      geTargetArch: vi.fn(async () => "x86_64" as const),
-      discoverSteamEnvironment: vi.fn(async () => ({
-        generation: 1,
-        steamRoot: "/fake/steam",
-        libraries: ["/fake/steam"],
-        unavailableLibraries: [],
-        systemCompatDirs: [],
-        unavailableSystemCompatDirs: [],
-      })),
-      listTrashEntries: vi.fn(async (library: string) => ({
-        dir: `${library}/steamapps/.protium-trash`,
-        present: false,
-        entries: [],
-      })),
-      restoreTrashEntry: vi.fn(async (library: string, entryName: string) => ({
-        restoredPath: `${library}/steamapps/compatdata/${entryName.split("_")[1] ?? "0"}`,
-        appId: Number(entryName.split("_")[1] ?? 0),
-      })),
-      isSteamRunning: vi.fn(async () => false),
+    const system = {
+      pathIdentity: vi.fn(async () => ({ realpath: "/compat", dev: "1", ino: "1" })),
       dirSize: vi.fn(async () => ({ status: "measured" as const, sizeBytes: 0 })),
-      batchDirSizes: vi.fn(async (paths: string[]) =>
-        Object.fromEntries(
-          paths.map((path) => [path, { status: "measured" as const, sizeBytes: 0 }]),
-        ),
-      ),
-      pathIdentity: vi.fn(async () => pi),
-      installGeProton: vi.fn(async () => "verified" as const),
-      cancelDownload: vi.fn(async () => {}),
-      onDownloadProgress: async () => () => {},
-      onInstallPhase: async () => () => {},
-      saveLaunchOptions: vi.fn(async () => "written" as const),
-      saveCompatTool: vi.fn(async () => "written" as const),
-      saveGlobalDefaultCompatTool: vi.fn(async () => "written" as const),
-      saveCompatToolsBulk: vi.fn(async () => "written" as const),
-      saveLaunchOptionsBulk: vi.fn(async () => "written" as const),
-      prepareDelete: vi.fn(async () => ({
-        token: "tok",
-        expiresAt: Date.now() + MOCK_TOKEN_TTL_MS,
-        targetType: "compatTool" as const,
-        targetPath: "/path",
-        consequences: [],
-      })),
-      executeDelete: vi.fn(async () => ({ deletedPath: "/path" })),
-      cancelDelete: vi.fn(async () => {}),
-      openExternal: vi.fn(async () => {}),
-      launchGame: vi.fn(async () => {}),
-      openPrefixFolder: vi.fn(async () => {}),
-      readPrefixVersions: vi.fn(async () => []),
-      inspectOrphanSaves: vi.fn(async () => []),
-      listConfigBackups: vi.fn(async () => []),
-      readConfigBackupValues: vi.fn(async () => ({
-        kind: "config" as const,
-        globalDefault: null,
-        compatMappings: {},
-      })),
-      openBackupsFolder: vi.fn(async () => {}),
-      logDiagnostic: vi.fn(async () => {}),
-      appVersion: vi.fn(async () => "0.0.0-test"),
-      readLogTail: vi.fn(async () => ""),
-      openLogsFolder: vi.fn(async () => {}),
     };
 
     const result = await listCompatTools(fs, system, "/fake/steam", new Map(), new Set());
@@ -248,7 +180,7 @@ describe("listCompatTools", () => {
     const system = {
       pathIdentity: vi.fn(async () => ({ realpath: "/compat", dev: "1", ino: "1" })),
       dirSize: vi.fn(async () => ({ status: "measured" as const, sizeBytes: 12 })),
-    } as unknown as System;
+    };
 
     // zwei kandidatenpfade (user + system), dieselbe kanonische identität: nur
     // der erste wird gelesen, der zweite ist ein symlink-duplikat.
@@ -270,7 +202,8 @@ describe("listCompatTools", () => {
     };
     const system = {
       pathIdentity: vi.fn(async () => ({ realpath: "/compat", dev: "1", ino: "1" })),
-    } as unknown as System;
+      dirSize: vi.fn(async () => ({ status: "measured" as const, sizeBytes: 0 })),
+    };
 
     const result = await listCompatTools(fs, system, "/fake/steam", new Map(), new Set());
 
@@ -293,7 +226,8 @@ describe("listCompatTools", () => {
         // tauri rejectet mit einem rohen string, kein Error-objekt
         throw "unreadable: path identity denied";
       }),
-    } as unknown as System;
+      dirSize: vi.fn(async () => ({ status: "measured" as const, sizeBytes: 0 })),
+    };
 
     const result = await listCompatTools(fs, system, "/fake/steam", new Map(), new Set());
 
@@ -321,7 +255,8 @@ describe("listCompatTools", () => {
     };
     const system = {
       pathIdentity: vi.fn(async () => ({ realpath: "/compat", dev: "1", ino: "1" })),
-    } as unknown as System;
+      dirSize: vi.fn(async () => ({ status: "measured" as const, sizeBytes: 0 })),
+    };
 
     const result = await listCompatTools(fs, system, "/fake/steam", new Map(), new Set());
 
@@ -361,7 +296,7 @@ describe("listCompatTools", () => {
     const system = {
       pathIdentity: vi.fn(async () => ({ realpath: "/compat", dev: "1", ino: "1" })),
       dirSize: vi.fn(async () => ({ status: "measured" as const, sizeBytes: 12 })),
-    } as unknown as System;
+    };
 
     const result = await listCompatTools(fs, system, "/fake/steam", new Map(), new Set());
 
@@ -405,7 +340,7 @@ describe("listCompatTools", () => {
       dirSize: vi.fn(async () => {
         throw new Error("size denied");
       }),
-    } as unknown as System;
+    };
 
     const first = await listCompatTools(fs, system, "/fake/steam", new Map(), new Set());
     expect(first.counts).toEqual({ read: 0, failed: 1 });
@@ -464,7 +399,7 @@ describe("listCompatTools", () => {
     const system = {
       pathIdentity: vi.fn(async () => ({ realpath: "/compat", dev: "1", ino: "1" })),
       dirSize: vi.fn(async () => ({ status: "measured" as const, sizeBytes: 12 })),
-    } as unknown as System;
+    };
     // mapping-werte stammen aus config.vdf und nennen den internen namen;
     // "Folder" kann dort nicht stehen, weil spiele-compatTool sonst auf kein
     // installiertes tool zeigt.
@@ -500,7 +435,7 @@ describe("listCompatTools", () => {
     const system = {
       pathIdentity: vi.fn(async () => ({ realpath: "/compat", dev: "1", ino: "1" })),
       dirSize: vi.fn(async () => ({ status: "measured" as const, sizeBytes: 12 })),
-    } as unknown as System;
+    };
 
     const result = await listCompatTools(fs, system, "/steam", new Map(), new Set());
 
@@ -539,7 +474,7 @@ describe("listCompatTools", () => {
         return { realpath: dir, dev: "1", ino: String(identityCount) };
       }),
       dirSize: vi.fn(async () => ({ status: "measured" as const, sizeBytes: 512 })),
-    } as unknown as System;
+    };
 
     const mapping = new Map([
       [620, "no-vdf"],
@@ -632,7 +567,7 @@ describe("listCompatTools", () => {
       const system = {
         pathIdentity: vi.fn(async () => ({ realpath: toolsDir, dev: "1", ino: "1" })),
         dirSize,
-      } as unknown as System;
+      };
 
       const result = await listCompatTools(fs, system, steamRoot, new Map(), new Set());
       return { result, dirSize };
@@ -700,7 +635,7 @@ describe("listCompatTools", () => {
         // würde nie gelesen.
         pathIdentity: vi.fn(async (dir: string) => ({ realpath: dir, dev: "1", ino: dir })),
         dirSize,
-      } as unknown as System;
+      };
 
       const result = await listCompatTools(fs, system, steamRoot, new Map(), new Set(), [
         systemDir,
@@ -771,7 +706,7 @@ describe("listCompatTools", () => {
       const system = {
         pathIdentity: vi.fn(async () => ({ realpath: toolsDir, dev: "1", ino: "1" })),
         dirSize,
-      } as unknown as System;
+      };
 
       const result = await listCompatTools(fs, system, steamRoot, new Map(), new Set());
       return { result, dirSize };
@@ -826,8 +761,8 @@ describe("Zuordnungsanalyse aus vorhandenen Scan-Fakten", () => {
         dev: "1",
         ino: "1",
       })),
-      dirSize: vi.fn(async () => ({ status: "measured", sizeBytes: 1024 })),
-    } as unknown as System;
+      dirSize: vi.fn(async () => ({ status: "measured" as const, sizeBytes: 1024 })),
+    };
     const mapping = new Map([
       [0, name],
       [620, name],

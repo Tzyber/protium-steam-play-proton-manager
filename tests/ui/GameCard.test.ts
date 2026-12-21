@@ -6,9 +6,10 @@ import type { Game } from "../../src/core/types";
 
 const coverState = vi.hoisted(() => ({ src: null as string | null }));
 
-vi.mock("../../src/ui/stores/uiStore", () => ({
-  useUiStore: () => ({ openGame: vi.fn() }),
-}));
+vi.mock("../../src/ui/stores/uiStore", async () => {
+  const { createUiStoreStub } = await import("../support/uiStoreStub");
+  return { useUiStore: () => createUiStoreStub() };
+});
 vi.mock("../../src/ui/composables/useCover", () => ({
   useCover: () => ({ src: coverState.src, onError: vi.fn() }),
 }));

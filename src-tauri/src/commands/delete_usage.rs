@@ -8,23 +8,17 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-#[cfg(target_os = "linux")]
 use std::os::fd::{AsRawFd, OwnedFd};
 
-#[cfg(target_os = "linux")]
 use crate::commands::compat_auth::open_external_library_fd_with_hook;
 use crate::commands::errcode;
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 use crate::commands::fd::open_bound_root_fd;
-#[cfg(target_os = "linux")]
 use crate::commands::fd::{open_dir_at, open_file_at, open_steamapps_fd};
-#[cfg(target_os = "linux")]
 use crate::commands::manifest::{read_app_manifest_with_hook, ManifestStage};
 use crate::commands::shortcuts_bin::parse_binary_shortcut_ids;
-#[cfg(target_os = "linux")]
 use crate::commands::steam_layout;
 
-#[cfg(target_os = "linux")]
 use crate::commands::delete_inspect::DeleteReadStage;
 use crate::commands::vdf_patch;
 
@@ -40,7 +34,6 @@ const MAX_DELETE_CONFIG_BYTES: u64 = crate::commands::scope::MAX_VDF_READ_BYTES;
 
 /// Gedeckelter Read mit Testhaken vor dem Lesen. Die Längen- und Limitprüfung
 /// liegt in `fd::read_fd_bytes`, damit es nur eine Cap-Read-Stelle gibt.
-#[cfg(target_os = "linux")]
 fn read_fd_text_with_hook<F>(
     file: &mut std::fs::File,
     label: &str,
@@ -55,7 +48,6 @@ where
     String::from_utf8(bytes).map_err(|error| errcode::AppError::read_error(label, &error))
 }
 
-#[cfg(target_os = "linux")]
 fn read_fd_bytes_with_hook<F>(
     file: &mut std::fs::File,
     label: &str,
@@ -80,7 +72,6 @@ fn is_app_installed_in_libraries(
     is_app_installed_in_libraries_linux_with_hook(libraries, app_id, &mut no_hook)
 }
 
-#[cfg(target_os = "linux")]
 pub(super) fn is_app_installed_in_libraries_linux_with_hook<F>(
     libraries: &[PathBuf],
     app_id: u32,
@@ -201,7 +192,6 @@ fn read_all_shortcut_app_ids(steam_root: &Path) -> Result<HashSet<u32>, errcode:
 /// `Ok(None)` heisst "dieser Eintrag trägt nichts bei" (kein Verzeichnis, kein
 /// Account-Name, kein `config`, keine `shortcuts.vdf`); alles andere bleibt
 /// fail-closed.
-#[cfg(target_os = "linux")]
 fn shortcut_ids_for_account<F>(
     userdata_fd: &OwnedFd,
     entry: &fs::DirEntry,
@@ -288,7 +278,6 @@ where
     Ok(Some(ids))
 }
 
-#[cfg(target_os = "linux")]
 pub(super) fn read_all_shortcut_app_ids_linux_with_hook<F>(
     steam_root_fd: &OwnedFd,
     hook: &mut F,
@@ -351,7 +340,6 @@ fn find_apps_using_compat_tool(
 /// Löst eine Schlüsselkette (`base`) im Tokenstrom bis zu ihrem Block auf.
 /// `None` heisst "fehlt" oder "endet auf einem Blatt"; für den Aufrufer ist
 /// beides dasselbe: dieser Pfad trägt keine Zuordnungen.
-#[cfg(target_os = "linux")]
 fn find_block(
     tokens: &[vdf_patch::Token],
     base: &[&str],
@@ -372,7 +360,6 @@ fn find_block(
 /// Sammelt die AppIDs eines Zuordnungsblocks, deren `name` in `tool_names`
 /// liegt. `"0"` ist Steams globale Standard-Zuordnung, kein Spiel: sie landet
 /// nicht in `affected_apps`, sondern setzt `global_default`.
-#[cfg(target_os = "linux")]
 fn collect_tool_apps(
     tokens: &[vdf_patch::Token],
     from: usize,
@@ -423,7 +410,6 @@ fn collect_tool_apps(
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
 pub(super) fn find_apps_using_compat_tool_linux_with_hook<F>(
     steam_root_fd: &OwnedFd,
     tool_names: &[&str],

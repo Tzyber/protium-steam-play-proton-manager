@@ -348,9 +348,10 @@ describe("a11y Gate: Dialoge und Live-Regionen", () => {
       "components/GameDetailDrawer.vue": [".drawer"],
       "components/NotificationToast.vue": [".note.toast"],
       "components/ScanCoveragePanel.vue": [".coverage"],
+      "components/TabList.vue": [".tab"],
       "components/TierBadge.vue": [".tier"],
       "views/LibraryView.vue": [".right"],
-      "views/ProtonManagerView.vue": [".update", ".row", ".rm-lock", ".tab"],
+      "views/ProtonManagerView.vue": [".update", ".row", ".rm-lock"],
     };
 
     const filesWithSrOnly = vueFiles

@@ -8,16 +8,17 @@ use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 
 use crate::commands::delete_claim::{claim_delete_target, ClaimRestoreGuard};
-#[cfg(target_os = "linux")]
 use crate::commands::delete_claim::{
     remove_claimed_tree_linux, restore_or_write_uncertain, verify_claimed_tree_no_crossdev,
     ClaimedDeleteTarget,
 };
-use crate::commands::delete_inspect::inspect_deletion_target;
-use crate::commands::delete_inspect::{DeleteConsequence, DeleteTargetType, DeletionInspection};
+use crate::commands::delete_inspect::{
+    DeleteConsequence, DeleteTargetSpec, DeleteTargetType, DeletionInspection, TrashEntryKind,
+};
 use crate::commands::errcode;
-#[cfg(target_os = "linux")]
-use crate::commands::fd::{component_name, DirEntryKind, FdIdentity};
+use crate::commands::fd::{
+    open_delete_child_handle, renameat2_no_replace, DirEntryKind, FdIdentity,
+};
 use crate::commands::scope::{EnvironmentSnapshot, EnvironmentState};
 use crate::commands::steam_layout::TRASH_DIR_NAME;
 
@@ -29,8 +30,6 @@ fn now_ms() -> Result<u64, errcode::AppError> {
     crate::commands::path::unix_millis()
 }
 
-/// renameat2-flag: kein überschreiben des ziels (RENAME_NOREPLACE).
-const RENAME_NOREPLACE_FLAG: u32 = 1;
 pub const MAX_PENDING_DELETES: usize = 32;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -63,7 +62,7 @@ pub struct DeleteResult {
 pub struct PendingDelete {
     pub created_at: u64,
     pub expires_at: u64,
-    pub target_type: DeleteTargetType,
+    pub target: DeleteTargetSpec,
     pub target_path: String,
     pub canonical_path: PathBuf,
     pub steam_root: PathBuf,
@@ -76,6 +75,12 @@ pub struct PendingDelete {
     pub parent_handle: Option<fs::File>,
     pub target_name: Option<OsString>,
     pub consequences: Vec<DeleteConsequence>,
+}
+
+impl PendingDelete {
+    pub(crate) fn target_type(&self) -> DeleteTargetType {
+        self.target.target_type()
+    }
 }
 
 #[derive(Default, Clone)]
@@ -94,7 +99,6 @@ pub(super) fn generate_os_random_128() -> Result<String, errcode::AppError> {
     Ok(crate::commands::fd::hex_lower(&bytes))
 }
 
-#[cfg(target_os = "linux")]
 fn open_delete_target_handle(path: &Path) -> Result<fs::File, errcode::AppError> {
     // r-13: dieselbe no-follow-open-kette wie fd::open_absolute_dir statt eines
     // zweiten handgeschriebenen libc::open. Der fehlerfall bleibt unreadable.
@@ -121,7 +125,6 @@ fn open_delete_target_handle(path: &Path) -> Result<fs::File, errcode::AppError>
 /// Fenster, in dem ein ausgetauschter Parent den Papierkorb außerhalb der
 /// autorisierten Library anlegen könnte; `hook` ist der Testhaken in genau
 /// diesem Bindefenster.
-#[cfg(target_os = "linux")]
 fn open_trash_dir<F>(library: &Path, hook: &mut F) -> Result<fs::File, errcode::AppError>
 where
     F: FnMut() + ?Sized,
@@ -189,7 +192,6 @@ impl TrashListingHandle {
     /// Nachprüfung nach dem Lesen: der Deskriptor muss noch auf den
     /// Referenzpfad zeigen, sonst nennt `dir` einen anderen Ort als die
     /// gelesenen Einträge.
-    #[cfg(target_os = "linux")]
     pub(super) fn recheck_after_read(&self) -> Result<(), errcode::AppError> {
         let Some(file) = self.file.as_ref() else {
             return Ok(());
@@ -208,7 +210,6 @@ impl TrashListingHandle {
 
 /// Belegte Abwesenheit bleibt ein blankes `not-found`; jeder andere io-Fehler
 /// trägt Code und Detail (n-01).
-#[cfg(target_os = "linux")]
 fn listing_io_error(error: std::io::Error) -> errcode::AppError {
     if error.kind() == std::io::ErrorKind::NotFound {
         errcode::AppError::new(errcode::NOT_FOUND)
@@ -226,7 +227,6 @@ pub(super) fn open_trash_dir_for_listing(
     open_trash_dir_for_listing_with_hook(library, &mut |_| {})
 }
 
-#[cfg(target_os = "linux")]
 pub(super) fn open_trash_dir_for_listing_with_hook(
     library: &Path,
     hook: &mut dyn FnMut(TrashListingStage),
@@ -314,7 +314,6 @@ pub(super) fn open_trash_dir_for_listing_with_hook(
         reference_dir,
     })
 }
-#[cfg(target_os = "linux")]
 pub(super) fn delete_handle_identity(handle: &fs::File) -> Result<FdIdentity, errcode::AppError> {
     let metadata = handle.metadata().map_err(|error| {
         errcode::AppError::with_detail(
@@ -328,63 +327,159 @@ pub(super) fn delete_handle_identity(handle: &fs::File) -> Result<FdIdentity, er
     Ok(FdIdentity::of(&metadata))
 }
 
-#[cfg(target_os = "linux")]
-pub(super) fn open_delete_child_handle(
-    parent: &fs::File,
-    name: &OsStr,
-) -> Result<fs::File, errcode::AppError> {
-    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-    use std::os::unix::ffi::OsStrExt;
-
-    // ein NUL ist in einem POSIX-namen unmöglich; der name kann dann keinen ort
-    // bezeichnen. blocked-location statt invalid-value, weil letzteres einen
-    // syntaktisch falschen eingabewert meint, nicht einen defekten bindungsnamen.
-    let name = std::ffi::CString::new(name.as_bytes()).map_err(|_| {
-        errcode::AppError::with_detail(errcode::BLOCKED_LOCATION, "delete target name contains NUL")
-    })?;
-    let raw = unsafe {
-        libc::openat(
-            parent.as_raw_fd(),
-            name.as_ptr(),
-            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC | libc::O_NOFOLLOW,
-        )
-    };
-    if raw < 0 {
-        return Err(errcode::AppError::with_detail(
-            errcode::UNREADABLE,
-            std::io::Error::last_os_error(),
-        ));
-    }
-    let handle = fs::File::from(unsafe { OwnedFd::from_raw_fd(raw) });
-    let _ = delete_handle_identity(&handle)?;
-    Ok(handle)
-}
+#[cfg(test)]
+type BeforeClaimProbe = Box<dyn FnMut()>;
+#[cfg(test)]
+type AfterClaimProbe = Box<dyn FnMut()>;
+#[cfg(test)]
+type PrecheckProbe = Box<dyn FnMut(&fs::File) -> Result<(), errcode::AppError>>;
+#[cfg(test)]
+type RemoveTreeProbe = Box<dyn FnMut(&ClaimedDeleteTarget, &fs::File) -> std::io::Result<()>>;
 
 #[cfg(test)]
 thread_local! {
-    static RENAME_PROBE: std::cell::RefCell<Option<i32>> = const { std::cell::RefCell::new(None) };
-    static TRASH_DEV_PROBE: std::cell::RefCell<Option<TrashDevProbeValues>> =
+    static DELETE_BEFORE_CLAIM_PROBE: std::cell::RefCell<Option<BeforeClaimProbe>> =
+        const { std::cell::RefCell::new(None) };
+    static DELETE_AFTER_CLAIM_PROBE: std::cell::RefCell<Option<AfterClaimProbe>> =
+        const { std::cell::RefCell::new(None) };
+    static DELETE_PRECHECK_PROBE: std::cell::RefCell<Option<PrecheckProbe>> =
+        const { std::cell::RefCell::new(None) };
+    static DELETE_REMOVE_TREE_PROBE: std::cell::RefCell<Option<RemoveTreeProbe>> =
         const { std::cell::RefCell::new(None) };
 }
 
 #[cfg(test)]
-pub(super) struct RenameProbeGuard;
+pub(super) struct DeleteBeforeClaimProbeGuard;
 
 #[cfg(test)]
-impl Drop for RenameProbeGuard {
+impl Drop for DeleteBeforeClaimProbeGuard {
     fn drop(&mut self) {
-        RENAME_PROBE.with(|slot| {
+        DELETE_BEFORE_CLAIM_PROBE.with(|slot| {
             slot.borrow_mut().take();
         });
     }
 }
 
 #[cfg(test)]
-pub(super) fn set_rename_probe(errno: i32) -> RenameProbeGuard {
-    RENAME_PROBE.with(|slot| {
-        *slot.borrow_mut() = Some(errno);
+pub(super) fn set_delete_before_claim_probe(
+    probe: impl FnMut() + 'static,
+) -> DeleteBeforeClaimProbeGuard {
+    DELETE_BEFORE_CLAIM_PROBE.with(|slot| {
+        *slot.borrow_mut() = Some(Box::new(probe));
     });
-    RenameProbeGuard
+    DeleteBeforeClaimProbeGuard
+}
+
+#[cfg(test)]
+pub(super) struct DeleteAfterClaimProbeGuard;
+
+#[cfg(test)]
+impl Drop for DeleteAfterClaimProbeGuard {
+    fn drop(&mut self) {
+        DELETE_AFTER_CLAIM_PROBE.with(|slot| {
+            slot.borrow_mut().take();
+        });
+    }
+}
+
+#[cfg(test)]
+pub(super) fn set_delete_after_claim_probe(
+    probe: impl FnMut() + 'static,
+) -> DeleteAfterClaimProbeGuard {
+    DELETE_AFTER_CLAIM_PROBE.with(|slot| {
+        *slot.borrow_mut() = Some(Box::new(probe));
+    });
+    DeleteAfterClaimProbeGuard
+}
+
+#[cfg(test)]
+pub(super) struct DeletePrecheckProbeGuard;
+
+#[cfg(test)]
+impl Drop for DeletePrecheckProbeGuard {
+    fn drop(&mut self) {
+        DELETE_PRECHECK_PROBE.with(|slot| {
+            slot.borrow_mut().take();
+        });
+    }
+}
+
+#[cfg(test)]
+pub(super) fn set_delete_precheck_probe(
+    probe: impl FnMut(&fs::File) -> Result<(), errcode::AppError> + 'static,
+) -> DeletePrecheckProbeGuard {
+    DELETE_PRECHECK_PROBE.with(|slot| {
+        *slot.borrow_mut() = Some(Box::new(probe));
+    });
+    DeletePrecheckProbeGuard
+}
+
+#[cfg(test)]
+pub(super) struct DeleteRemoveTreeProbeGuard;
+
+#[cfg(test)]
+impl Drop for DeleteRemoveTreeProbeGuard {
+    fn drop(&mut self) {
+        DELETE_REMOVE_TREE_PROBE.with(|slot| {
+            slot.borrow_mut().take();
+        });
+    }
+}
+
+#[cfg(test)]
+pub(super) fn set_delete_remove_tree_probe(
+    probe: impl FnMut(&ClaimedDeleteTarget, &fs::File) -> std::io::Result<()> + 'static,
+) -> DeleteRemoveTreeProbeGuard {
+    DELETE_REMOVE_TREE_PROBE.with(|slot| {
+        *slot.borrow_mut() = Some(Box::new(probe));
+    });
+    DeleteRemoveTreeProbeGuard
+}
+
+#[cfg(test)]
+fn run_before_claim_probe() {
+    DELETE_BEFORE_CLAIM_PROBE.with(|slot| {
+        if let Some(probe) = slot.borrow_mut().as_mut() {
+            probe();
+        }
+    });
+}
+
+#[cfg(test)]
+fn run_after_claim_probe() {
+    DELETE_AFTER_CLAIM_PROBE.with(|slot| {
+        if let Some(probe) = slot.borrow_mut().as_mut() {
+            probe();
+        }
+    });
+}
+
+fn run_delete_precheck(handle: &fs::File) -> Result<(), errcode::AppError> {
+    #[cfg(test)]
+    if let Some(result) =
+        DELETE_PRECHECK_PROBE.with(|slot| slot.borrow_mut().as_mut().map(|probe| probe(handle)))
+    {
+        return result;
+    }
+    verify_claimed_tree_no_crossdev(handle)
+}
+
+fn remove_claimed_tree(claimed: &ClaimedDeleteTarget, parent: &fs::File) -> std::io::Result<()> {
+    #[cfg(test)]
+    if let Some(result) = DELETE_REMOVE_TREE_PROBE.with(|slot| {
+        slot.borrow_mut()
+            .as_mut()
+            .map(|probe| probe(claimed, parent))
+    }) {
+        return result;
+    }
+    remove_claimed_tree_linux(claimed, parent)
+}
+
+#[cfg(test)]
+thread_local! {
+    static TRASH_DEV_PROBE: std::cell::RefCell<Option<TrashDevProbeValues>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 /// Testhaken mit getrennten `st_dev`-Werten für Papierkorb und `steamapps`:
@@ -418,21 +513,21 @@ pub(super) fn set_trash_dev_probe(values: TrashDevProbeValues) -> TrashDevProbeG
 
 /// Produktion vergleicht den gemessenen `st_dev`; einen zweiten Parameter gibt
 /// es nur im Test, damit der Produktionspfad keine ungenutzte Wurzel trägt.
-#[cfg(all(not(test), target_os = "linux"))]
+#[cfg(not(test))]
 fn probed_dev(actual: u64) -> u64 {
     actual
 }
 
 /// Welche Wurzel den Vergleichs-`st_dev` des Papierkorbs liefert; nur der Pin
 /// braucht die Unterscheidung, weil er den Probe-Wert je Wurzel setzt.
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 #[derive(Clone, Copy)]
 enum TrashDevRoot {
     Trash,
     Steamapps,
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 fn probed_dev(actual: u64, root: TrashDevRoot) -> u64 {
     match TRASH_DEV_PROBE.with(|slot| *slot.borrow()) {
         Some(probe) => match root {
@@ -445,7 +540,6 @@ fn probed_dev(actual: u64, root: TrashDevRoot) -> u64 {
 
 /// `st_dev` von `steamapps`: die Ersatzwurzel des Papierkorbs, solange dort
 /// kein Verzeichnis liegt.
-#[cfg(target_os = "linux")]
 fn steamapps_dev(steamapps_fd: std::os::fd::RawFd) -> Result<u64, errcode::AppError> {
     let identity = crate::commands::fd::fd_identity(steamapps_fd).map_err(|error| {
         errcode::AppError::with_detail(
@@ -458,7 +552,6 @@ fn steamapps_dev(steamapps_fd: std::os::fd::RawFd) -> Result<u64, errcode::AppEr
 
 /// Liest die Device-ID des Papierkorb-Ziels ohne Anlegen von `.protium-trash`:
 /// existiert `.protium-trash` bereits, zählt sein `st_dev`, sonst das von `steamapps`.
-#[cfg(target_os = "linux")]
 fn trash_destination_dev(library: &Path) -> Result<u64, errcode::AppError> {
     use std::os::fd::AsRawFd;
 
@@ -507,37 +600,6 @@ fn trash_destination_dev(library: &Path) -> Result<u64, errcode::AppError> {
     let dev = probed_dev(dev);
     Ok(dev)
 }
-
-#[cfg(target_os = "linux")]
-pub(super) fn renameat2_no_replace(
-    source_dir: &fs::File,
-    source_name: &OsStr,
-    target_dir: &fs::File,
-    target_name: &OsStr,
-) -> Result<(), std::io::Error> {
-    use std::os::fd::AsRawFd;
-
-    let source_name = component_name(source_name)?;
-    let target_name = component_name(target_name)?;
-    #[cfg(test)]
-    if let Some(errno) = RENAME_PROBE.with(|slot| *slot.borrow()) {
-        return Err(std::io::Error::from_raw_os_error(errno));
-    }
-    let result = unsafe {
-        libc::syscall(
-            libc::SYS_renameat2,
-            source_dir.as_raw_fd(),
-            source_name.as_ptr(),
-            target_dir.as_raw_fd(),
-            target_name.as_ptr(),
-            RENAME_NOREPLACE_FLAG,
-        )
-    };
-    if result < 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    Ok(())
-}
 /// Der gebundene Parent-Deskriptor einer vorbereiteten Löschung; fehlt er,
 /// ist der `PendingDelete`-Zustand defekt. Eine Form für alle sechs
 /// Mutationsstellen statt vier kodierter und zwei roher Kopien desselben
@@ -569,12 +631,16 @@ fn ensure_current_steam_root(
     Ok(())
 }
 
-pub(super) fn prepare_delete_inner(
+fn prepare_delete_inner_with_hook<F>(
     registry: &PendingDeleteRegistry,
     request: &PrepareDeleteRequest,
     snapshot: &EnvironmentSnapshot,
     is_steam_running_fn: impl Fn() -> Result<bool, errcode::AppError>,
-) -> Result<PendingDeleteInfo, errcode::AppError> {
+    hook: &mut F,
+) -> Result<PendingDeleteInfo, errcode::AppError>
+where
+    F: FnMut(crate::commands::delete_inspect::DeleteReadStage, Option<&mut std::fs::File>),
+{
     // FR-4: für `trash` wird der Check gar nicht aufgerufen, damit ein nicht
     // prüfbarer Steam-Status den Papierkorb nicht blockiert (Audit 5.5).
     if request.target_type != DeleteTargetType::Trash && is_steam_running_fn()? {
@@ -583,13 +649,29 @@ pub(super) fn prepare_delete_inner(
     ensure_current_steam_root(&request.steam_root, snapshot)?;
 
     let scope_ok = |path: &Path| snapshot.authorizes(path);
-    let inspection = inspect_deletion_target(
+    let inspection = crate::commands::delete_inspect::inspect_deletion_target_with_hook(
         &request.steam_root,
         request.target_type,
         &request.path,
         &scope_ok,
+        hook,
     )?;
     prepare_delete_with_inspection(registry, request, inspection)
+}
+
+pub(super) fn prepare_delete_inner(
+    registry: &PendingDeleteRegistry,
+    request: &PrepareDeleteRequest,
+    snapshot: &EnvironmentSnapshot,
+    is_steam_running_fn: impl Fn() -> Result<bool, errcode::AppError>,
+) -> Result<PendingDeleteInfo, errcode::AppError> {
+    prepare_delete_inner_with_hook(
+        registry,
+        request,
+        snapshot,
+        is_steam_running_fn,
+        &mut |_, _| {},
+    )
 }
 
 fn prepare_delete_with_inspection(
@@ -597,6 +679,7 @@ fn prepare_delete_with_inspection(
     request: &PrepareDeleteRequest,
     inspection: DeletionInspection,
 ) -> Result<PendingDeleteInfo, errcode::AppError> {
+    let target = inspection.target;
     let canonical_path = PathBuf::from(&inspection.canonical_path);
     let target_name = canonical_path
         .file_name()
@@ -612,7 +695,6 @@ fn prepare_delete_with_inspection(
     })?;
     let parent_handle = open_delete_target_handle(parent_path)?;
     let target_handle = open_delete_child_handle(&parent_handle, &target_name)?;
-    #[cfg(target_os = "linux")]
     if delete_handle_identity(&target_handle)?
         != (FdIdentity {
             dev: inspection.dev,
@@ -624,11 +706,10 @@ fn prepare_delete_with_inspection(
 
     // Vor Claim und Tree-Walk: liegt compatdata/<id> auf einem eigenen Mount
     // oder Subvolume (EXDEV), muss der Nutzer das vor Bestätigung erfahren.
-    #[cfg(target_os = "linux")]
     {
         let trash_bound = matches!(
-            request.target_type,
-            DeleteTargetType::GamePrefix | DeleteTargetType::Orphan
+            target,
+            DeleteTargetSpec::GamePrefix { .. } | DeleteTargetSpec::Orphan { .. }
         ) && inspection
             .consequences
             .iter()
@@ -658,7 +739,7 @@ fn prepare_delete_with_inspection(
     let pending = PendingDelete {
         created_at: now_ms,
         expires_at,
-        target_type: request.target_type,
+        target,
         target_path: request.path.clone(),
         canonical_path,
         steam_root: PathBuf::from(&request.steam_root),
@@ -699,64 +780,17 @@ fn prepare_delete_with_inspection(
     Ok(PendingDeleteInfo {
         token,
         expires_at,
-        target_type: request.target_type,
+        target_type: target.target_type(),
         target_path: request.path.clone(),
         consequences: inspection.consequences,
     })
 }
 
-#[cfg(all(test, target_os = "linux"))]
-fn prepare_delete_inner_with_hook<F>(
-    registry: &PendingDeleteRegistry,
-    request: &PrepareDeleteRequest,
-    scope_ok: &(dyn Fn(&Path) -> bool + Send + Sync),
-    is_steam_running_fn: impl Fn() -> Result<bool, errcode::AppError>,
-    hook: &mut F,
-) -> Result<PendingDeleteInfo, errcode::AppError>
-where
-    F: FnMut(crate::commands::delete_inspect::DeleteReadStage, Option<&mut std::fs::File>),
-{
-    // FR-4: gleiche lazy Papierkorb-Ausnahme wie in `prepare_delete_inner`.
-    if request.target_type != DeleteTargetType::Trash && is_steam_running_fn()? {
-        return Err(errcode::AppError::new(errcode::STEAM_RUNNING));
-    }
-
-    let inspection = crate::commands::delete_inspect::inspect_deletion_target_with_test_hook(
-        &request.steam_root,
-        request.target_type,
-        &request.path,
-        scope_ok,
-        hook,
-    )?;
-    prepare_delete_with_inspection(registry, request, inspection)
-}
-
-#[cfg(target_os = "linux")]
 pub(crate) fn execute_delete_pipeline(
     registry: &PendingDeleteRegistry,
     token: &str,
     scope_ok: &(dyn Fn(&Path) -> bool + Send + Sync),
     is_steam_running_fn: impl Fn() -> Result<bool, errcode::AppError>,
-) -> Result<DeleteResult, errcode::AppError> {
-    execute_delete_pipeline_inner(
-        registry,
-        token,
-        scope_ok,
-        is_steam_running_fn,
-        || {},
-        || {},
-        &mut |claimed, parent| remove_claimed_tree_linux(claimed, parent),
-    )
-}
-#[cfg(target_os = "linux")]
-fn execute_delete_pipeline_inner(
-    registry: &PendingDeleteRegistry,
-    token: &str,
-    scope_ok: &(dyn Fn(&Path) -> bool + Send + Sync),
-    is_steam_running_fn: impl Fn() -> Result<bool, errcode::AppError>,
-    before_claim_fn: impl FnOnce(),
-    after_claim_fn: impl FnOnce(),
-    remove_tree_fn: &mut dyn FnMut(&ClaimedDeleteTarget, &fs::File) -> std::io::Result<()>,
 ) -> Result<DeleteResult, errcode::AppError> {
     let pending = {
         let mut map = registry.0.lock().map_err(|error| {
@@ -778,7 +812,7 @@ fn execute_delete_pipeline_inner(
 
     // FR-4: `trash` bleibt von beiden Checks ausgenommen; ein nicht prüfbarer
     // Steam-Status darf den Papierkorb nicht blockieren.
-    if pending.target_type != DeleteTargetType::Trash && is_steam_running_fn()? {
+    if pending.target_type() != DeleteTargetType::Trash && is_steam_running_fn()? {
         return Err(errcode::AppError::new(errcode::STEAM_RUNNING));
     }
 
@@ -800,11 +834,12 @@ fn execute_delete_pipeline_inner(
     // (steam_start_zwischen_den_checks_...,
     // live_aenderung_zwischen_checks_...).
     inspect_pending_target(&pending, scope_ok)?;
-    if pending.target_type != DeleteTargetType::Trash && is_steam_running_fn()? {
+    if pending.target_type() != DeleteTargetType::Trash && is_steam_running_fn()? {
         return Err(errcode::AppError::new(errcode::STEAM_RUNNING));
     }
     inspect_pending_target(&pending, scope_ok)?;
-    before_claim_fn();
+    #[cfg(test)]
+    run_before_claim_probe();
     let claimed = claim_delete_target(&pending)?;
     let mut restore = ClaimRestoreGuard {
         parent: claim_parent,
@@ -815,8 +850,8 @@ fn execute_delete_pipeline_inner(
     // Der Claim-Name ist im Verzeichnis sichtbar. Zwischen Claim und Mutation
     // wird er deshalb ein zweites Mal geöffnet und gegen den gehaltenen Handle
     // geprüft: ein gleichnamiger Ersatz darf nicht gelöscht werden.
-    after_claim_fn();
-    #[cfg(target_os = "linux")]
+    #[cfg(test)]
+    run_after_claim_probe();
     {
         let current = open_delete_child_handle(claim_parent, &claimed.name)
             .map_err(|error| restore_or_write_uncertain(&mut restore, error))?;
@@ -840,7 +875,7 @@ fn execute_delete_pipeline_inner(
     }
     let deleted_path = pending.target_path.clone();
 
-    apply_delete_mutation(&pending, &claimed, now_ms, &mut restore, remove_tree_fn)?;
+    apply_delete_mutation(&pending, &claimed, now_ms, &mut restore)?;
 
     // Ab hier ist die Mutation abgeschlossen; der Claim-Name ist weg.
     restore.disarm();
@@ -865,12 +900,11 @@ fn inspect_pending_target(
     })?;
     let inspection = crate::commands::delete_inspect::inspect_deletion_target(
         steam_root,
-        pending.target_type,
+        pending.target_type(),
         &pending.target_path,
         scope_ok,
     )?;
     let canonical = pending.canonical_path.to_string_lossy();
-    #[cfg(target_os = "linux")]
     if delete_handle_identity(target_handle)?
         != (FdIdentity {
             dev: inspection.dev,
@@ -888,7 +922,7 @@ fn inspect_pending_target(
             "dev/ino mismatch",
         ));
     }
-    if inspection.target_type != pending.target_type
+    if inspection.target != pending.target
         || inspection.target_path != pending.target_path
         || inspection.canonical_path != canonical
         || inspection.consequences != pending.consequences
@@ -902,7 +936,6 @@ fn inspect_pending_target(
 /// sync-fehler nach der bereits ausgeführten mutation meldet
 /// `write-may-have-applied` statt "nichts passiert"; das label unterscheidet
 /// den aufrufenden lösch-zweig im log.
-#[cfg(target_os = "linux")]
 fn sync_deleted_parent(parent: &fs::File, label: &str) -> Result<(), errcode::AppError> {
     use std::os::fd::AsRawFd;
     crate::commands::fd::sync_dir_fd(parent.as_raw_fd()).map_err(|error| {
@@ -911,25 +944,23 @@ fn sync_deleted_parent(parent: &fs::File, label: &str) -> Result<(), errcode::Ap
 }
 
 /// Kapselt das fd-gebundene Löschen der drei Löschzweige (Audit 5.1, S-05).
-/// Vor der ersten Mutation prüft `precheck_fn` auf identisches Dateisystem
+/// Vor der ersten Mutation prüft der Vorabcheck auf identisches Dateisystem
 /// (`st_dev`); schlägt das fehl, rollt `ClaimRestoreGuard` zurück. Ein Fehlschlag
 /// nach begonnener Mutation, auch `NotFound`, ist keine unlesbare Abwesenheit:
 /// das Kind kann mitten im Abbau verschwunden sein oder eine zweite Instanz hat
 /// den Claim zurückbenannt. Der Claim bleibt deshalb liegen (Rest, typweit
 /// sichtbar), zurückgemeldet wird `write-may-have-applied` mit dem
 /// ursprünglichen Fehler.
-#[cfg(target_os = "linux")]
 fn remove_claimed_dir(
     claimed: &ClaimedDeleteTarget,
     parent: &fs::File,
     restore: &mut ClaimRestoreGuard<'_>,
     label: &str,
-    precheck_fn: &mut dyn FnMut(&fs::File) -> Result<(), errcode::AppError>,
-    remove_tree_fn: &mut dyn FnMut(&ClaimedDeleteTarget, &fs::File) -> std::io::Result<()>,
 ) -> Result<(), errcode::AppError> {
-    precheck_fn(&claimed.handle).map_err(|error| restore_or_write_uncertain(restore, error))?;
+    run_delete_precheck(&claimed.handle)
+        .map_err(|error| restore_or_write_uncertain(restore, error))?;
     let sync_label = format!("{label} remove parent sync");
-    match remove_tree_fn(claimed, parent) {
+    match remove_claimed_tree(claimed, parent) {
         Ok(()) => {
             restore.disarm();
             // r-08: nach dem löschen den parent synchronisieren, sonst kann das
@@ -948,48 +979,17 @@ fn remove_claimed_dir(
     }
 }
 
-/// Führt die eigentliche Mutation des geclaimten Ziels aus (r-10). Genau die
-/// drei Zieltypen der Pipeline, derselbe Papierkorb-Move samt
-/// Verzeichnis-fsync und dieselben Fehler wie zuvor; nur zusammenhängend
-/// verschoben.
-///
-/// Rückweg-Vertrag (Audit 5.1): jeder Fehlschlag VOR dem destruktiven Aufruf
-/// benennt das Ziel über `restore` auf seinen Originalnamen zurück; scheitert
-/// der Rückweg, wird der Fehler zur Unsicherheitsaussage. Nach begonnener
-/// Mutation gibt es keinen Rückweg mehr: der Claim bleibt liegen, damit der
-/// Rest sichtbar bleibt und ein zweiter Lauf ihn nicht als intaktes Ziel
-/// behandelt. Ein `NotFound` beim Remove ist in diesem Sinn kein Erfolg.
-#[cfg(target_os = "linux")]
-fn apply_delete_mutation(
-    pending: &PendingDelete,
-    claimed: &ClaimedDeleteTarget,
-    now_ms: u64,
-    restore: &mut ClaimRestoreGuard<'_>,
-    remove_tree_fn: &mut dyn FnMut(&ClaimedDeleteTarget, &fs::File) -> std::io::Result<()>,
-) -> Result<(), errcode::AppError> {
-    apply_delete_mutation_with_precheck(
-        pending,
-        claimed,
-        now_ms,
-        restore,
-        &mut verify_claimed_tree_no_crossdev,
-        remove_tree_fn,
-    )
-}
-
 /// Reversibler Papierkorb-Move für geclaimte `compatdata`-Verzeichnisse (geteilter
 /// Helfer für `Orphan("compatdata")` und `GamePrefix` gemäß Auflage E-2).
-#[cfg(target_os = "linux")]
 fn move_claimed_compatdata_to_trash(
     pending: &PendingDelete,
     claimed: &ClaimedDeleteTarget,
     canon_str: &str,
-    app_id_str: &str,
+    app_id: u32,
     now_ms: u64,
     restore: &mut ClaimRestoreGuard<'_>,
-    precheck_fn: &mut dyn FnMut(&fs::File) -> Result<(), errcode::AppError>,
 ) -> Result<(), errcode::AppError> {
-    if let Err(error) = precheck_fn(&claimed.handle) {
+    if let Err(error) = run_delete_precheck(&claimed.handle) {
         let mapped = if error.has_code(errcode::SIZE_LIMIT) {
             errcode::AppError {
                 code: errcode::TOO_LARGE_FOR_TRASH,
@@ -1004,7 +1004,7 @@ fn move_claimed_compatdata_to_trash(
         .map_err(|error| restore_or_write_uncertain(restore, error))?;
     let trash_parent = open_trash_dir(Path::new(lib_str), &mut || {})
         .map_err(|error| restore_or_write_uncertain(restore, error))?;
-    let trash_name = format!("compatdata_{app_id_str}_{now_ms}");
+    let trash_name = format!("compatdata_{app_id}_{now_ms}");
     let source_parent =
         bound_parent(pending).map_err(|error| restore_or_write_uncertain(restore, error))?;
     renameat2_no_replace(
@@ -1044,108 +1044,66 @@ fn move_claimed_compatdata_to_trash(
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
-fn apply_delete_mutation_with_precheck(
+fn remove_claimed_permanently(
+    pending: &PendingDelete,
+    claimed: &ClaimedDeleteTarget,
+    restore: &mut ClaimRestoreGuard<'_>,
+    label: &str,
+) -> Result<(), errcode::AppError> {
+    let parent =
+        bound_parent(pending).map_err(|error| restore_or_write_uncertain(restore, error))?;
+    remove_claimed_dir(claimed, parent, restore, label)
+}
+
+/// Führt die eigentliche Mutation des geclaimten Ziels aus (r-10). Genau die
+/// drei Zieltypen der Pipeline, derselbe Papierkorb-Move samt
+/// Verzeichnis-fsync und dieselben Fehler wie zuvor; nur zusammenhängend
+/// verschoben.
+///
+/// Rückweg-Vertrag (Audit 5.1): jeder Fehlschlag VOR dem destruktiven Aufruf
+/// benennt das Ziel über `restore` auf seinen Originalnamen zurück; scheitert
+/// der Rückweg, wird der Fehler zur Unsicherheitsaussage. Nach begonnener
+/// Mutation gibt es keinen Rückweg mehr: der Claim bleibt liegen, damit der
+/// Rest sichtbar bleibt und ein zweiter Lauf ihn nicht als intaktes Ziel
+/// behandelt. Ein `NotFound` beim Remove ist in diesem Sinn kein Erfolg.
+fn apply_delete_mutation(
     pending: &PendingDelete,
     claimed: &ClaimedDeleteTarget,
     now_ms: u64,
     restore: &mut ClaimRestoreGuard<'_>,
-    precheck_fn: &mut dyn FnMut(&fs::File) -> Result<(), errcode::AppError>,
-    remove_tree_fn: &mut dyn FnMut(&ClaimedDeleteTarget, &fs::File) -> std::io::Result<()>,
 ) -> Result<(), errcode::AppError> {
-    match pending.target_type {
-        DeleteTargetType::Orphan => {
+    match pending.target {
+        DeleteTargetSpec::Orphan {
+            kind: TrashEntryKind::Compatdata,
+            app_id,
+        } => {
             let canon_str = pending.canonical_path.to_string_lossy();
-            let suffix = crate::commands::scope::suffix_after_steamapps(&canon_str)
-                .map_err(|error| restore_or_write_uncertain(restore, error))?;
-            let suffix_pair = suffix
-                .split_once('/')
-                .ok_or_else(|| {
-                    errcode::AppError::with_detail(
-                        errcode::INVALID_VALUE,
-                        "invalid suffix structure",
-                    )
-                })
-                .map_err(|error| restore_or_write_uncertain(restore, error))?;
-            let (typ, app_id_str) = crate::commands::scope::parse_compat_id(suffix_pair)
-                .map_err(|error| restore_or_write_uncertain(restore, error))?;
-            match typ {
-                "shadercache" => {
-                    let parent = bound_parent(pending)
-                        .map_err(|error| restore_or_write_uncertain(restore, error))?;
-                    remove_claimed_dir(
-                        claimed,
-                        parent,
-                        restore,
-                        "shadercache",
-                        precheck_fn,
-                        remove_tree_fn,
-                    )?;
-                }
-                "compatdata" => {
-                    move_claimed_compatdata_to_trash(
-                        pending,
-                        claimed,
-                        &canon_str,
-                        app_id_str,
-                        now_ms,
-                        restore,
-                        precheck_fn,
-                    )?;
-                }
-                _ => {
-                    return Err(restore_or_write_uncertain(
-                        restore,
-                        errcode::AppError::new(errcode::UNSUPPORTED_TARGET),
-                    ));
-                }
-            }
+            move_claimed_compatdata_to_trash(
+                pending, claimed, &canon_str, app_id, now_ms, restore,
+            )?;
+        }
+        DeleteTargetSpec::Orphan {
+            kind: TrashEntryKind::Shadercache,
+            ..
+        } => {
+            remove_claimed_permanently(pending, claimed, restore, "shadercache")?;
         }
         // Auflage E-2 (F6): GamePrefix läuft zwingend reversibel über denselben
         // Trash-Move-Helfer und erreicht niemals `remove_claimed_dir`.
-        DeleteTargetType::GamePrefix => {
+        DeleteTargetSpec::GamePrefix { app_id } => {
             let canon_str = pending.canonical_path.to_string_lossy();
-            let suffix = crate::commands::scope::suffix_after_steamapps(&canon_str)
-                .map_err(|error| restore_or_write_uncertain(restore, error))?;
-            let suffix_pair = suffix
-                .split_once('/')
-                .ok_or_else(|| {
-                    errcode::AppError::with_detail(
-                        errcode::INVALID_VALUE,
-                        "invalid suffix structure",
-                    )
-                })
-                .map_err(|error| restore_or_write_uncertain(restore, error))?;
-            let (typ, app_id_str) = crate::commands::scope::parse_compat_id(suffix_pair)
-                .map_err(|error| restore_or_write_uncertain(restore, error))?;
-            if typ != "compatdata" {
-                return Err(restore_or_write_uncertain(
-                    restore,
-                    errcode::AppError::new(errcode::UNSUPPORTED_TARGET),
-                ));
-            }
             move_claimed_compatdata_to_trash(
-                pending,
-                claimed,
-                &canon_str,
-                app_id_str,
-                now_ms,
-                restore,
-                precheck_fn,
+                pending, claimed, &canon_str, app_id, now_ms, restore,
             )?;
         }
-        DeleteTargetType::Trash
-        | DeleteTargetType::CompatTool
-        | DeleteTargetType::ExtractLeftover => {
-            let label = match pending.target_type {
-                DeleteTargetType::Trash => "trash item",
-                DeleteTargetType::CompatTool => "compat tool",
-                DeleteTargetType::ExtractLeftover => "extract leftover",
-                DeleteTargetType::Orphan | DeleteTargetType::GamePrefix => unreachable!(),
-            };
-            let parent = bound_parent(pending)
-                .map_err(|error| restore_or_write_uncertain(restore, error))?;
-            remove_claimed_dir(claimed, parent, restore, label, precheck_fn, remove_tree_fn)?;
+        DeleteTargetSpec::Trash => {
+            remove_claimed_permanently(pending, claimed, restore, "trash item")?;
+        }
+        DeleteTargetSpec::CompatTool => {
+            remove_claimed_permanently(pending, claimed, restore, "compat tool")?;
+        }
+        DeleteTargetSpec::ExtractLeftover => {
+            remove_claimed_permanently(pending, claimed, restore, "extract leftover")?;
         }
     }
     Ok(())

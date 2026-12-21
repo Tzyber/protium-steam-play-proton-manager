@@ -7,12 +7,10 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-#[cfg(target_os = "linux")]
 use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 
 use crate::commands::errcode;
 use crate::commands::fd;
-#[cfg(target_os = "linux")]
 use crate::commands::fd::{
     open_absolute_dir, open_bound_root_fd, open_file_at, open_or_create_dir_at, read_fd_text,
     sync_dir_fd,
@@ -41,7 +39,6 @@ pub(super) fn ensure_size(text: &str, limit: u64, label: &str) -> Result<(), err
 /// datei per `open_file_at` (O_NOFOLLOW) daraus geöffnet. ein im fenster
 /// zwischen pfadprüfung und open getauschter symlink würde sonst fremden
 /// inhalt ins backup und durch den patch lassen.
-#[cfg(target_os = "linux")]
 fn read_config_text_bounded(path: &Path, label: &str) -> Result<(String, u32), errcode::AppError> {
     use std::os::unix::fs::MetadataExt;
     let parent = path.parent().ok_or_else(|| {
@@ -141,7 +138,6 @@ pub(super) fn canonical_allowed_steam_root(
 /// Öffnet das Backup-Ziel exklusiv und symlinkfrei entlang gebundener
 /// Deskriptoren. Die Datei selbst legt `fd::create_exclusive_at` an, damit es
 /// nur eine Stelle mit diesen Flags gibt.
-#[cfg(target_os = "linux")]
 fn open_backup_target_no_follow(
     relative: &Path,
     backup_dir: &Path,
@@ -176,12 +172,10 @@ fn open_backup_target_no_follow(
     Ok((file, current_dir, file_name))
 }
 
-#[cfg(target_os = "linux")]
 fn unlink_backup_entry(dir_fd: RawFd, file_name: &OsStr) {
     let _ = fd::unlink_at(dir_fd, file_name);
 }
 
-#[cfg(target_os = "linux")]
 fn write_backup_no_follow_with_sync<F>(
     relative: &Path,
     backup_dir: &Path,
@@ -225,7 +219,6 @@ where
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
 fn write_backup_no_follow(
     relative: &Path,
     backup_dir: &Path,
@@ -530,27 +523,22 @@ fn next_backup_timestamp() -> u128 {
     u128::from(now.max(previous.saturating_add(1)))
 }
 
-#[cfg(target_os = "linux")]
 const MAX_BACKUPS_PER_TARGET: usize = 5;
-#[cfg(target_os = "linux")]
 const MAX_BACKUPS_PER_KIND: usize = 200;
 
-#[cfg(target_os = "linux")]
-fn kind_bucket(kind: crate::commands::steam::ConfigBackupKind) -> usize {
+fn kind_bucket(kind: crate::commands::steam_backups::ConfigBackupKind) -> usize {
     match kind {
-        crate::commands::steam::ConfigBackupKind::Localconfig => 0,
-        crate::commands::steam::ConfigBackupKind::Config => 1,
+        crate::commands::steam_backups::ConfigBackupKind::Localconfig => 0,
+        crate::commands::steam_backups::ConfigBackupKind::Config => 1,
     }
 }
 
-#[cfg(target_os = "linux")]
 struct BackupCandidate {
     file_name: String,
     target_id: String,
     timestamp_ms: u64,
 }
 
-#[cfg(target_os = "linux")]
 fn prune_backups_in_dir_with_unlink(
     backup_dir: &Path,
     keep_file_name: &str,
@@ -580,7 +568,7 @@ fn prune_backups_in_dir_with_unlink(
             continue;
         };
         let Some((kind, target_id, timestamp_ms)) =
-            crate::commands::steam::parse_backup_file_name(file_name)
+            crate::commands::steam_backups::parse_backup_file_name(file_name)
         else {
             continue;
         };
@@ -626,7 +614,6 @@ fn prune_backups_in_dir_with_unlink(
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
 fn prune_backups_in_dir(backup_dir: &Path, keep_file_name: &str) -> Result<(), errcode::AppError> {
     #[cfg(test)]
     if let Some(err) = BACKUP_PRUNE_PROBE.with(|slot| slot.borrow().clone()) {
@@ -705,7 +692,6 @@ where
     // Best-Effort-Aufraeumen alter Backups: der konfigurierte Write ist zu diesem
     // Zeitpunkt bereits crash-durable gelandet; ein Fehler hier darf `Written` nie
     // in einen Fehler umdeuten.
-    #[cfg(target_os = "linux")]
     let _ = prune_backups_in_dir(backup_dir, &backup_file_name);
 
     Ok(WriteResult::Written)

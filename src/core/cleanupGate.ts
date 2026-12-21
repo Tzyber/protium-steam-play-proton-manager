@@ -58,7 +58,7 @@ export function collectInstalledAppIds(
  *  sondern in `hasUnreadableOrphanType`: ein unlesbares compatdata ist von
  *  einem unlesbaren shadercache sicher zu trennen, sonst sperrt ein Bereich den
  *  anderen ohne Beleg. */
-export function hasOrphanUnavailableBase(state: {
+function hasOrphanUnavailableBase(state: {
   orphanError: string | null;
   blockedBySkipped: boolean;
   pathMissingLibs: readonly string[];
@@ -193,7 +193,7 @@ export function mergeOrphanUnreadable(
  *  Generation oder ein Library-Rescan macht den Lauf ungültig, seine Antwort
  *  darf nichts mehr eintragen (INV-2); genau deshalb bleibt der Vergleich streng
  *  und wird nicht gelockert. */
-export function isCurrentForScan(guard: {
+function isCurrentForScan(guard: {
   generation: number;
   currentGeneration: number;
   sourceScanGeneration: number;

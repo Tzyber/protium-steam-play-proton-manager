@@ -495,7 +495,6 @@ pub async fn open_logs_folder(app: tauri::AppHandle) -> Result<(), errcode::AppE
         .path()
         .app_local_data_dir()
         .map_err(|error| errcode::AppError::with_detail(errcode::UNAVAILABLE, error))?;
-    #[cfg(target_os = "linux")]
     {
         spawn_blocking_io(move || {
             let log_dir = prepare_app_dir(&data_dir.join("logs"), &data_dir, "app logs")?;

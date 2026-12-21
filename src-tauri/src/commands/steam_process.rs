@@ -13,7 +13,6 @@ use sysinfo::{ProcessRefreshKind, RefreshKind, System};
 /// Process-Enumeration-Werkzeug wäre von dort aus wählbar.
 /// async + spawn_blocking: sync commands laufen bei tauri v2 auf dem main-thread,
 /// und dieser check steht vor JEDEM write-gate.
-#[cfg(target_os = "linux")]
 pub(super) fn is_steam_running_sync() -> Result<bool, errcode::AppError> {
     probe_proc(Path::new("/proc"))?;
     // nur die prozessliste refreshen, new_all() baute eine komplette
@@ -42,7 +41,6 @@ pub(super) fn is_steam_running_sync() -> Result<bool, errcode::AppError> {
 /// Substring-Match schließt absichtlich Steam-Helper wie steamwebhelper ein;
 /// eine false-positive Blockade ist sicherer als ein false-negative während
 /// Writes. Die namen laufen als `&OsStr` durch: kein String pro prozess.
-#[cfg(target_os = "linux")]
 fn steam_running_from<'a>(
     own_pid_visible: bool,
     names: impl IntoIterator<Item = &'a OsStr>,
@@ -58,7 +56,6 @@ fn steam_running_from<'a>(
 
 /// Fehlerform jedes nicht belegten Probe-Zustands: Code plus Pfad/Zustand im
 /// Detail, damit das Log den Grund zeigt und die Klasse `unavailable` bleibt.
-#[cfg(target_os = "linux")]
 fn probe_error(path: &Path, state: impl std::fmt::Display) -> errcode::AppError {
     errcode::AppError::with_detail(
         errcode::STEAM_CHECK_UNAVAILABLE,
@@ -68,7 +65,6 @@ fn probe_error(path: &Path, state: impl std::fmt::Display) -> errcode::AppError 
 
 /// `comm` trägt ein abschließendes Newline; nur exakt `kthreadd` ist der
 /// belegte Kernel-Thread, jede andere Schreibweise sperrt.
-#[cfg(target_os = "linux")]
 fn comm_is_kthreadd(comm: &str) -> bool {
     comm.trim_end_matches('\n') == "kthreadd"
 }
@@ -83,7 +79,6 @@ fn comm_is_kthreadd(comm: &str) -> bool {
 /// lesen lässt, nicht dass sie vollständig ist. Die anschließende Auswertung
 /// über sysinfo verwirft einzelne unlesbare Prozesse still; die Probe bleibt
 /// deshalb eine Plausibilitätsprüfung und keine Vollständigkeitsaussage.
-#[cfg(target_os = "linux")]
 fn probe_proc(root: &Path) -> Result<(), errcode::AppError> {
     fs::read_dir(root).map_err(|error| probe_error(root, error))?;
 
@@ -116,7 +111,6 @@ fn probe_proc(root: &Path) -> Result<(), errcode::AppError> {
 /// ppid ist Feld 4 der `stat`-Zeile. Der comm (Feld 2) ist geklammert und kann
 /// selbst Klammern und Leerzeichen enthalten, deshalb beginnt die Zerlegung
 /// erst nach dem LETZTEN `)`.
-#[cfg(target_os = "linux")]
 fn stat_ppid(stat: &str) -> Option<u32> {
     let rest = stat.get(stat.rfind(')')? + 1..)?;
     rest.split_whitespace().nth(1)?.parse().ok()
@@ -126,7 +120,6 @@ fn stat_ppid(stat: &str) -> Option<u32> {
 /// das Rust auf `PermissionDenied` abbildet). Nur diese beiden Fehlerarten sind
 /// belegte Abwesenheit; jedes `Ok` und jeder andere Fehler (etwa `EINVAL` bei
 /// einer regulären Datei) widerspricht dem erwarteten Prozessbild und sperrt.
-#[cfg(target_os = "linux")]
 fn exe_error_is_expected(kind: std::io::ErrorKind) -> bool {
     matches!(
         kind,
@@ -138,7 +131,6 @@ fn exe_error_is_expected(kind: std::io::ErrorKind) -> bool {
 /// konstruierbar ist: `comm` und `stat` brauchen denselben durchsuchbaren
 /// Parent wie `exe`. Die Entscheidung selbst liegt deshalb in
 /// `exe_error_is_expected`.
-#[cfg(target_os = "linux")]
 fn probe_exe_not_resolvable(exe: &Path) -> Result<(), errcode::AppError> {
     match fs::read_link(exe) {
         Err(error) if exe_error_is_expected(error.kind()) => Ok(()),
@@ -150,10 +142,8 @@ fn probe_exe_not_resolvable(exe: &Path) -> Result<(), errcode::AppError> {
     }
 }
 
-#[cfg(target_os = "linux")]
 const EXCLUDED_STEAM_PROCESS_NAMES: &[&str] = &[];
 
-#[cfg(target_os = "linux")]
 fn is_steam_process_name_with_exclusions(name: &OsStr, excluded: &[&str]) -> bool {
     let bytes = name.as_bytes();
     if excluded
@@ -170,7 +160,6 @@ fn is_steam_process_name_with_exclusions(name: &OsStr, excluded: &[&str]) -> boo
 /// Namensvergleich auf den rohbytes: `steam` in beliebiger schreibweise,
 /// ohne String-kopie und ohne lowercase-puffer pro prozess. Prozessnamen
 /// können nicht-UTF-8 sein; `as_bytes()` liest sie verlustfrei.
-#[cfg(target_os = "linux")]
 fn is_steam_process_name(name: &OsStr) -> bool {
     is_steam_process_name_with_exclusions(name, EXCLUDED_STEAM_PROCESS_NAMES)
 }

@@ -1,49 +1,28 @@
 use super::*;
-use crate::commands::scope::EnvironmentSnapshot;
-use crate::commands::test_util::{fixture_dir, wire_unit_variant, WireSerializer, WireValue};
+use crate::commands::test_util::{wire_unit_variant, CompatdataFixture, WireSerializer, WireValue};
 use serde::Serialize;
 use std::fs;
+use std::ops::Deref;
 use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
 struct Fixture {
-    root: PathBuf,
-    library: PathBuf,
-    state: EnvironmentState,
+    inner: CompatdataFixture,
 }
 
 impl Fixture {
     fn new(tag: &str) -> Self {
-        let root = fixture_dir("orphan-saves", tag);
-        let library = root.join("library");
-        fs::create_dir_all(library.join("steamapps/compatdata")).unwrap();
-        let state = EnvironmentState::for_test(EnvironmentSnapshot::for_test(
-            library.clone(),
-            vec![library.clone()],
-            vec![],
-            root.join("cache"),
-            root.join("config"),
-        ));
         Self {
-            root,
-            library,
-            state,
+            inner: CompatdataFixture::new("orphan-saves", tag),
         }
     }
 
-    fn library_str(&self) -> String {
-        self.library.to_string_lossy().into_owned()
-    }
-
-    fn app_dir(&self, app_id: u32) -> PathBuf {
-        let dir = self.library.join(format!("steamapps/compatdata/{app_id}"));
-        fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
     fn steamuser_dir(&self, app_id: u32) -> PathBuf {
-        let dir = self.app_dir(app_id).join("pfx/drive_c/users/steamuser");
+        let dir = self
+            .inner
+            .app_dir(app_id)
+            .join("pfx/drive_c/users/steamuser");
         fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -61,14 +40,16 @@ impl Fixture {
     fn request(&self, app_id: u32) -> OrphanSaveRequest {
         OrphanSaveRequest {
             app_id,
-            library: self.library_str(),
+            library: self.inner.library_str(),
         }
     }
 }
 
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.root);
+impl Deref for Fixture {
+    type Target = CompatdataFixture;
+
+    fn deref(&self) -> &CompatdataFixture {
+        &self.inner
     }
 }
 

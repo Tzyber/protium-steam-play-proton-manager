@@ -6,24 +6,19 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-#[cfg(target_os = "linux")]
 use std::os::fd::OwnedFd;
 
 use crate::commands::compat_auth::is_managed_ge_name;
-#[cfg(target_os = "linux")]
 use crate::commands::compat_auth::read_compat_tool_internal_name;
-#[cfg(target_os = "linux")]
 use crate::commands::delete_usage::{
     find_apps_using_compat_tool_linux_with_hook, is_app_installed_in_libraries_linux_with_hook,
     read_all_shortcut_app_ids_linux_with_hook,
 };
 use crate::commands::errcode;
-#[cfg(target_os = "linux")]
 use crate::commands::fd::open_bound_root_fd;
 use crate::commands::libraryfolders::read_library_folders_with_failures;
 use crate::commands::path::{is_safe_path, sanitize_path};
 use crate::commands::scope::LibraryUnavailableReason;
-#[cfg(target_os = "linux")]
 use crate::commands::steam_layout;
 
 /// Alle 21 geschützten Steam-Paket-AppIDs (Valve-Protons, Runtimes,
@@ -76,18 +71,58 @@ pub struct DeleteConsequence {
     pub impact_unknown: bool,
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+/// Art eines Papierkorb- bzw. Orphan-Eintrags. Der Name ist der erste
+/// Feldteil von `<kind>_<appId>_<timestamp>`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TrashEntryKind {
+    Compatdata,
+    Shadercache,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct ParsedTrashEntry<'a> {
+    pub kind: TrashEntryKind,
+    pub app_id: u32,
+    pub app_id_str: &'a str,
+    pub timestamp: u64,
+}
+
+/// Typisiertes Löschziel, das die Inspektion einmalig aus dem Pfad gewinnt und
+/// die Pipeline ohne erneutes Parsen nutzt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DeleteTargetSpec {
+    Orphan { kind: TrashEntryKind, app_id: u32 },
+    Trash,
+    CompatTool,
+    ExtractLeftover,
+    GamePrefix { app_id: u32 },
+}
+
+impl DeleteTargetSpec {
+    pub(crate) fn target_type(&self) -> DeleteTargetType {
+        match self {
+            Self::Orphan { .. } => DeleteTargetType::Orphan,
+            Self::Trash => DeleteTargetType::Trash,
+            Self::CompatTool => DeleteTargetType::CompatTool,
+            Self::ExtractLeftover => DeleteTargetType::ExtractLeftover,
+            Self::GamePrefix { .. } => DeleteTargetType::GamePrefix,
+        }
+    }
+}
+
+#[derive(Debug, Clone, serde::Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct DeletionInspection {
     pub target_path: String,
     pub canonical_path: String,
     pub target_type: DeleteTargetType,
+    #[serde(skip_serializing)]
+    pub(super) target: DeleteTargetSpec,
     pub dev: u64,
     pub ino: u64,
     pub consequences: Vec<DeleteConsequence>,
 }
 
-#[cfg(target_os = "linux")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DeleteReadStage {
     ManifestBeforeOpen,
@@ -99,6 +134,81 @@ pub(crate) enum DeleteReadStage {
     ConfigBeforeOpen,
     ConfigAfterOpen,
     ConfigBeforeRead,
+}
+
+fn invalid_trash_entry(detail: impl std::fmt::Display) -> errcode::AppError {
+    errcode::AppError::with_detail(errcode::INVALID_VALUE, detail)
+}
+
+/// Einzige Regel für `<kind>_<appId>_<timestamp>`: kanonische AppID und
+/// kanonischer positiver Zeitstempel, alle Formfehler tragen `invalid-value`.
+pub(super) fn parse_trash_entry_name(
+    entry_name: &str,
+) -> Result<ParsedTrashEntry<'_>, errcode::AppError> {
+    if entry_name.is_empty()
+        || entry_name == "."
+        || entry_name == ".."
+        || entry_name
+            .bytes()
+            .any(|byte| byte == b'/' || byte == b'\\' || byte.is_ascii_control())
+    {
+        return Err(invalid_trash_entry("invalid trash entry name"));
+    }
+
+    let mut fields = entry_name.split('_');
+    let typ = fields
+        .next()
+        .ok_or_else(|| invalid_trash_entry("invalid trash entry format"))?;
+    let app_id_str = fields
+        .next()
+        .ok_or_else(|| invalid_trash_entry("invalid trash entry format"))?;
+    let timestamp_str = fields
+        .next()
+        .ok_or_else(|| invalid_trash_entry("invalid trash entry format"))?;
+    if fields.next().is_some() {
+        return Err(invalid_trash_entry("invalid trash entry format"));
+    }
+
+    let kind = match typ {
+        "compatdata" => TrashEntryKind::Compatdata,
+        "shadercache" => TrashEntryKind::Shadercache,
+        _ => {
+            return Err(invalid_trash_entry(format!(
+                "unsupported trash entry prefix: {typ}"
+            )))
+        }
+    };
+
+    let app_id = crate::commands::scope::parse_app_id(app_id_str)
+        .map_err(|_| invalid_trash_entry(format!("invalid appId in trash entry: {app_id_str}")))?;
+    if app_id.to_string() != app_id_str {
+        return Err(invalid_trash_entry(format!(
+            "non-canonical appId in trash entry: {app_id_str}"
+        )));
+    }
+
+    if !crate::commands::scope::is_ascii_digits(timestamp_str) {
+        return Err(invalid_trash_entry(format!(
+            "trash target has non-numeric timestamp: {timestamp_str}"
+        )));
+    }
+    let timestamp = timestamp_str.parse::<u64>().map_err(|_| {
+        invalid_trash_entry(format!(
+            "trash target timestamp out of range: {timestamp_str}"
+        ))
+    })?;
+    if timestamp == 0 || timestamp.to_string() != timestamp_str {
+        return Err(invalid_trash_entry(format!(
+            "invalid timestamp in trash entry: {timestamp_str}"
+        )));
+    }
+
+    Ok(ParsedTrashEntry {
+        kind,
+        app_id,
+        app_id_str,
+        timestamp,
+    })
 }
 
 pub(super) fn validate_trash_target(
@@ -118,49 +228,13 @@ pub(super) fn validate_trash_target(
     let name = suffix
         .strip_prefix(".protium-trash/")
         .ok_or_else(|| errcode::AppError::new(errcode::NOT_AN_ORPHAN))?;
+    // Ein direkter Kindname ist Pfadgrenze, kein Namensformat: verschachtelte
+    // oder leere Einträge bleiben `not-an-orphan`, bevor der Dateiname geparst wird.
     if name.is_empty() || name.contains('/') {
         return Err(errcode::AppError::new(errcode::NOT_AN_ORPHAN));
     }
-
-    let mut fields = name.split('_');
-    let typ = fields
-        .next()
-        .ok_or_else(|| errcode::AppError::new(errcode::INVALID_ID))?;
-    let app_id_str = fields
-        .next()
-        .ok_or_else(|| errcode::AppError::new(errcode::INVALID_ID))?;
-    let timestamp_str = fields
-        .next()
-        .ok_or_else(|| errcode::AppError::new(errcode::INVALID_ID))?;
-    if fields.next().is_some() {
-        return Err(errcode::AppError::new(errcode::INVALID_ID));
-    }
-
-    crate::commands::scope::parse_compat_id((typ, app_id_str))?;
-    // F-02: das artefakt ist hier der dateiname, nicht eine geprüfte eingabe.
-    // Nicht-numerisch und überlauf sind derselbe dateisystem-formfehler wie
-    // eine nicht-numerische appId (`parse_compat_id` → `unreadable`); nur der
-    // im bereich liegende, semantisch verbotene wert 0 bleibt eine bewusste
-    // wert-ablehnung (wie „appId 0 rejected").
-    if !crate::commands::scope::is_ascii_digits(timestamp_str) {
-        return Err(errcode::AppError::with_detail(
-            errcode::UNREADABLE,
-            format!("trash target has non-numeric timestamp: {timestamp_str}"),
-        ));
-    }
-    let timestamp = timestamp_str.parse::<u64>().map_err(|_| {
-        errcode::AppError::with_detail(
-            errcode::UNREADABLE,
-            format!("trash target timestamp out of range: {timestamp_str}"),
-        )
-    })?;
-    if timestamp == 0 {
-        return Err(errcode::AppError::with_detail(
-            errcode::INVALID_VALUE,
-            "trash target timestamp must be positive",
-        ));
-    }
-
+    let parsed = parse_trash_entry_name(name)?;
+    debug_assert!(parsed.timestamp > 0);
     Ok(())
 }
 
@@ -174,7 +248,7 @@ pub(super) fn inspect_deletion_target(
     scope_ok: &(dyn Fn(&Path) -> bool + Send + Sync),
 ) -> Result<DeletionInspection, errcode::AppError> {
     let mut no_hook = |_: DeleteReadStage, _: Option<&mut std::fs::File>| {};
-    inspect_deletion_target_linux_with_hook(
+    inspect_deletion_target_with_hook(
         steam_root_str,
         target_type,
         target_path_str,
@@ -183,11 +257,29 @@ pub(super) fn inspect_deletion_target(
     )
 }
 
+pub(super) fn inspect_deletion_target_with_hook<F>(
+    steam_root_str: &str,
+    target_type: DeleteTargetType,
+    target_path_str: &str,
+    scope_ok: &(dyn Fn(&Path) -> bool + Send + Sync),
+    hook: &mut F,
+) -> Result<DeletionInspection, errcode::AppError>
+where
+    F: FnMut(DeleteReadStage, Option<&mut std::fs::File>),
+{
+    inspect_deletion_target_linux_with_hook(
+        steam_root_str,
+        target_type,
+        target_path_str,
+        scope_ok,
+        hook,
+    )
+}
+
 /// Gemeinsamer Zielkontext der drei Löscharten (r-10): Eingabe- und kanonischer
-/// Pfad, Zieltyp, das eine `symlink_metadata` und die daraus gelesene Identität.
+/// Pfad, das eine `symlink_metadata` und die daraus gelesene Identität.
 struct DeleteTargetContext<'a> {
     target_path: &'a str,
-    target_type: DeleteTargetType,
     canonical: &'a Path,
     canon_str: &'a str,
     meta: &'a fs::Metadata,
@@ -196,10 +288,11 @@ struct DeleteTargetContext<'a> {
 }
 
 impl DeleteTargetContext<'_> {
-    /// Die `DeletionInspection` aller drei Arme hat dieselbe Form; nur Aktion,
-    /// Beschreibung und betroffene AppIDs unterscheiden sich.
+    /// Die `DeletionInspection` aller Arme hat dieselbe Form; nur Zieltyp,
+    /// Aktion, Beschreibung und betroffene AppIDs unterscheiden sich.
     fn inspection(
         &self,
+        target: DeleteTargetSpec,
         action: DeleteAction,
         description: String,
         affected_app_ids: Option<Vec<u32>>,
@@ -207,7 +300,8 @@ impl DeleteTargetContext<'_> {
         DeletionInspection {
             target_path: self.target_path.to_string(),
             canonical_path: self.canon_str.to_string(),
-            target_type: self.target_type,
+            target_type: target.target_type(),
+            target,
             dev: self.dev,
             ino: self.ino,
             consequences: vec![DeleteConsequence {
@@ -222,7 +316,6 @@ impl DeleteTargetContext<'_> {
     }
 }
 
-#[cfg(target_os = "linux")]
 pub(super) fn read_verified_libraries(
     steam_root: &Path,
 ) -> Result<Vec<PathBuf>, errcode::AppError> {
@@ -246,7 +339,6 @@ pub(super) fn read_verified_libraries(
 /// Löschziel „orphan" (compatdata/shadercache), r-10: fail-closed gegen
 /// installierte Spiele, Shortcuts und gesperrte Libraries, danach die
 /// Papierkorb- bzw. Dauerlöschfolge. Code und Fehlerreihenfolge unverändert.
-#[cfg(target_os = "linux")]
 fn parse_canonical_app_id(app_id_str: &str) -> Result<u32, errcode::AppError> {
     let app_id = crate::commands::scope::parse_app_id(app_id_str)?;
     if app_id.to_string() != app_id_str {
@@ -276,6 +368,16 @@ where
             errcode::AppError::with_detail(errcode::INVALID_VALUE, "invalid suffix structure")
         })?)?;
     let app_id = parse_canonical_app_id(app_id_str)?;
+    let kind = match typ {
+        "compatdata" => TrashEntryKind::Compatdata,
+        "shadercache" => TrashEntryKind::Shadercache,
+        _ => {
+            return Err(errcode::AppError::with_detail(
+                errcode::UNSUPPORTED_TARGET,
+                typ,
+            ))
+        }
+    };
 
     let libraries = read_verified_libraries(steam_root)?;
 
@@ -310,24 +412,27 @@ where
         ));
     }
 
-    let (action, desc) = match typ {
-        "compatdata" => (
+    let (action, desc) = match kind {
+        TrashEntryKind::Compatdata => (
             DeleteAction::Trash,
             format!("move app {app_id} prefix to trash"),
         ),
-        "shadercache" => (
+        TrashEntryKind::Shadercache => (
             DeleteAction::PermanentDelete,
             format!("permanently delete app {app_id} shader cache"),
         ),
-        _ => return Err(errcode::AppError::new(errcode::UNSUPPORTED_TARGET)),
     };
 
-    Ok(context.inspection(action, desc, Some(vec![app_id])))
+    Ok(context.inspection(
+        DeleteTargetSpec::Orphan { kind, app_id },
+        action,
+        desc,
+        Some(vec![app_id]),
+    ))
 }
 
 /// Löschziel „trash" (r-10, S-07): Namensprüfung des Papierkorb-Eintrags,
 /// Abgleich gegen aktuell gelistete Libraries und dauerhafte Löschung.
-#[cfg(target_os = "linux")]
 fn inspect_trash_target(
     context: &DeleteTargetContext<'_>,
     steam_root: &Path,
@@ -355,12 +460,16 @@ fn inspect_trash_target(
             .unwrap_or_default()
             .to_string_lossy()
     );
-    Ok(context.inspection(DeleteAction::PermanentDelete, description, None))
+    Ok(context.inspection(
+        DeleteTargetSpec::Trash,
+        DeleteAction::PermanentDelete,
+        description,
+        None,
+    ))
 }
 
 /// Löschziel „compatTool" (r-10): nur verwaltete GE-Namen direkt in
 /// `compatibilitytools.d`; die betroffenen AppIDs kommen aus `config.vdf`.
-#[cfg(target_os = "linux")]
 fn inspect_compat_tool_target<F>(
     context: &DeleteTargetContext<'_>,
     steam_root: &Path,
@@ -416,6 +525,7 @@ where
         Some(affected_apps)
     };
     let mut inspection = context.inspection(
+        DeleteTargetSpec::CompatTool,
         DeleteAction::PermanentDelete,
         format!("permanently delete GE-Proton tool {tool_name}"),
         affected_app_ids,
@@ -427,7 +537,6 @@ where
     Ok(inspection)
 }
 
-#[cfg(target_os = "linux")]
 fn parse_extract_leftover_pid(name: &str) -> Option<u32> {
     let rest = name.strip_prefix(steam_layout::EXTRACT_PREFIX)?;
     let (pid_str, suffix) = rest.split_once('-')?;
@@ -445,7 +554,6 @@ fn parse_extract_leftover_pid(name: &str) -> Option<u32> {
     Some(pid)
 }
 
-#[cfg(target_os = "linux")]
 fn inspect_extract_leftover_target(
     context: &DeleteTargetContext<'_>,
     steam_root: &Path,
@@ -480,6 +588,7 @@ fn inspect_extract_leftover_target(
         ));
     }
     Ok(context.inspection(
+        DeleteTargetSpec::ExtractLeftover,
         DeleteAction::PermanentDelete,
         format!("permanently delete incomplete extraction leftover {name}"),
         None,
@@ -491,7 +600,6 @@ fn inspect_extract_leftover_target(
 /// `compatdata/<appId>`-Ordner installierter Spiele (nicht in
 /// `PROTECTED_STEAM_APP_IDS`), belegt via gebundenem `appmanifest_<appId>.acf`
 /// in derselben gelisteten Library.
-#[cfg(target_os = "linux")]
 fn inspect_game_prefix_target(
     context: &DeleteTargetContext<'_>,
     steam_root: &Path,
@@ -561,13 +669,13 @@ fn inspect_game_prefix_target(
     }
 
     Ok(context.inspection(
+        DeleteTargetSpec::GamePrefix { app_id },
         DeleteAction::Trash,
         format!("reset app {app_id} prefix (move to trash)"),
         Some(vec![app_id]),
     ))
 }
 
-#[cfg(target_os = "linux")]
 fn inspect_deletion_target_linux_with_hook<F>(
     steam_root_str: &str,
     target_type: DeleteTargetType,
@@ -627,7 +735,6 @@ where
 
     let context = DeleteTargetContext {
         target_path: target_path_str,
-        target_type,
         canonical: &canonical,
         canon_str: &canon_str,
         meta: &meta,
@@ -648,26 +755,6 @@ where
         DeleteTargetType::ExtractLeftover => inspect_extract_leftover_target(&context, &steam_root),
         DeleteTargetType::GamePrefix => inspect_game_prefix_target(&context, &steam_root),
     }
-}
-
-#[cfg(all(test, target_os = "linux"))]
-pub(crate) fn inspect_deletion_target_with_test_hook<F>(
-    steam_root_str: &str,
-    target_type: DeleteTargetType,
-    target_path_str: &str,
-    scope_ok: &(dyn Fn(&Path) -> bool + Send + Sync),
-    hook: &mut F,
-) -> Result<DeletionInspection, errcode::AppError>
-where
-    F: FnMut(DeleteReadStage, Option<&mut std::fs::File>),
-{
-    inspect_deletion_target_linux_with_hook(
-        steam_root_str,
-        target_type,
-        target_path_str,
-        scope_ok,
-        hook,
-    )
 }
 
 #[cfg(test)]

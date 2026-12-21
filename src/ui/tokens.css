@@ -69,11 +69,9 @@
   --text-2xl: 1.3125rem; /* 21: drawer-/dialog-h2 */
   --text-3xl: 1.625rem; /* 26: view-h1 */
 
-  --icon-sm: 0.75rem;
   --icon-md: 1rem;
   --icon-lg: 1.125rem;
 
-  --leading-display: 1.1;
   --leading-tight: 1.2;
   --leading-body: 1.5;
   --leading-prose: 1.55;
@@ -81,7 +79,6 @@
 
   --tracking-micro: 0.06em;
   --tracking-label: 0.08em;
-  --tracking-pill: 0.04em;
   --tracking-tight: -0.01em;
   --tracking-display: -0.02em;
 
@@ -106,20 +103,14 @@
   --control-xs: 24px;
   --control-sm: 28px;
   --control-md: 36px;
-  --control-lg: 42px;
-  --row-tight: 24px;
-  --row: 40px;
-  --row-comfy: 48px;
 
   /* layout */
   --sidebar-w: 216px;
   --sidebar-w-compact: 200px;
   --view-pad: var(--space-5);
-  --content-max: 1600px;
   --drawer-w: 500px;
   --dialog-w: 480px;
   --scrollbar-w: 10px;
-  --z-scrim: 30;
   --z-drawer: 40;
   --z-dialog: 50;
   --z-confirm: 60;
@@ -141,7 +132,6 @@
   --dur-3: 220ms;
   --ease-std: cubic-bezier(0.4, 0, 0.2, 1);
   --ease-out: cubic-bezier(0.2, 0, 0, 1);
-  --ease-in: cubic-bezier(0.4, 0, 1, 1);
 }
 
 * {

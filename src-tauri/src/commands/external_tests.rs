@@ -129,7 +129,6 @@ fn env_overrides_droppt_loader_vars_immer() {
         .any(|(k, v)| k == "LD_LIBRARY_PATH" && v.is_none()));
 }
 
-#[cfg(target_os = "linux")]
 mod detached_command_tests {
     use super::*;
     use std::os::unix::ffi::OsStrExt;

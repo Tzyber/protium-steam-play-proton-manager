@@ -18,7 +18,6 @@ const MAX_ENVIRONMENT_DIR_ENTRIES: usize = 8192;
 /// verbunden mit `\n`. Das Ergebnis hat zwei Root-Knoten; der TS-Parser liest
 /// sie als zwei Wurzeln. Fremde Teilbäume (Login-Tokens und Ähnliches) fallen
 /// weg (INV-7, S-03).
-#[cfg(target_os = "linux")]
 fn reduce_compat_config(text: &str) -> Result<String, errcode::AppError> {
     vdf_patch::extract_vdf_blocks(text, &steam_layout::COMPAT_TOOL_MAPPING_BASE_PATHS)
 }
@@ -45,7 +44,6 @@ fn read_environment_file(
 /// gebundenen Parent geöffnet. Größenlimit und Read beziehen sich auf den
 /// geöffneten Deskriptor (`cap + 1`-Read), nicht auf einen zuvor geprüften
 /// Pfad.
-#[cfg(target_os = "linux")]
 fn read_environment_file_with_hook(
     state: &EnvironmentState,
     path: &str,
@@ -143,7 +141,6 @@ pub async fn environment_read_dir(
 /// Liest eine autorisierte Verzeichnisliste unter Linux über einen gebundenen
 /// no-follow-Deskriptor (Tausch zwischen stat und open bricht ab). Das
 /// Entry-Limit gilt für die Liste des geöffneten Deskriptors.
-#[cfg(target_os = "linux")]
 fn read_environment_dir_with_hook(
     state: &EnvironmentState,
     path: &str,

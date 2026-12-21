@@ -7,17 +7,20 @@ const mockLoad = vi.hoisted(() => vi.fn<() => Promise<string | null>>());
 const mockSave = vi.hoisted(() => vi.fn<(value: string) => Promise<void>>());
 const mockLogDiagnostic = vi.hoisted(() => vi.fn<() => Promise<void>>());
 
-vi.mock("../../src/core/adapters/tauri", () => ({
-  tauriPorts: {
-    settings: {
-      load: mockLoad,
-      save: mockSave,
-    },
-    system: {
-      logDiagnostic: mockLogDiagnostic,
-    },
-  },
-}));
+vi.mock("../../src/core/adapters/tauri", async () => {
+  const { fakePorts } = await import("../support/fakePorts");
+  return {
+    tauriPorts: fakePorts({
+      settings: {
+        load: mockLoad,
+        save: mockSave,
+      },
+      system: {
+        logDiagnostic: mockLogDiagnostic,
+      },
+    }),
+  };
+});
 
 import { getLocale, setLocale } from "../../src/ui/i18n";
 import { initAppSettings, parseSettings, serializeSettings } from "../../src/ui/settings";

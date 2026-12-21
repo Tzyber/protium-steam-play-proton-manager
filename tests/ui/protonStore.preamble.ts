@@ -31,35 +31,39 @@ const {
   mockOnInstallPhase: vi.fn<(handler: PhaseHandler) => Promise<() => void>>(async () => () => {}),
 }));
 
-import type { DownloadProgressEvent, InstallPhaseEvent } from "../../src/core/ports";
+import type {
+  DownloadProgressEvent,
+  InstallPhaseEvent,
+  PrepareDeleteRequest,
+} from "../../src/core/ports";
 import { scanResult } from "../support/factories";
 import { MOCK_TOKEN_TTL_MS } from "../support/mockTokenTtl";
 
-vi.mock("../../src/core/adapters/tauri", () => ({
-  tauriPorts: {
-    fs: {},
-    http: {
-      get: mockHttpGet,
-    },
-    system: {
-      geTargetArch: mockGeTargetArch,
-      installGeProton: mockInstallGeProton,
-      prepareDelete: vi.fn(async (req) => ({
-        token: "tok-ge",
-        expiresAt: Date.now() + MOCK_TOKEN_TTL_MS,
-        targetType: req.targetType,
-        targetPath: req.path,
-        consequences: [],
-      })),
-      executeDelete: vi.fn(async () => ({ deletedPath: "/path" })),
-      cancelDelete: vi.fn(async () => {}),
-      cancelDownload: mockCancelDownload,
-      onDownloadProgress: mockOnDownloadProgress,
-      onInstallPhase: mockOnInstallPhase,
-    },
-    cache: {},
-  },
-}));
+vi.mock("../../src/core/adapters/tauri", async () => {
+  const { fakePorts } = await import("../support/fakePorts");
+  return {
+    tauriPorts: fakePorts({
+      http: {
+        get: mockHttpGet,
+      },
+      system: {
+        geTargetArch: mockGeTargetArch,
+        installGeProton: mockInstallGeProton,
+        prepareDelete: vi.fn(async (req: PrepareDeleteRequest) => ({
+          token: "tok-ge",
+          expiresAt: Date.now() + MOCK_TOKEN_TTL_MS,
+          targetType: req.targetType,
+          targetPath: req.path,
+          consequences: [],
+        })),
+        executeDelete: vi.fn(async () => ({ deletedPath: "/path" })),
+        cancelDownload: mockCancelDownload,
+        onDownloadProgress: mockOnDownloadProgress,
+        onInstallPhase: mockOnInstallPhase,
+      },
+    }),
+  };
+});
 
 export const release: GeRelease = {
   tag: "GE-Proton9-27",

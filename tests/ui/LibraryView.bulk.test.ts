@@ -31,23 +31,19 @@ const mockSaveLaunchOptionsBulk = vi.hoisted(() =>
 );
 const mockLogDiagnostic = vi.hoisted(() => vi.fn(async () => {}));
 
-vi.mock("../../src/core/adapters/tauri", () => ({
-  tauriPorts: {
-    fs: {},
-    http: {},
-    settings: {},
-    cache: {
-      get: vi.fn(async () => null),
-      set: vi.fn(async () => {}),
-    },
-    system: {
-      isSteamRunning: mockIsSteamRunning,
-      saveCompatToolsBulk: mockSaveCompatToolsBulk,
-      saveLaunchOptionsBulk: mockSaveLaunchOptionsBulk,
-      logDiagnostic: mockLogDiagnostic,
-    },
-  },
-}));
+vi.mock("../../src/core/adapters/tauri", async () => {
+  const { fakePorts } = await import("../support/fakePorts");
+  return {
+    tauriPorts: fakePorts({
+      system: {
+        isSteamRunning: mockIsSteamRunning,
+        saveCompatToolsBulk: mockSaveCompatToolsBulk,
+        saveLaunchOptionsBulk: mockSaveLaunchOptionsBulk,
+        logDiagnostic: mockLogDiagnostic,
+      },
+    }),
+  };
+});
 vi.mock("../../src/ui/components/FilterBar.vue", () => ({
   default: { template: '<div data-testid="filter-bar"><slot name="actions" /></div>' },
 }));

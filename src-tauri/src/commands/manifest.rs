@@ -1,19 +1,12 @@
 // Manifest-Lesen und -Parsen der Compat-Autorität (Audit 3.11).
 
-#[cfg(target_os = "linux")]
 use std::ffi::OsStr;
-#[cfg(target_os = "linux")]
 use std::io;
-#[cfg(target_os = "linux")]
 use std::os::fd::RawFd;
 
-#[cfg(target_os = "linux")]
 use crate::commands::compat_auth::CompatAuthStage;
-#[cfg(target_os = "linux")]
 use crate::commands::errcode;
-#[cfg(target_os = "linux")]
 use crate::commands::fd::{open_file_at, read_fd_bytes};
-#[cfg(target_os = "linux")]
 use crate::commands::vdf_patch;
 
 /// Der eine Deckel für appmanifest-reads (1 MiB), geteilt von der
@@ -23,14 +16,12 @@ use crate::commands::vdf_patch;
 pub(super) const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
 
 /// Blocked: Autoritätsverletzung (Symlink, Nicht-Verzeichnis, AppID-Mismatch). Unreadable: Lesefehler.
-#[cfg(target_os = "linux")]
 #[derive(Debug)]
 pub(super) enum ManifestReadError {
     Blocked(errcode::AppError),
     Unreadable(errcode::AppError),
 }
 
-#[cfg(target_os = "linux")]
 impl ManifestReadError {
     pub(super) fn into_error(self) -> errcode::AppError {
         match self {
@@ -42,7 +33,6 @@ impl ManifestReadError {
 /// Zeitpunkte des einen Manifest-Readers (r-05). `delete_usage` bildet alle
 /// drei auf seine `DeleteReadStage` ab, die Valve-Autorität nur `AfterOpen` auf
 /// ihren Hook-kanal 4; die Zeitpunkte bleiben je Aufrufer unverändert.
-#[cfg(target_os = "linux")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ManifestStage {
     BeforeOpen,
@@ -52,7 +42,6 @@ pub(super) enum ManifestStage {
 
 /// Identität eines gelesenen Manifests: die interne AppID (nach
 /// Dateiname-/AppID-Prüfung) und der optionale Anzeigename.
-#[cfg(target_os = "linux")]
 pub(super) struct ManifestIdentity {
     pub(super) app_id: u32,
     pub(super) name: Option<String>,
@@ -64,7 +53,6 @@ pub(super) struct ManifestIdentity {
 /// Dateinamen gelesene ID, an der der innere `appid` geprüft wird. Die Politik
 /// (Skip vs. fail-closed, Hook-Zeitpunkte) bleibt beim Aufrufer; `Ok(None)`
 /// heißt „Manifest fehlt/für diese App nicht vorhanden“.
-#[cfg(target_os = "linux")]
 pub(super) fn read_app_manifest_with_hook(
     steamapps_fd: RawFd,
     manifest_name: &OsStr,
@@ -151,7 +139,6 @@ pub(super) fn read_app_manifest_with_hook(
     }))
 }
 
-#[cfg(target_os = "linux")]
 pub(super) fn is_app_installed_in_steamapps_fd<F>(
     steamapps_fd: RawFd,
     app_id: u32,

@@ -129,7 +129,6 @@ fn write_gate_bleibt_crash_durable_gesichert() {
     );
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn persist_atomic_set_mode_fehler_laesst_ziel_unveraendert_und_raeumt_temp() {
     let root = wsg_fixture("persist-set-mode-error");
@@ -187,7 +186,6 @@ fn persist_atomic_set_mode_fehler_laesst_ziel_unveraendert_und_raeumt_temp() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn persist_atomic_mode_sync_fehler_laesst_ziel_unveraendert_und_raeumt_temp() {
     let root = wsg_fixture("persist-mode-sync-error");
@@ -248,7 +246,6 @@ fn persist_atomic_mode_sync_fehler_laesst_ziel_unveraendert_und_raeumt_temp() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn persist_atomic_temp_sync_fehler_laesst_ziel_unveraendert_und_raeumt_temp() {
     let root = wsg_fixture("persist-temp-sync-error");
@@ -294,7 +291,6 @@ fn persist_atomic_temp_sync_fehler_laesst_ziel_unveraendert_und_raeumt_temp() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn persist_atomic_rename_fehler_laesst_ziel_unveraendert_und_raeumt_temp() {
     let root = wsg_fixture("persist-rename-error");
@@ -338,7 +334,6 @@ fn persist_atomic_rename_fehler_laesst_ziel_unveraendert_und_raeumt_temp() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn persist_atomic_parent_sync_fehler_signalisiert_moegliche_mutation() {
     let root = wsg_fixture("persist-parent-sync-error");
@@ -381,7 +376,6 @@ fn persist_atomic_parent_sync_fehler_signalisiert_moegliche_mutation() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn write_gate_folgt_keinem_vorbereiteten_temp_symlink() {
     // N1: der Temp-pfad ist vorhersagbar genug, um ihn vorzubereiten. O_EXCL
@@ -427,7 +421,6 @@ fn write_gate_folgt_keinem_vorbereiteten_temp_symlink() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn write_gate_meldet_parent_tausch_ohne_fremdmutation() {
     // N1: der Parent wird im Bindefenster zwischen Stat und Open getauscht.
@@ -471,7 +464,6 @@ fn write_gate_meldet_parent_tausch_ohne_fremdmutation() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn write_gate_meldet_einen_parent_tausch_gegen_ein_echtes_verzeichnis() {
     // Der Symlink-Fall wird schon von O_NOFOLLOW abgewiesen. Hier wird der
@@ -518,7 +510,6 @@ fn write_gate_meldet_einen_parent_tausch_gegen_ein_echtes_verzeichnis() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn write_gate_ersetzt_einen_zwischendurch_gesetzten_ziel_symlink_ohne_zu_folgen() {
     // N1: das Ziel wird unmittelbar vor dem Rename durch einen Symlink auf eine
@@ -550,7 +541,6 @@ fn write_gate_ersetzt_einen_zwischendurch_gesetzten_ziel_symlink_ohne_zu_folgen(
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn write_gate_bricht_vor_dem_rename_ab_wenn_steam_startet() {
     // N2: der letzte check liegt unmittelbar vor der irreversiblen mutation.
@@ -571,7 +561,6 @@ fn write_gate_bricht_vor_dem_rename_ab_wenn_steam_startet() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn write_backup_directory_sync_fehler_raeumt_backup_auf() {
     let root = wsg_fixture("backup-directory-sync-error");
@@ -723,7 +712,6 @@ fn write_gate_erkennt_nur_config_dateien_unter_dem_root() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn write_gate_akzeptiert_kanonisierten_steam_symlink_alias() {
     use std::os::unix::fs::symlink;
@@ -892,7 +880,6 @@ fn backup_stempel_steigen_streng_auch_in_derselben_millisekunde() {
     );
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn config_read_folgt_keinem_vorbereiteten_symlink() {
     // r-01: im fenster zwischen pfadprüfung und read kann die config gegen
@@ -949,7 +936,6 @@ fn config_read_ist_an_den_gebundenen_parent_angebunden() {
 /// mit `0600` erscheinen. Übernommen werden nur die Besitzerrechte des
 /// Originals; Gruppen- und Andere-Rechte bleiben entfernt ("nur verengen,
 /// nie weiten").
-#[cfg(target_os = "linux")]
 #[test]
 fn config_write_uebernimmt_nur_die_besitzerrechte_des_originals() {
     use std::os::unix::fs::PermissionsExt;
@@ -984,7 +970,6 @@ fn config_write_uebernimmt_nur_die_besitzerrechte_des_originals() {
     }
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn backup_retention_haelt_max_5_pro_ziel_und_behalt_das_gerade_geschriebene() {
     let (_home, cache, steam) = wsg_env("backup-retention-per-target");
@@ -1025,7 +1010,6 @@ fn backup_retention_haelt_max_5_pro_ziel_und_behalt_das_gerade_geschriebene() {
     let _ = std::fs::remove_dir_all(steam.parent().unwrap());
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn backup_retention_haelt_max_200_pro_kind_und_schont_fremde_dateien() {
     let (_home, cache, steam) = wsg_env("backup-retention-per-kind");
@@ -1095,7 +1079,6 @@ fn backup_retention_haelt_max_200_pro_kind_und_schont_fremde_dateien() {
     let _ = std::fs::remove_dir_all(steam.parent().unwrap());
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn backup_prune_fehler_laesst_apply_write_gate_written_zurueckgeben() {
     let (_home, cache, steam) = wsg_env("backup-prune-error");
@@ -1122,7 +1105,6 @@ fn backup_prune_fehler_laesst_apply_write_gate_written_zurueckgeben() {
     let _ = std::fs::remove_dir_all(steam.parent().unwrap());
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn backup_retention_haelt_das_gerade_geschriebene_auch_bei_zukunftsstempeln() {
     let (_home, cache, steam) = wsg_env("backup-retention-clock-skew");
@@ -1205,7 +1187,6 @@ fn write_gate_trennt_config_und_localconfig_sowie_fremde_accounts() {
 
 /// S-13.3 / Auflage B-3: Cross-File- und Cross-Account-Symlinks scheitern im
 /// Write-Gate mit `NOT_A_STEAM_CONFIG`, ohne das verlinkte Ziel zu mutieren.
-#[cfg(target_os = "linux")]
 #[test]
 fn write_gate_lehnt_cross_file_und_cross_account_symlinks_ab() {
     let (home, cache, steam) = wsg_env("cross-config-symlink");
@@ -1280,7 +1261,6 @@ fn write_gate_lehnt_cross_file_und_cross_account_symlinks_ab() {
 /// F3 / Auflage A-2: Bulk-Backups (`config-bulk-<ts>.vdf` und
 /// `localconfig-<acc>-bulk-<ts>.vdf`) haben eigene Retention-Slots (max. 5)
 /// und werden getrennt von Einzel-Backups bereinigt.
-#[cfg(target_os = "linux")]
 #[test]
 fn backup_retention_bereinigt_bulk_backups_pro_ziel_getrennt() {
     let (home, cache, _steam) = wsg_env("backup-retention-bulk");

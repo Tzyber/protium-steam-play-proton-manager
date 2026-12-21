@@ -56,7 +56,6 @@ fn checked_size_add(total: u64, next: u64) -> Result<u64, errcode::AppError> {
 /// gedeckelt, damit ein künstlich tiefer oder breiter Baum den
 /// Blocking-Thread-Stack nicht überlaufen lässt und den Environment-Mutex
 /// nicht minutenlang hält (fail-closed wie beim binären VDF-Parser).
-#[cfg(target_os = "linux")]
 fn walk_directory_fd(
     dir_fd: &std::os::unix::io::OwnedFd,
     relative: &Path,
@@ -138,7 +137,6 @@ fn walk_directory_fd(
 /// Laufender Walk-Zähler: belegte Bytes und Einträge, beide gedeckelt.
 /// `seen` trägt die bereits gezählten Datei-Inodes; die Geltung ist pro
 /// Messung (ein Root), nicht über zwei Roots hinweg.
-#[cfg(target_os = "linux")]
 struct WalkState {
     total: u64,
     entries: usize,
@@ -149,7 +147,6 @@ struct WalkState {
 /// Stat des Roots (fehlender Root bleibt `missing`), `before_bind` zwischen
 /// Stat und Open der Root-Bindung (Root-Tausch wird erkannt), `before_read`
 /// vor jedem Open mit dem Pfad relativ zum Root ("" = Root selbst).
-#[cfg(target_os = "linux")]
 fn measure_directory_with_hook(
     path: &Path,
     before_metadata: &mut dyn FnMut(&Path) -> Result<(), errcode::AppError>,
@@ -162,7 +159,6 @@ fn measure_directory_with_hook(
 /// Derselbe Walk mit explizitem Eintrags-Cap: die Produktion reicht
 /// `MAX_ENTRIES` durch, Tests einen kleinen Cap (100 000 Fixture-Einträge wären
 /// unverhältnismäßig).
-#[cfg(target_os = "linux")]
 fn measure_directory_with_hook_cap(
     path: &Path,
     before_metadata: &mut dyn FnMut(&Path) -> Result<(), errcode::AppError>,
@@ -210,13 +206,12 @@ fn measure_directory_with_hook_cap(
     }
 }
 
-#[cfg(target_os = "linux")]
 fn measure_directory(path: &Path) -> Result<DirectorySize, errcode::AppError> {
     measure_directory_with_hook(path, &mut |_| Ok(()), &mut || {}, &mut |_| Ok(()))
 }
 
 /// Test-Seam: derselbe Walk mit kleinem Eintrags-Cap.
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 fn measure_directory_with_cap(
     path: &Path,
     max_entries: usize,

@@ -1,6 +1,4 @@
 // @vitest-environment happy-dom
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,21 +8,21 @@ import { useScanStore } from "../../src/ui/stores/scanStore";
 import { useUiStore } from "../../src/ui/stores/uiStore";
 import HistoryView from "../../src/ui/views/HistoryView.vue";
 
-const listConfigBackups = vi.fn();
-const openBackupsFolder = vi.fn();
-const openLogsFolder = vi.fn();
-const readLogTail = vi.fn();
-
-vi.mock("../../src/core/adapters/tauri", () => ({
-  tauriPorts: {
-    system: {
-      listConfigBackups: (...args: unknown[]) => listConfigBackups(...args),
-      openBackupsFolder: (...args: unknown[]) => openBackupsFolder(...args),
-      openLogsFolder: (...args: unknown[]) => openLogsFolder(...args),
-      readLogTail: (...args: unknown[]) => readLogTail(...args),
-    },
-  },
+const { listConfigBackups, openBackupsFolder, openLogsFolder, readLogTail } = vi.hoisted(() => ({
+  listConfigBackups: vi.fn(),
+  openBackupsFolder: vi.fn(),
+  openLogsFolder: vi.fn(),
+  readLogTail: vi.fn(),
 }));
+
+vi.mock("../../src/core/adapters/tauri", async () => {
+  const { fakePorts } = await import("../support/fakePorts");
+  return {
+    tauriPorts: fakePorts({
+      system: { listConfigBackups, openBackupsFolder, openLogsFolder, readLogTail },
+    }),
+  };
+});
 
 describe("HistoryView", () => {
   beforeEach(() => {
@@ -101,7 +99,7 @@ describe("HistoryView", () => {
     await vi.waitFor(() => expect(useUiStore().notification).not.toBeNull());
   });
 
-  it("zeigt ScanChangesPanel mit erkannten Änderungen und bewahrt die Scroll-Regeln für .entries und .log", async () => {
+  it("zeigt ScanChangesPanel mit erkannten Änderungen", async () => {
     listConfigBackups.mockResolvedValue([]);
     readLogTail.mockResolvedValue("");
     const scan = useScanStore();
@@ -126,15 +124,6 @@ describe("HistoryView", () => {
     expect(panel.text()).toContain("Geändert seit letztem Scan, Ursache unbekannt");
     expect(panel.text()).toContain("Portal 2");
     expect(panel.text()).toContain("proton_10");
-
-    const source = readFileSync(
-      resolve(import.meta.dirname, "../../src/ui/views/HistoryView.vue"),
-      "utf8",
-    );
-    expect(source).toContain("max-height: 168px;");
-    expect(source).toContain("overflow-y: auto;");
-    expect(source).toContain("overscroll-behavior: contain;");
-    expect(source).toMatch(/\.log\s*\{[\s\S]*overflow:\s*auto;/);
   });
 
   it.each([

@@ -1,6 +1,6 @@
 use super::*;
 use crate::commands::manifest::MAX_MANIFEST_BYTES;
-use crate::commands::shortcuts_bin::make_test_bin_shortcuts;
+use crate::commands::test_util::make_test_bin_shortcuts;
 use crate::commands::test_util::{wire_unit_variant, wsg_fixture, WireSerializer, WireValue};
 use serde::ser::Serialize;
 
@@ -489,11 +489,11 @@ fn trash_inspektion_erlaubt_nur_direkte_gueltige_ordner() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// Ein leerer timestamp (`compatdata_123_`) ist nicht-numerisch, nicht
-/// "ausserhalb des bereichs": der code ist `unreadable`, und das detail bleibt
-/// als stabiler text gepinnt.
+/// Ein leerer timestamp (`compatdata_123_`) ist ein Formfehler und trägt wie
+/// jeder andere ungültige Eintragsname `invalid-value`; das detail bleibt als
+/// stabiler text gepinnt.
 #[test]
-fn leerer_trash_timestamp_traegt_unreadable_mit_stabilem_detail() {
+fn leerer_trash_timestamp_traegt_invalid_value_mit_stabilem_detail() {
     let root = wsg_fixture("trash-target-empty-timestamp");
     let dir = root.join("ziel");
     std::fs::create_dir_all(&dir).unwrap();
@@ -504,7 +504,7 @@ fn leerer_trash_timestamp_traegt_unreadable_mit_stabilem_detail() {
     assert_eq!(
         error,
         errcode::AppError::with_detail(
-            errcode::UNREADABLE,
+            errcode::INVALID_VALUE,
             "trash target has non-numeric timestamp: ",
         )
     );
@@ -702,17 +702,21 @@ fn trash_ziel_ablehnungen_tragen_ihren_code() {
             errcode::NOT_AN_ORPHAN,
         ),
         (format!("{base}a/b"), errcode::NOT_AN_ORPHAN),
-        (format!("{base}compatdata_570"), errcode::INVALID_ID),
-        (format!("{base}compatdata_570_100_x"), errcode::INVALID_ID),
-        // F-02: das artefakt ist der dateiname; nicht-numerisch und überlauf
-        // tragen dieselbe klasse wie die appId-formfehler (`unreadable`), nur
-        // der wert 0 bleibt die bewusste wert-ablehnung.
-        (format!("{base}compatdata_570_abc"), errcode::UNREADABLE),
+        (format!("{base}compatdata_570"), errcode::INVALID_VALUE),
+        (
+            format!("{base}compatdata_570_100_x"),
+            errcode::INVALID_VALUE,
+        ),
+        (format!("{base}compatdata_570_abc"), errcode::INVALID_VALUE),
         (
             format!("{base}compatdata_570_99999999999999999999"),
-            errcode::UNREADABLE,
+            errcode::INVALID_VALUE,
         ),
         (format!("{base}compatdata_570_0"), errcode::INVALID_VALUE),
+        // Unified parser: nicht-kanonische appId und nicht-kanonischer
+        // Zeitstempel sind Formfehler und tragen denselben Code.
+        (format!("{base}compatdata_0620_100"), errcode::INVALID_VALUE),
+        (format!("{base}compatdata_620_01"), errcode::INVALID_VALUE),
     ];
     for (path, code) in &cases {
         let error = validate_trash_target(path, &meta).unwrap_err();
@@ -815,7 +819,10 @@ fn trash_inspektion_prueft_gelistete_libraries_und_defekte_libraries_fail_closed
         &all_in_scope,
     )
     .unwrap_err();
-    assert!(non_num_err.has_code(errcode::UNREADABLE), "{non_num_err}");
+    assert!(
+        non_num_err.has_code(errcode::INVALID_VALUE),
+        "{non_num_err}"
+    );
     let missing_err = inspect_deletion_target(
         steam.to_str().unwrap(),
         DeleteTargetType::Trash,

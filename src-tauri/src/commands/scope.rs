@@ -748,7 +748,6 @@ fn restrict_dir_to_owner_by_path(path: &Path) {
 /// Deskriptor-Opens, insbesondere bei EACCES aus fehlendem Leserecht
 /// (`0111`/`0355`): dann bleibt nur der pfadbasierte Weg, damit das Verengen
 /// nicht still entfaellt; dort kommt das Folgen von Blatt-Symlinks hinzu.
-#[cfg(target_os = "linux")]
 fn restrict_dir_to_owner(path: &Path) {
     use std::os::unix::fs::PermissionsExt;
     let Ok(fd) = crate::commands::fd::open_absolute_dir(path) else {

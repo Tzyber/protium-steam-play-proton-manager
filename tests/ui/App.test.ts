@@ -46,13 +46,15 @@ vi.mock("../../src/core/update", () => ({
   checkForUpdate: mockCheckForUpdate,
   UPDATE_RELEASE_URL: "https://github.com/Tzyber/protium-steam-play-proton-manager/releases",
 }));
-vi.mock("../../src/core/adapters/tauri", () => ({
-  tauriPorts: {
-    http: {},
-    settings: { load: mockSettingsLoad, save: mockSettingsSave },
-    system: { openExternal: mockOpenExternal, logDiagnostic: mockLogDiagnostic },
-  },
-}));
+vi.mock("../../src/core/adapters/tauri", async () => {
+  const { fakePorts } = await import("../support/fakePorts");
+  return {
+    tauriPorts: fakePorts({
+      settings: { load: mockSettingsLoad, save: mockSettingsSave },
+      system: { openExternal: mockOpenExternal, logDiagnostic: mockLogDiagnostic },
+    }),
+  };
+});
 
 import App from "../../src/ui/App.vue";
 import { setLocale } from "../../src/ui/i18n";

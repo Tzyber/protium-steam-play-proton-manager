@@ -1,7 +1,9 @@
 use super::*;
+use crate::commands::download::set_network_origin_probe;
 use crate::commands::errcode;
-use crate::commands::path::random_suffix;
+use crate::commands::extract::set_extract_bind_probe;
 use crate::commands::scope::{EnvironmentSnapshot, EnvironmentState};
+use crate::commands::test_util::TestDir;
 use std::sync::{Arc, Barrier};
 use std::thread;
 
@@ -17,10 +19,8 @@ fn ge_snapshot(root: &Path) -> EnvironmentSnapshot {
 
 #[test]
 fn ge_install_direct_ipc_snapshot_authority_is_current_and_exact() {
-    let root = std::env::temp_dir().join(format!("test-ge-snapshot-{}", random_suffix()));
-    let other = std::env::temp_dir().join(format!("test-ge-other-{}", random_suffix()));
-    fs::create_dir_all(&root).unwrap();
-    fs::create_dir_all(&other).unwrap();
+    let root = TestDir::new("ge", "snapshot");
+    let other = TestDir::new("ge", "snapshot-other");
 
     let undiscovered = EnvironmentState::default();
     assert!(undiscovered
@@ -31,7 +31,7 @@ fn ge_install_direct_ipc_snapshot_authority_is_current_and_exact() {
     let (authorized_root, tools_dir) = state
         .authorize_ge_install_paths(root.to_str().unwrap())
         .unwrap();
-    assert_eq!(authorized_root, root);
+    assert_eq!(authorized_root, root.path());
     assert_eq!(tools_dir, root.join("compatibilitytools.d"));
     assert!(state.is_current_ge_install_path(&authorized_root, &authorized_root, &tools_dir));
     assert!(state.is_current_ge_install_path(&tools_dir, &authorized_root, &tools_dir));
@@ -47,9 +47,6 @@ fn ge_install_direct_ipc_snapshot_authority_is_current_and_exact() {
     assert!(state
         .authorize_ge_install_paths(other.to_str().unwrap())
         .is_ok());
-
-    let _ = fs::remove_dir_all(&root);
-    let _ = fs::remove_dir_all(&other);
 }
 
 const GE_NAME: &str = "GE-Proton11-5-x86_64";
@@ -80,30 +77,30 @@ fn ge_install_entpackt_mit_dem_unpack_cap() {
         3,
         "beide extract-arme entpacken mit dem unpack-cap"
     );
-    // Der autorisierte arm reicht beide caps positional durch. Der exakte
-    // aufruf-ausschnitt hält auch die reihenfolge: `u64::MAX`/`usize::MAX`
-    // oder ein vertauschter cap bricht den pin.
+    // Der autorisierte arm reicht beide caps als `ExtractLimits` durch. Der
+    // exakte aufruf-ausschnitt hält auch die reihenfolge: `u64::MAX`/
+    // `usize::MAX` oder ein vertauschter cap bricht den pin.
     let arm = crate::commands::test_util::funktion_body(
         production,
         "fn extract_in_authorized_environment(",
     );
-    let arm = arm.lines().map(str::trim).collect::<Vec<_>>().join("\n");
+    let arm = normalisiert(arm);
     assert!(
-        arm.contains("MAX_UNPACK_BYTES,\nMAX_ENTRIES,"),
+        arm.contains("max_unpack_bytes: MAX_UNPACK_BYTES, max_entries: MAX_ENTRIES"),
         "unpack-arm muss beide caps durchreichen: {arm}"
     );
 }
 
-/// 6.9: auch der extract-seam reicht den eintrags-cap positional durch, statt
-/// ihn offen zu lassen. `usize::MAX` an dieser stelle bricht den pin.
+/// 6.9: auch der extract-seam reicht den eintrags-cap als `ExtractLimits`
+/// durch, statt ihn offen zu lassen. `usize::MAX` an dieser stelle bricht den pin.
 #[test]
 fn extract_seam_reicht_den_entry_cap_durch() {
     let production = crate::commands::test_util::production_source(include_str!("extract.rs"));
     let body =
         crate::commands::test_util::funktion_body(production, "fn extract_blocking_with_tag(");
-    let body = body.lines().map(str::trim).collect::<Vec<_>>().join("\n");
+    let body = normalisiert(body);
     assert!(
-        body.contains("max_unpack_bytes,\nMAX_ENTRIES,"),
+        body.contains("ExtractLimits { max_unpack_bytes, max_entries: MAX_ENTRIES"),
         "seam muss den entry-cap durchreichen: {body}"
     );
 }
@@ -144,11 +141,19 @@ fn install_pipeline_prueft_checksum_vor_download() {
         .find("prepare_checksum_then_download(")
         .expect("install_ge_proton_inner muss prepare_checksum_then_download nutzen");
     let download = body
-        .find("download_stream_in_directory(")
-        .expect("install_ge_proton_inner muss download_stream_in_directory aufrufen");
+        .find("|| download_archive(")
+        .expect("install_ge_proton_inner muss den download erst nach der pruefsumme starten");
+    let helper = normalisiert(crate::commands::test_util::funktion_body(
+        production,
+        "async fn download_archive<P>(",
+    ));
     assert!(
         preflight < download,
         "checksum-pruefung muss vor dem download starten"
+    );
+    assert!(
+        helper.contains("download_stream_in_directory("),
+        "download_archive muss den archiv-download aufrufen: {helper}"
     );
 }
 
@@ -193,31 +198,38 @@ fn run_authorized_extract(
     state: &EnvironmentState,
     root: &Path,
     tools: &Path,
-    during_extract: &mut dyn FnMut(),
+    during_extract: impl FnOnce() + 'static,
 ) -> Result<Result<(), errcode::AppError>, errcode::AppError> {
+    let mut during_extract = Some(during_extract);
+    let _probe = set_extract_bind_probe(move || {
+        if let Some(hook) = during_extract.take() {
+            hook();
+        }
+    });
     let mut handle = ge_archive(root);
-    extract_in_authorized_environment(
-        state,
-        &|path: &Path| state.is_current_ge_install_path(path, root, tools),
-        root,
-        tools,
-        GE_NAME,
-        &mut handle,
-        &CancelSignal::new(),
-        during_extract,
-    )
+    extract_in_authorized_environment(AuthorizedExtract {
+        environment: state,
+        scope_ok: &|path: &Path| state.is_current_ge_install_path(path, root, tools),
+        root_canon: root,
+        tools_dir: tools,
+        install_name: GE_NAME,
+        downloaded_file: &mut handle,
+        cancel: &CancelSignal::new(),
+    })
 }
 
 #[test]
 fn rescan_mit_gleichem_root_waehrend_der_extraktion_installiert() {
-    let root = std::env::temp_dir().join(format!("test-ge-rescan-{}", random_suffix()));
+    let root = TestDir::new("ge", "rescan");
     let tools = root.join("compatibilitytools.d");
     fs::create_dir_all(&tools).unwrap();
     let state = EnvironmentState::for_test(ge_snapshot(&root));
     let generation = state.current().unwrap().generation;
 
-    let result = run_authorized_extract(&state, &root, &tools, &mut || {
-        state.replace_for_test(ge_snapshot(&root))
+    let probe_state = state.clone();
+    let probe_root = root.to_path_buf();
+    let result = run_authorized_extract(&state, &root, &tools, move || {
+        probe_state.replace_for_test(ge_snapshot(&probe_root));
     });
 
     assert!(matches!(result, Ok(Ok(()))), "{result:?}");
@@ -227,8 +239,6 @@ fn rescan_mit_gleichem_root_waehrend_der_extraktion_installiert() {
     );
     assert!(tools.join(GE_NAME).join("version").exists());
     assert!(!has_extract_leftovers(&tools));
-
-    let _ = fs::remove_dir_all(&root);
 }
 
 /// A-10: Lesen und Ersetzen des Snapshots aus einem anderen Thread warten
@@ -239,27 +249,29 @@ fn snapshot_read_waehrend_der_extraktion_blockiert_nicht() {
     use std::sync::mpsc;
     use std::time::Duration;
 
-    let root = std::env::temp_dir().join(format!("test-ge-read-{}", random_suffix()));
+    let root = TestDir::new("ge", "read");
     let tools = root.join("compatibilitytools.d");
     fs::create_dir_all(&tools).unwrap();
     let state = EnvironmentState::for_test(ge_snapshot(&root));
     let (seen_tx, seen_rx) = mpsc::channel();
-    let mut seen = None;
+    let seen = Arc::new(std::sync::Mutex::new(None));
+    let seen_for_probe = Arc::clone(&seen);
+    let probe_state = state.clone();
+    let probe_root = root.to_path_buf();
 
-    let result = run_authorized_extract(&state, &root, &tools, &mut || {
-        let (other, rescan_root, seen_tx) = (state.clone(), root.clone(), seen_tx.clone());
+    let result = run_authorized_extract(&state, &root, &tools, move || {
+        let other = probe_state.clone();
+        let rescan_root = probe_root.clone();
         thread::spawn(move || {
             other.replace_for_test(ge_snapshot(&rescan_root));
             let _ = seen_tx.send(other.current().map(|snapshot| snapshot.steam_root));
         });
-        seen = Some(seen_rx.recv_timeout(Duration::from_secs(5)));
+        *seen_for_probe.lock().unwrap() = Some(seen_rx.recv_timeout(Duration::from_secs(5)));
     });
 
-    assert_eq!(seen, Some(Ok(Ok(root.clone()))));
+    assert_eq!(*seen.lock().unwrap(), Some(Ok(Ok(root.to_path_buf()))));
     assert!(matches!(result, Ok(Ok(()))), "{result:?}");
     assert!(tools.join(GE_NAME).join("version").exists());
-
-    let _ = fs::remove_dir_all(&root);
 }
 
 /// A-10: die Operation (in Produktion der finale Rename) läuft unter dem
@@ -269,10 +281,9 @@ fn ge_install_operation_laeuft_unter_dem_environment_mutex() {
     use std::sync::mpsc;
     use std::time::Duration;
 
-    let root = std::env::temp_dir().join(format!("test-ge-locked-{}", random_suffix()));
+    let root = TestDir::new("ge", "locked");
     let other = root.join("other");
     let tools = root.join("compatibilitytools.d");
-    fs::create_dir_all(&root).unwrap();
     let state = EnvironmentState::for_test(ge_snapshot(&root));
     let (done_tx, done_rx) = mpsc::channel();
     let (replacer, other_snapshot) = (state.clone(), ge_snapshot(&other));
@@ -292,21 +303,20 @@ fn ge_install_operation_laeuft_unter_dem_environment_mutex() {
         .unwrap();
     done_rx.recv_timeout(Duration::from_secs(5)).unwrap();
     assert_eq!(state.current().unwrap().steam_root, other);
-
-    let _ = fs::remove_dir_all(&root);
 }
 
 #[test]
 fn root_wechsel_waehrend_der_extraktion_verhindert_den_rename() {
-    let root = std::env::temp_dir().join(format!("test-ge-root-switch-{}", random_suffix()));
-    let other = std::env::temp_dir().join(format!("test-ge-root-other-{}", random_suffix()));
+    let root = TestDir::new("ge", "root-switch");
+    let other = TestDir::new("ge", "root-other");
     let tools = root.join("compatibilitytools.d");
     fs::create_dir_all(&tools).unwrap();
-    fs::create_dir_all(&other).unwrap();
     let state = EnvironmentState::for_test(ge_snapshot(&root));
 
-    let result = run_authorized_extract(&state, &root, &tools, &mut || {
-        state.replace_for_test(ge_snapshot(&other))
+    let probe_state = state.clone();
+    let probe_other = other.to_path_buf();
+    let result = run_authorized_extract(&state, &root, &tools, move || {
+        probe_state.replace_for_test(ge_snapshot(&probe_other));
     });
 
     let error = result.unwrap().unwrap_err();
@@ -316,9 +326,6 @@ fn root_wechsel_waehrend_der_extraktion_verhindert_den_rename() {
     );
     assert!(!tools.join(GE_NAME).exists());
     assert!(!has_extract_leftovers(&tools));
-
-    let _ = fs::remove_dir_all(&root);
-    let _ = fs::remove_dir_all(&other);
 }
 
 #[test]
@@ -409,8 +416,7 @@ fn release_identity_koppelt_tag_asset_installname_und_checksum_url() {
 
 #[test]
 fn verify_file_hash_on_disk_erkennt_abweichungen() {
-    let temp_dir = std::env::temp_dir().join(format!("test-verify-hash-{}", random_suffix()));
-    fs::create_dir_all(&temp_dir).unwrap();
+    let temp_dir = TestDir::new("ge", "verify-hash");
     let file_path = temp_dir.join("test.bin");
     fs::write(&file_path, b"hello world").unwrap();
     let mut file = fs::File::open(&file_path).unwrap();
@@ -426,15 +432,11 @@ fn verify_file_hash_on_disk_erkennt_abweichungen() {
 
     assert!(verify_file_hash_on_disk(&mut file, &good_hash, &cancel).is_ok());
     assert!(verify_file_hash_on_disk(&mut file, &"0".repeat(128), &cancel).is_err());
-
-    let _ = fs::remove_dir_all(&temp_dir);
 }
 
 #[test]
 fn verify_file_hash_on_disk_bricht_bei_cancel_ab() {
-    let temp_dir =
-        std::env::temp_dir().join(format!("test-verify-hash-cancel-{}", random_suffix()));
-    fs::create_dir_all(&temp_dir).unwrap();
+    let temp_dir = TestDir::new("ge", "verify-hash-cancel");
     let file_path = temp_dir.join("test.bin");
     fs::write(&file_path, b"hello world").unwrap();
     let mut file = fs::File::open(&file_path).unwrap();
@@ -451,8 +453,6 @@ fn verify_file_hash_on_disk_bricht_bei_cancel_ab() {
     cancel.cancel();
     let error = verify_file_hash_on_disk(&mut file, &good_hash, &cancel).unwrap_err();
     assert_eq!(error, errcode::AppError::new(errcode::CANCELLED));
-
-    let _ = fs::remove_dir_all(&temp_dir);
 }
 
 #[test]
@@ -466,8 +466,7 @@ fn nur_http_404_ist_ein_fehlendes_checksum_asset() {
 
 #[test]
 fn cancel_nach_sha_vor_extract_raeumt_datei_und_registry_auf() {
-    let root = std::env::temp_dir().join(format!("test-ge-cancel-boundary-{}", random_suffix()));
-    fs::create_dir_all(&root).unwrap();
+    let root = TestDir::new("ge", "cancel-boundary");
     let path = root.join("download.tar.gz");
     fs::write(&path, b"attacker path").unwrap();
     let registry = CancelRegistry::default();
@@ -490,13 +489,11 @@ fn cancel_nach_sha_vor_extract_raeumt_datei_und_registry_auf() {
         registry.0.lock().unwrap().is_empty(),
         "registry muss nach dem install-wrapper leer sein"
     );
-    let _ = fs::remove_dir_all(root);
 }
 
 #[test]
 fn cancel_nach_guard_check_verhindert_extract_mutation() {
-    let root = std::env::temp_dir().join(format!("test-ge-cancel-guard-{}", random_suffix()));
-    fs::create_dir_all(&root).unwrap();
+    let root = TestDir::new("ge", "cancel-guard");
     let tools = root.join("compatibilitytools.d");
     let state = EnvironmentState::for_test(ge_snapshot(&root));
     let registry = CancelRegistry::default();
@@ -507,7 +504,7 @@ fn cancel_nach_guard_check_verhindert_extract_mutation() {
     let worker_release = Arc::clone(&release_closure);
     let worker_cancel = Arc::clone(&cancel);
     let worker_state = state.clone();
-    let worker_root = root.clone();
+    let worker_root = root.to_path_buf();
     let worker_tools = tools.clone();
     let worker = thread::spawn(move || {
         worker_state.with_authorized_ge_install(&worker_root, &worker_tools, || Ok(()))?;
@@ -532,7 +529,6 @@ fn cancel_nach_guard_check_verhindert_extract_mutation() {
     let mut map = registry.0.lock().unwrap();
     map.remove("guard-cancel");
     assert!(map.is_empty(), "registry muss nach cancel bereinigt werden");
-    let _ = fs::remove_dir_all(root);
 }
 
 /// Körper von `install_ge_proton_inner` bis zum nächsten Command-Attribut;
@@ -595,7 +591,7 @@ fn open_downloads_directory_laeuft_im_blocking_pool() {
 #[test]
 fn open_downloads_directory_verengt_cache_und_downloads_auf_0700() {
     use std::os::unix::fs::PermissionsExt;
-    let root = std::env::temp_dir().join(format!("test-ge-downloads-mode-{}", random_suffix()));
+    let root = TestDir::new("ge", "downloads-mode");
     let cache = root.join("cache");
     let downloads = cache.join("downloads");
     fs::create_dir_all(&downloads).unwrap();
@@ -609,7 +605,6 @@ fn open_downloads_directory_verengt_cache_und_downloads_auf_0700() {
 
     assert_eq!(mode(&cache), 0o700);
     assert_eq!(mode(&downloads), 0o700);
-    let _ = fs::remove_dir_all(&root);
 }
 
 /// B8: fehlt `downloads` in einem bereits vorhandenen, offen angelegten Cache,
@@ -618,7 +613,7 @@ fn open_downloads_directory_verengt_cache_und_downloads_auf_0700() {
 #[test]
 fn open_downloads_directory_legt_fehlendes_downloads_privat_an() {
     use std::os::unix::fs::PermissionsExt;
-    let root = std::env::temp_dir().join(format!("test-ge-downloads-create-{}", random_suffix()));
+    let root = TestDir::new("ge", "downloads-create");
     let cache = root.join("cache");
     let downloads = cache.join("downloads");
     fs::create_dir_all(&cache).unwrap();
@@ -630,13 +625,11 @@ fn open_downloads_directory_legt_fehlendes_downloads_privat_an() {
 
     assert_eq!(mode(&cache), 0o700);
     assert_eq!(mode(&downloads), 0o700);
-    let _ = fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn install_ge_proton_validiert_release_tag() {
-    let temp_dir = std::env::temp_dir().join(format!("test-ge-tag-{}", random_suffix()));
-    fs::create_dir_all(&temp_dir).unwrap();
+    let temp_dir = TestDir::new("ge", "tag");
     let cache_dir = temp_dir.join("cache");
 
     let res = install_ge_proton_inner(
@@ -662,14 +655,11 @@ async fn install_ge_proton_validiert_release_tag() {
 
     assert!(res.is_err(), "non-GE tag muss abgewiesen werden: {res:?}");
     assert!(res.unwrap_err().has_code(errcode::INVALID_ID));
-
-    let _ = fs::remove_dir_all(&temp_dir);
 }
 
 #[tokio::test]
 async fn install_ge_proton_validiert_download_url() {
-    let temp_dir = std::env::temp_dir().join(format!("test-ge-url-{}", random_suffix()));
-    fs::create_dir_all(&temp_dir).unwrap();
+    let temp_dir = TestDir::new("ge", "url");
     let cache_dir = temp_dir.join("cache");
 
     let res = install_ge_proton_inner(
@@ -697,13 +687,11 @@ async fn install_ge_proton_validiert_download_url() {
         res.is_err(),
         "evil download URL muss abgewiesen werden: {res:?}"
     );
-
-    let _ = fs::remove_dir_all(&temp_dir);
 }
 
 #[tokio::test]
 async fn install_ge_proton_lehnt_existierendes_ziel_ab() {
-    let temp_dir = std::env::temp_dir().join(format!("test-ge-exists-{}", random_suffix()));
+    let temp_dir = TestDir::new("ge", "exists");
     let tools_dir = temp_dir.join("compatibilitytools.d").join("GE-Proton9-27");
     fs::create_dir_all(&tools_dir).unwrap();
     let cache_dir = temp_dir.join("cache");
@@ -734,13 +722,11 @@ async fn install_ge_proton_lehnt_existierendes_ziel_ab() {
         "bereits existierendes Ziel muss abgewiesen werden: {res:?}"
     );
     assert!(res.unwrap_err().has_code(errcode::TOOL_EXISTS));
-
-    let _ = fs::remove_dir_all(&temp_dir);
 }
 
 #[tokio::test]
 async fn install_ge_proton_meldet_extract_crash_reste_und_loescht_nicht() {
-    let temp_dir = std::env::temp_dir().join(format!("test-ge-leftover-{}", random_suffix()));
+    let temp_dir = TestDir::new("ge", "leftover");
     let tools = temp_dir.join("compatibilitytools.d");
     fs::create_dir_all(&tools).unwrap();
     let leftover = tools.join(format!(
@@ -785,7 +771,6 @@ async fn install_ge_proton_meldet_extract_crash_reste_und_loescht_nicht() {
         leftover.exists(),
         "crash-rest darf nie automatisch gelöscht werden"
     );
-    let _ = fs::remove_dir_all(&temp_dir);
 }
 
 #[test]
@@ -793,24 +778,21 @@ fn extract_fehler_behalten_ihren_code_statt_unavailable() {
     // r-09: der frühere pauschale umschluss auf unavailable hat einem abbruch
     // oder einem belegten ziel die klasse genommen; mit AppError tragen alle
     // extract-fehler ihren kanonischen code typsicher ohne umschluss.
-    let root = std::env::temp_dir().join(format!("test-ge-extract-codes-{}", random_suffix()));
+    let root = TestDir::new("ge", "extract-codes");
     let tools = root.join("compatibilitytools.d");
     fs::create_dir_all(tools.join(GE_NAME)).unwrap();
     let state = EnvironmentState::for_test(ge_snapshot(&root));
 
-    let exists_err = run_authorized_extract(&state, &root, &tools, &mut || {})
+    let exists_err = run_authorized_extract(&state, &root, &tools, || {})
         .unwrap()
         .unwrap_err();
     assert!(exists_err.has_code(errcode::TOOL_EXISTS), "{exists_err}");
     assert!(!exists_err.has_code(errcode::UNAVAILABLE), "{exists_err}");
-
-    let _ = fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn install_ge_proton_lehnt_unscoped_steam_root_ab() {
-    let temp_dir = std::env::temp_dir().join(format!("test-ge-unscope-{}", random_suffix()));
-    fs::create_dir_all(&temp_dir).unwrap();
+    let temp_dir = TestDir::new("ge", "unscope");
     let cache_dir = temp_dir.join("cache");
 
     let res = install_ge_proton_inner(
@@ -839,8 +821,115 @@ async fn install_ge_proton_lehnt_unscoped_steam_root_ab() {
         "unscoped steam_root muss abgewiesen werden: {res:?}"
     );
     assert!(res.unwrap_err().has_code(errcode::BLOCKED_LOCATION));
+}
 
-    let _ = fs::remove_dir_all(&temp_dir);
+fn serve_ge_release(archive: &[u8], checksum: &str) -> String {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let archive = archive.to_vec();
+    let checksum = checksum.to_string();
+    thread::spawn(move || {
+        for _ in 0..2 {
+            let Ok((mut stream, _)) = listener.accept() else {
+                break;
+            };
+            let mut request = Vec::new();
+            let mut buf = [0u8; 1024];
+            loop {
+                match stream.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        request.extend_from_slice(&buf[..n]);
+                        if request.windows(4).any(|window| window == b"\r\n\r\n") {
+                            break;
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+            let request_line = String::from_utf8_lossy(&request);
+            let path = request_line
+                .lines()
+                .next()
+                .and_then(|line| line.split_whitespace().nth(1))
+                .unwrap_or("/");
+            let (status, body): (&str, &[u8]) = if path.ends_with(".sha512sum") {
+                ("200 OK", checksum.as_bytes())
+            } else if path.ends_with(".tar.gz") {
+                ("200 OK", archive.as_slice())
+            } else {
+                ("404 Not Found", b"")
+            };
+            let header = format!(
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(header.as_bytes());
+            let _ = stream.write_all(body);
+            let _ = stream.flush();
+        }
+    });
+    format!("http://{addr}")
+}
+
+#[tokio::test]
+async fn install_ge_proton_authorized_arm_installiert_tool_end_to_end() {
+    use std::io::Read as _;
+
+    let root = TestDir::new("ge", "authorized-e2e");
+    let cache_dir = root.join("cache");
+    let state = EnvironmentState::for_test(ge_snapshot(&root));
+    let (authorized_root, authorized_tools) = state
+        .authorize_ge_install_paths(root.to_str().unwrap())
+        .unwrap();
+
+    let mut archive_file = ge_archive(&root);
+    let mut archive_bytes = Vec::new();
+    archive_file.read_to_end(&mut archive_bytes).unwrap();
+    let mut hasher = Sha512::new();
+    hasher.update(&archive_bytes);
+    let hash = crate::commands::fd::hex_lower(&hasher.finalize());
+    let checksum = format!("{hash}  GE-Proton11-5-x86_64.tar.gz\n");
+    let origin = serve_ge_release(&archive_bytes, &checksum);
+    let _origin_probe = set_network_origin_probe(&origin);
+
+    let scope_state = state.clone();
+    let scope_ok: Arc<dyn Fn(&Path) -> bool + Send + Sync> = Arc::new(move |path| {
+        scope_state.is_current_ge_install_path(path, &authorized_root, &authorized_tools)
+    });
+
+    let res = install_ge_proton_inner(
+        InstallJob {
+            steam_root: root.to_str().unwrap(),
+            target_arch: TargetArch::X86_64,
+            release_tag: "GE-Proton11-5",
+            download_url: "https://github.com/GloriousEggroll/proton-ge-custom/releases/download/GE-Proton11-5/GE-Proton11-5-x86_64.tar.gz",
+            download_id: "dl-authorized",
+            cache_dir: &cache_dir,
+            cancel_flag: Arc::new(CancelSignal::new()),
+            dialog_locale: DialogLocale::De,
+            scope_ok,
+            environment: ExtractEnvironment::Authorized(state.clone()),
+        },
+        InstallSinks {
+            on_progress: |_: u64, _: Option<u64>| {},
+            on_phase: |_: &str, _: bool| {},
+            confirm_unverified: |_: UnverifiedConfirmationRequest| std::future::ready(Ok(true)),
+        },
+    )
+    .await;
+
+    let status = res.expect("autorisierter e2e-install muss gelingen");
+    assert_eq!(status, InstallGeResult::Verified);
+    let tools = root.join("compatibilitytools.d");
+    assert_eq!(
+        fs::read_to_string(tools.join(GE_NAME).join("version")).unwrap(),
+        "ok\n"
+    );
+    assert!(!has_extract_leftovers(&tools));
 }
 
 // ---- FR-5: existenzprüfung ohne symlink-verfolgung ----
@@ -863,7 +952,7 @@ fn ge_resolve(root: &Path) -> Result<GeInstallTargets, errcode::AppError> {
 #[cfg(unix)]
 #[test]
 fn resolve_zaehlt_einen_toten_symlink_als_belegtes_ziel() {
-    let root = std::env::temp_dir().join(format!("test-ge-dangling-{}", random_suffix()));
+    let root = TestDir::new("ge", "dangling");
     let tools = root.join("compatibilitytools.d");
     fs::create_dir_all(&tools).unwrap();
     std::os::unix::fs::symlink(tools.join("fehlt"), tools.join(GE_NAME)).unwrap();
@@ -871,7 +960,6 @@ fn resolve_zaehlt_einen_toten_symlink_als_belegtes_ziel() {
     let error = ge_resolve(&root).err().expect("fehler erwartet");
 
     assert!(error.has_code(errcode::TOOL_EXISTS), "{error}");
-    let _ = fs::remove_dir_all(&root);
 }
 
 /// EACCES beim stat des ziels ist keine abwesenheit. `0o400` lässt `read_dir`
@@ -880,7 +968,7 @@ fn resolve_zaehlt_einen_toten_symlink_als_belegtes_ziel() {
 #[test]
 fn resolve_meldet_eacces_des_zielpfads_als_unreadable() {
     use std::os::unix::fs::PermissionsExt;
-    let root = std::env::temp_dir().join(format!("test-ge-target-eacces-{}", random_suffix()));
+    let root = TestDir::new("ge", "target-eacces");
     let tools = root.join("compatibilitytools.d");
     fs::create_dir_all(&tools).unwrap();
     fs::set_permissions(&tools, fs::Permissions::from_mode(0o400)).unwrap();
@@ -889,7 +977,6 @@ fn resolve_meldet_eacces_des_zielpfads_als_unreadable() {
     let result = ge_resolve(&root);
 
     fs::set_permissions(&tools, fs::Permissions::from_mode(0o700)).unwrap();
-    let _ = fs::remove_dir_all(&root);
     if !unreadable {
         // root umgeht den rechtecheck des kernels; der EACCES-fall ist dann
         // nicht herstellbar (derselbe guard wie in libraryfolders_tests).
@@ -905,7 +992,7 @@ fn resolve_meldet_eacces_des_zielpfads_als_unreadable() {
 #[test]
 fn resolve_meldet_eacces_des_toolverzeichnisses_als_unreadable() {
     use std::os::unix::fs::PermissionsExt;
-    let root = std::env::temp_dir().join(format!("test-ge-tools-eacces-{}", random_suffix()));
+    let root = TestDir::new("ge", "tools-eacces");
     let tools = root.join("compatibilitytools.d");
     fs::create_dir_all(&tools).unwrap();
     fs::set_permissions(&tools, fs::Permissions::from_mode(0o000)).unwrap();
@@ -923,7 +1010,6 @@ fn resolve_meldet_eacces_des_toolverzeichnisses_als_unreadable() {
         "read_dir-zweig nicht getroffen: {error}"
     );
     let _ = fs::set_permissions(&tools, fs::Permissions::from_mode(0o700));
-    let _ = fs::remove_dir_all(&root);
 }
 
 #[test]
@@ -969,8 +1055,7 @@ async fn prepare_checksum_lehnt_404_ohne_bestaetigung_vor_download_ab() {
 #[tokio::test]
 async fn prepare_checksum_laedt_nach_404_bestaetigung_und_verifiziert_unverified() {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    let temp_dir = std::env::temp_dir().join(format!("test-ge-404-ok-{}", random_suffix()));
-    fs::create_dir_all(&temp_dir).unwrap();
+    let temp_dir = TestDir::new("ge", "404-ok");
     let archive_path = temp_dir.join("archive.tar.gz");
     fs::write(&archive_path, b"payload").unwrap();
 
@@ -1004,8 +1089,6 @@ async fn prepare_checksum_laedt_nach_404_bestaetigung_und_verifiziert_unverified
         .await
         .unwrap();
     assert_eq!(status, InstallGeResult::Unverified);
-
-    let _ = fs::remove_dir_all(&temp_dir);
 }
 
 #[tokio::test]
@@ -1058,8 +1141,7 @@ async fn prepare_checksum_bricht_bei_http_500_und_defektem_hash_vor_download_ab(
 async fn prepare_checksum_laedt_bei_gueltigem_hash_und_verifiziert_auf_disk() {
     use std::io::Read as _;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    let temp_dir = std::env::temp_dir().join(format!("test-ge-hash-ok-{}", random_suffix()));
-    fs::create_dir_all(&temp_dir).unwrap();
+    let temp_dir = TestDir::new("ge", "hash-ok");
     let archive_path = temp_dir.join("archive.tar.gz");
     let content = b"ge-proton-verified-payload";
     fs::write(&archive_path, content).unwrap();
@@ -1107,8 +1189,6 @@ async fn prepare_checksum_laedt_bei_gueltigem_hash_und_verifiziert_auf_disk() {
     let mut roundtrip = Vec::new();
     verified_file.read_to_end(&mut roundtrip).unwrap();
     assert_eq!(roundtrip, content);
-
-    let _ = fs::remove_dir_all(&temp_dir);
 }
 
 #[test]
@@ -1125,12 +1205,7 @@ fn registry_entry_cleared_when_guard_drops_during_unwind() {
 }
 
 #[cfg(unix)]
-fn assert_open_downloads_eacces(
-    root: &Path,
-    locked_dir: &Path,
-    cache_dir: &Path,
-    expected_detail: &str,
-) {
+fn assert_open_downloads_eacces(locked_dir: &Path, cache_dir: &Path, expected_detail: &str) {
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(locked_dir, fs::Permissions::from_mode(0o500)).unwrap();
     let eacces_active = fs::create_dir(locked_dir.join("probe")).is_err();
@@ -1142,7 +1217,6 @@ fn assert_open_downloads_eacces(
     };
 
     fs::set_permissions(locked_dir, fs::Permissions::from_mode(0o700)).unwrap();
-    let _ = fs::remove_dir_all(root);
     let Some(result) = result else {
         // root umgeht den rechtecheck des kernels; der EACCES-fall ist dann
         // nicht herstellbar.
@@ -1159,20 +1233,20 @@ fn assert_open_downloads_eacces(
 #[cfg(unix)]
 #[test]
 fn open_downloads_directory_meldet_eacces_bei_cache_anlage_als_permission_denied() {
-    let root = std::env::temp_dir().join(format!("test-ge-cache-eacces-{}", random_suffix()));
+    let root = TestDir::new("ge", "cache-eacces");
     let parent = root.join("parent");
     let cache_dir = parent.join("cache");
     fs::create_dir_all(&parent).unwrap();
-    assert_open_downloads_eacces(&root, &parent, &cache_dir, "create app cache dir");
+    assert_open_downloads_eacces(&parent, &cache_dir, "create app cache dir");
 }
 
 #[cfg(unix)]
 #[test]
 fn open_downloads_directory_meldet_eacces_bei_downloads_anlage_als_permission_denied() {
-    let root = std::env::temp_dir().join(format!("test-ge-downloads-eacces-{}", random_suffix()));
+    let root = TestDir::new("ge", "downloads-eacces");
     let cache_dir = root.join("cache");
     fs::create_dir_all(&cache_dir).unwrap();
-    assert_open_downloads_eacces(&root, &cache_dir, &cache_dir, "create downloads dir");
+    assert_open_downloads_eacces(&cache_dir, &cache_dir, "create downloads dir");
 }
 
 #[tokio::test]

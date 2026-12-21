@@ -1,17 +1,37 @@
 use super::*;
-use crate::commands::path::random_suffix;
+use crate::commands::test_util::TestDir;
 use futures_util::stream;
 use std::io::{Read, Write};
 use std::net::TcpListener;
+use std::ops::Deref;
 use std::sync::Arc;
 use std::thread;
 
-#[cfg(target_os = "linux")]
 #[test]
 fn anonymous_download_nutzt_tmpfile_ohne_unlink_naht() {
-    let source = include_str!("download.rs");
-    assert!(source.contains("libc::O_TMPFILE"));
-    assert!(source.contains("libc::openat"));
+    let download = crate::commands::test_util::production_source(include_str!("download.rs"));
+    assert!(
+        download.contains("open_anonymous_at("),
+        "download.rs muss den anonymen TMPFILE-Helfer aus fd.rs rufen"
+    );
+    assert!(
+        !download.contains("libc::openat("),
+        "download.rs darf keinen Pfad selbst öffnen"
+    );
+    assert!(
+        !download.contains("libc::O_TMPFILE"),
+        "download.rs darf das TMPFILE-Flag nicht selbst setzen"
+    );
+    let fd = include_str!("fd.rs");
+    let body = crate::commands::test_util::funktion_body(fd, "fn open_anonymous_at(");
+    assert!(
+        body.contains("libc::O_TMPFILE"),
+        "fd::open_anonymous_at muss O_TMPFILE nutzen"
+    );
+    assert!(
+        body.contains("libc::openat"),
+        "fd::open_anonymous_at muss über libc::openat öffnen"
+    );
 }
 
 /// P15/FR-3: `download_stream_in_directory` trug einen funktionslosen
@@ -354,11 +374,35 @@ fn serve_stalled(announce: usize) -> String {
     format!("http://{addr}/")
 }
 
-fn tmp(tag: &str) -> std::path::PathBuf {
-    let mut p = std::env::temp_dir();
-    p.push(format!("protium-dltest-{tag}-{}", std::process::id()));
-    p.push("file.bin");
-    p
+struct TmpFile {
+    _dir: TestDir,
+    path: std::path::PathBuf,
+}
+
+impl TmpFile {
+    fn new(tag: &str) -> Self {
+        let dir = TestDir::new("dltest", tag);
+        let path = dir.join("file.bin");
+        Self { _dir: dir, path }
+    }
+}
+
+impl Deref for TmpFile {
+    type Target = std::path::Path;
+
+    fn deref(&self) -> &std::path::Path {
+        &self.path
+    }
+}
+
+impl AsRef<std::path::Path> for TmpFile {
+    fn as_ref(&self) -> &std::path::Path {
+        &self.path
+    }
+}
+
+fn tmp(tag: &str) -> TmpFile {
+    TmpFile::new(tag)
 }
 
 /// HTTP-stub mit redirects: baut eine kette von antworten auf.
@@ -427,7 +471,6 @@ async fn erfolg_berechnet_hash_und_behaelt_datei() {
         "download-verzeichnis muss leer bleiben"
     );
     drop(artifact);
-    let _ = std::fs::remove_dir_all(dest.parent().unwrap());
 }
 
 #[tokio::test]
@@ -445,13 +488,11 @@ async fn netzabbruch_raeumt_partielle_datei_auf() {
     )
     .await;
     assert!(res.is_err(), "vorzeitiger EOF muss fehler sein");
-    assert!(!dest.exists(), "partielle datei muss weg sein");
     assert_eq!(
         std::fs::read_dir(dest.parent().unwrap()).unwrap().count(),
         0,
         "download-verzeichnis muss leer bleiben"
     );
-    let _ = std::fs::remove_dir_all(dest.parent().unwrap());
 }
 
 #[tokio::test]
@@ -470,8 +511,11 @@ async fn cancel_stoppt_und_raeumt_auf() {
     )
     .await;
     assert_eq!(res.unwrap_err(), errcode::AppError::new(errcode::CANCELLED));
-    assert!(!dest.exists(), "abbruch: keine datei zurücklassen");
-    let _ = std::fs::remove_dir_all(dest.parent().unwrap());
+    assert_eq!(
+        std::fs::read_dir(dest.parent().unwrap()).unwrap().count(),
+        0,
+        "download-verzeichnis muss leer bleiben"
+    );
 }
 
 #[cfg(unix)]
@@ -479,14 +523,9 @@ async fn cancel_stoppt_und_raeumt_auf() {
 async fn guessed_symlink_bleibt_unberuehrt() {
     use std::os::unix::fs::symlink;
 
-    let root = std::env::temp_dir().join(format!(
-        "protium-dltest-symlink-{}-{}",
-        std::process::id(),
-        random_suffix()
-    ));
+    let root = TestDir::new("dltest", "symlink");
     let dest = root.join("download.tar.gz");
     let outside = root.join("outside.bin");
-    std::fs::create_dir_all(&root).unwrap();
     std::fs::write(&outside, b"unchanged").unwrap();
     symlink(&outside, &dest).unwrap();
 
@@ -511,19 +550,13 @@ async fn guessed_symlink_bleibt_unberuehrt() {
         .file_type()
         .is_symlink());
     drop(res);
-    let _ = std::fs::remove_dir_all(root);
 }
 
-#[cfg(target_os = "linux")]
 #[tokio::test]
 async fn falsche_directory_identity_scheitert_vor_tmpfile_und_pfad_bleibt_unsichtbar() {
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    let root = std::env::temp_dir().join(format!(
-        "protium-dltest-wrong-identity-{}-{}",
-        std::process::id(),
-        random_suffix()
-    ));
+    let root = TestDir::new("dltest", "wrong-identity");
     let visible = root.join("downloads");
     let destination = visible.join("download.tar.gz");
     std::fs::create_dir_all(&visible).unwrap();
@@ -532,9 +565,9 @@ async fn falsche_directory_identity_scheitert_vor_tmpfile_und_pfad_bleibt_unsich
     let identity = super::file_identity(&directory).unwrap();
     let opened = Arc::new(AtomicBool::new(false));
     let opened_for_hook = Arc::clone(&opened);
-    let hook = move || {
+    let _probe = set_download_open_probe(move || {
         opened_for_hook.store(true, Ordering::Release);
-    };
+    });
 
     let url = serve_once(32, 32);
     let cancel = CancelSignal::new();
@@ -549,7 +582,6 @@ async fn falsche_directory_identity_scheitert_vor_tmpfile_und_pfad_bleibt_unsich
                 file: &directory,
                 identity: (identity.0 ^ 1, identity.1),
             },
-            before_open: Some(&hook),
         },
     )
     .await;
@@ -568,20 +600,14 @@ async fn falsche_directory_identity_scheitert_vor_tmpfile_und_pfad_bleibt_unsich
         "sichtbarer zielpfad darf nicht entstehen"
     );
     assert_eq!(std::fs::read(visible.join("marker")).unwrap(), b"untouched");
-    let _ = std::fs::remove_dir_all(root);
 }
 
-#[cfg(target_os = "linux")]
 #[tokio::test]
 async fn gebundener_directory_fd_bleibt_bei_sichtbarem_symlink_swap_autoritaet() {
     use std::io::{Read, Seek, SeekFrom};
     use std::os::unix::fs::symlink;
 
-    let root = std::env::temp_dir().join(format!(
-        "protium-dltest-bound-directory-swap-{}-{}",
-        std::process::id(),
-        random_suffix()
-    ));
+    let root = TestDir::new("dltest", "bound-directory-swap");
     let visible = root.join("downloads");
     let moved = root.join("moved");
     let foreign = root.join("foreign");
@@ -592,10 +618,12 @@ async fn gebundener_directory_fd_bleibt_bei_sichtbarem_symlink_swap_autoritaet()
     let directory = std::fs::File::open(&visible).unwrap();
     let identity = super::file_identity(&directory).unwrap();
 
-    let hook = || {
-        std::fs::rename(&visible, &moved).unwrap();
-        symlink(&foreign, &visible).unwrap();
-    };
+    let (swap_visible, swap_moved, swap_foreign) =
+        (visible.clone(), moved.clone(), foreign.clone());
+    let _probe = set_download_open_probe(move || {
+        std::fs::rename(&swap_visible, &swap_moved).unwrap();
+        symlink(&swap_foreign, &swap_visible).unwrap();
+    });
     let url = serve_once(32, 32);
     let cancel = CancelSignal::new();
     let mut artifact = super::download_stream_in_directory(
@@ -609,7 +637,6 @@ async fn gebundener_directory_fd_bleibt_bei_sichtbarem_symlink_swap_autoritaet()
                 file: &directory,
                 identity,
             },
-            before_open: Some(&hook),
         },
     )
     .await
@@ -632,14 +659,12 @@ async fn gebundener_directory_fd_bleibt_bei_sichtbarem_symlink_swap_autoritaet()
         .file_type()
         .is_symlink());
     drop(artifact);
-    let _ = std::fs::remove_dir_all(root);
 }
 
 #[tokio::test]
 async fn derselbe_download_handle_bleibt_nach_pfad_swap_verfügbar() {
-    let root = std::env::temp_dir().join(format!("protium-dltest-handle-{}", std::process::id()));
+    let root = TestDir::new("dltest", "handle");
     let dest = root.join("download.tar.gz");
-    std::fs::create_dir_all(&root).unwrap();
     let url = serve_once(32, 32);
     let cancel = CancelSignal::new();
     let mut artifact = download_stream(
@@ -662,7 +687,6 @@ async fn derselbe_download_handle_bleibt_nach_pfad_swap_verfügbar() {
     assert_eq!(artifact.hash.len(), 128);
     drop(artifact.file);
     assert_eq!(std::fs::read(&dest).unwrap(), b"attacker bytes");
-    let _ = std::fs::remove_dir_all(root);
 }
 
 #[tokio::test]
@@ -744,8 +768,11 @@ async fn cancel_weckt_blockierten_body_read_aktiv_auf() {
         result.unwrap_err(),
         errcode::AppError::new(errcode::CANCELLED)
     );
-    assert!(!dest.exists(), "abbruch: keine datei zurücklassen");
-    let _ = std::fs::remove_dir_all(dest.parent().unwrap());
+    assert_eq!(
+        std::fs::read_dir(dest.parent().unwrap()).unwrap().count(),
+        0,
+        "download-verzeichnis muss leer bleiben"
+    );
 }
 
 #[tokio::test]
@@ -784,7 +811,6 @@ async fn download_stream_bricht_haengenden_header_send_bei_cancel_ab() {
     let result = tokio::time::timeout(std::time::Duration::from_secs(1), task).await;
     let _ = done_tx.send(());
     let _ = server.join();
-    let _ = std::fs::remove_dir_all(dest.parent().unwrap());
 
     let result = result
         .expect("cancel muss auch ein haengendes send() vor den headern aufwecken")
@@ -811,7 +837,6 @@ async fn cancel_nach_abschluss_startet_zweiten_download_normal() {
     )
     .await;
     assert!(res.is_ok(), "erster download muss ok sein: {res:?}");
-    let _ = std::fs::remove_dir_all(dest1.parent().unwrap());
 
     // simulate late cancel (nach abschluss), cancel-flag bleibt false
     // (die registry hätte den eintrag bereits entfernt)
@@ -832,7 +857,6 @@ async fn cancel_nach_abschluss_startet_zweiten_download_normal() {
         res2.is_ok(),
         "zweiter download muss normal starten: {res2:?}"
     );
-    let _ = std::fs::remove_dir_all(dest2.parent().unwrap());
 }
 
 // ---- download size-cap und stall-timeout ----
@@ -860,11 +884,11 @@ async fn content_length_ueber_limit_wird_abgelehnt() {
         res.as_ref().unwrap_err().has_code(errcode::SIZE_LIMIT),
         "fehler soll content-length nennen: {res:?}"
     );
-    assert!(
-        !dest.exists(),
-        "keine datei bei content-length-überschreitung"
+    assert_eq!(
+        std::fs::read_dir(dest.parent().unwrap()).unwrap().count(),
+        0,
+        "download-verzeichnis muss leer bleiben"
     );
-    let _ = std::fs::remove_dir_all(dest.parent().unwrap());
 }
 
 #[tokio::test]
@@ -894,13 +918,11 @@ async fn bytes_ueber_limit_raeumt_partielle_datei_auf() {
         vec![(6, None)],
         "erster chunk muss im streaming-loop ohne content-length gelaufen sein"
     );
-    assert!(!dest.exists(), "partielle datei muss weg sein");
     assert_eq!(
         std::fs::read_dir(dest.parent().unwrap()).unwrap().count(),
         0,
         "download-verzeichnis muss leer bleiben"
     );
-    let _ = std::fs::remove_dir_all(dest.parent().unwrap());
 }
 
 #[tokio::test]
@@ -941,7 +963,6 @@ async fn bytes_an_exaktem_limit_erlaubt_download() {
         "download-verzeichnis muss leer bleiben"
     );
     drop(artifact);
-    let _ = std::fs::remove_dir_all(dest.parent().unwrap());
 }
 
 #[tokio::test]
@@ -970,7 +991,6 @@ async fn redirect_erlaubt_folgt_302_und_liefert_inhalt() {
     );
     assert_eq!(res.unwrap().hash.len(), 128);
     assert!(!dest.exists(), "redirect-erfolg muss anonym bleiben");
-    let _ = std::fs::remove_dir_all(dest.parent().unwrap());
 }
 
 #[tokio::test]
@@ -993,8 +1013,11 @@ async fn redirect_auf_evil_host_wird_abgelehnt_und_raeumt_auf() {
         "redirect zu evil-host muss abgelehnt werden: {res:?}"
     );
     assert!(res.as_ref().unwrap_err().detail.contains("redirect"));
-    assert!(!dest.exists(), "partielle datei muss nach abbruch weg sein");
-    let _ = std::fs::remove_dir_all(dest.parent().unwrap());
+    assert_eq!(
+        std::fs::read_dir(dest.parent().unwrap()).unwrap().count(),
+        0,
+        "download-verzeichnis muss leer bleiben"
+    );
 }
 
 #[tokio::test]
@@ -1028,8 +1051,11 @@ async fn redirect_schleife_bricht_nach_max_hops_ab() {
         res.as_ref().unwrap_err().detail.contains("redirect"),
         "fehler soll redirect-bezogen sein: {res:?}"
     );
-    assert!(!dest.exists());
-    let _ = std::fs::remove_dir_all(dest.parent().unwrap());
+    assert_eq!(
+        std::fs::read_dir(dest.parent().unwrap()).unwrap().count(),
+        0,
+        "download-verzeichnis muss leer bleiben"
+    );
 }
 
 #[tokio::test]
@@ -1135,7 +1161,6 @@ async fn s13_redirect_fehler_verraet_keine_signed_url() {
     assert!(err.detail.contains("redirect"), "{err}");
     assert!(!err.detail.contains(query_marker), "{err}");
     assert!(!err.detail.contains("evil.example"), "{err}");
-    let _ = std::fs::remove_dir_all(dest.parent().unwrap());
 }
 
 #[tokio::test]
@@ -1170,6 +1195,9 @@ async fn s13_body_stream_fehler_verraet_keine_signed_url() {
     assert!(err.has_code(errcode::UNAVAILABLE), "{err}");
     assert!(!err.detail.contains(query_marker), "{err}");
     assert!(!err.detail.contains(&addr.to_string()), "{err}");
-    assert!(!dest.exists());
-    let _ = std::fs::remove_dir_all(dest.parent().unwrap());
+    assert_eq!(
+        std::fs::read_dir(dest.parent().unwrap()).unwrap().count(),
+        0,
+        "download-verzeichnis muss leer bleiben"
+    );
 }

@@ -2,13 +2,13 @@ import { describe, expect, it } from "vitest";
 import { DELETE_CLAIM_PREFIX } from "../../src/core/cleanup.js";
 import type { System, TrashListing } from "../../src/core/ports.js";
 import { findTrashEntries } from "../../src/core/trash.js";
-import { fakeSystem as supportSystem } from "../support/fakeSteam";
 
-/** `findTrashEntries` liest nur `listTrashEntries`; der rest des system-ports
- *  kommt aus dem geteilten fake, damit neue pflichtfelder nicht hier dupliziert
- *  nachgezogen werden muessen. */
-function fakeSystem(impl: (library: string) => Promise<TrashListing>): System {
-  return { ...supportSystem(), listTrashEntries: impl };
+/** `findTrashEntries` liest nur `listTrashEntries`; der helper liefert genau
+ *  diesen teil des system-ports. */
+function fakeSystem(
+  impl: (library: string) => Promise<TrashListing>,
+): Pick<System, "listTrashEntries"> {
+  return { listTrashEntries: impl };
 }
 
 const listing = (dir: string, names: string[]): TrashListing => ({

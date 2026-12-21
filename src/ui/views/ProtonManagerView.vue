@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { steamUsableTools } from "../../core/compatTools";
 import { isManagedGeName } from "../../core/geprotonNames";
 import { countPrefixesForTool } from "../../core/prefixDrift";
 import type { CompatTool } from "../../core/types";
-import { nextTabIndex } from "../a11y";
 import BuiltinToolsPanel from "../components/BuiltinToolsPanel.vue";
 import ExplainInfo from "../components/ExplainInfo.vue";
 import GlobalDefaultPanel from "../components/GlobalDefaultPanel.vue";
 import ReleaseRow from "../components/ReleaseRow.vue";
+import TabList from "../components/TabList.vue";
 import { relativeTime } from "../dateTime";
 import { formatKnownBytes, sizeText } from "../format";
 import { t } from "../i18n";
@@ -26,21 +26,10 @@ const ui = useUiStore();
 onMounted(() => proton.init());
 
 const TABS: ProtonTabId[] = ["installed", "releases", "builtin"];
-const tabEls = ref<(HTMLButtonElement | null)[]>([]);
 
-function setTabRef(el: unknown, i: number) {
-  tabEls.value[i] = el instanceof HTMLButtonElement ? el : null;
-}
-
-/** pfeiltasten-navigation nach WAI-ARIA tabs-pattern */
-function onTabKeydown(e: KeyboardEvent, i: number) {
-  const next = nextTabIndex(e.key, i, TABS.length);
-  if (next === null) return;
-  const target = TABS[next];
-  if (!target) return;
-  e.preventDefault();
-  ui.setProtonTab(target);
-  nextTick(() => tabEls.value[next]?.focus());
+function selectTab(id: string) {
+  const next = TABS.find((candidate) => candidate === id);
+  if (next) ui.setProtonTab(next);
 }
 
 const tabCount = (id: ProtonTabId) =>
@@ -48,7 +37,7 @@ const tabCount = (id: ProtonTabId) =>
     ? proton.installedTools.length
     : id === "releases"
       ? proton.releases.length
-      : (scan.builtinProtons?.length ?? 0) + (scan.runtimes?.length ?? 0);
+      : scan.builtinProtons.length + scan.runtimes.length;
 
 const tabLabel = (id: ProtonTabId) =>
   id === "installed"
@@ -70,6 +59,17 @@ const tabUnseenError = (id: ProtonTabId): boolean => {
   return false;
 };
 
+const tabs = computed(() => {
+  const unseenErrorLabel = t("proton.tabUnseenError");
+  return TABS.map((id) => ({
+    id,
+    label: tabLabel(id),
+    count: tabCount(id),
+    unseenError: tabUnseenError(id),
+    unseenErrorLabel,
+  }));
+});
+
 /** Blockiert eine laufende oder reservierte Aktion das Entfernen? */
 const removeBlocked = computed(
   () => proton.busyRemove !== null || confirm.reserved || confirm.busy,
@@ -81,10 +81,10 @@ function removable(tt: CompatTool): boolean {
 
 function prefixCountText(tt: CompatTool): string {
   const evidence = countPrefixesForTool(
-    scan.games ?? [],
-    scan.prefixMetaByAppId ?? {},
+    scan.games,
+    scan.prefixMetaByAppId,
     steamUsableTools(proton.installedTools),
-    scan.builtinProtons ?? [],
+    scan.builtinProtons,
     tt,
     scan.prefixMetaStatus === "ready",
   );
@@ -191,31 +191,13 @@ const statusLine = computed(() => {
 
     <GlobalDefaultPanel />
 
-    <div class="tabs" role="tablist" :aria-label="t('proton.tabsLabel')">
-      <button
-        v-for="(id, i) in TABS"
-        :key="id"
-        :ref="(el) => setTabRef(el, i)"
-        type="button"
-        class="tab"
-        :class="{ on: ui.protonTab === id }"
-        role="tab"
-        :id="`pm-tab-${id}`"
-        :aria-selected="ui.protonTab === id"
-        :aria-controls="`pm-panel-${id}`"
-        :aria-describedby="tabUnseenError(id) ? `pm-tab-error-${id}` : undefined"
-        :tabindex="ui.protonTab === id ? 0 : -1"
-        @click="ui.setProtonTab(id)"
-        @keydown="onTabKeydown($event, i)"
-      >
-        {{ tabLabel(id) }}
-        <span class="tab-count">{{ tabCount(id) }}</span>
-        <span v-if="tabUnseenError(id)" class="tab-error-dot" aria-hidden="true" />
-        <span v-if="tabUnseenError(id)" :id="`pm-tab-error-${id}`" class="sr-only">
-          {{ t("proton.tabUnseenError") }}
-        </span>
-      </button>
-    </div>
+    <TabList
+      :tabs="tabs"
+      :model-value="ui.protonTab"
+      id-prefix="pm"
+      :aria-label="t('proton.tabsLabel')"
+      @update:model-value="selectTab"
+    />
 
     <div class="pm-scroller">
       <!-- installiert -->
@@ -358,8 +340,8 @@ const statusLine = computed(() => {
         tabindex="0"
       >
         <BuiltinToolsPanel
-          :builtin-protons="scan.builtinProtons ?? []"
-          :runtimes="scan.runtimes ?? []"
+          :builtin-protons="scan.builtinProtons"
+          :runtimes="scan.runtimes"
           @select-tool="ui.showLibraryForTool"
         />
       </div>
@@ -419,14 +401,6 @@ const statusLine = computed(() => {
 .rescan:hover:not(:disabled) { color: var(--fg-0); border-color: var(--signal-dim); }
 .rescan:disabled { opacity: 0.4; cursor: default; }
 
-.tab { position: relative; }
-.tab-error-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--danger-fg);
-  flex-shrink: 0;
-}
 .pm-scroller {
   flex: 1;
   min-height: 0;

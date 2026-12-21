@@ -77,7 +77,7 @@ function parseTrashName(
 
 export async function findTrashEntries(
   libraries: readonly string[],
-  system: System,
+  system: Pick<System, "listTrashEntries">,
 ): Promise<TrashScanResult> {
   const entries: TrashEntry[] = [];
   const unknown: string[] = [];

@@ -1,7 +1,7 @@
 use super::*;
 use crate::commands::fd::open_bound_root_fd;
 use crate::commands::manifest::MAX_MANIFEST_BYTES;
-use crate::commands::shortcuts_bin::make_test_bin_shortcuts;
+use crate::commands::test_util::make_test_bin_shortcuts;
 use crate::commands::test_util::wsg_fixture;
 
 #[test]
@@ -487,7 +487,6 @@ fn collect_tool_apps_meldet_unlesbare_app_id() {
 
 /// Der `read_dir`-Eintrag zu `name`; die Helfer nehmen den Eintrag selbst,
 /// damit Symlink-Politik und Fehlertext denselben Pfad sehen wie der Scan.
-#[cfg(target_os = "linux")]
 fn dir_entry(dir: &Path, name: &str) -> std::fs::DirEntry {
     std::fs::read_dir(dir)
         .unwrap()
@@ -500,7 +499,6 @@ fn dir_entry(dir: &Path, name: &str) -> std::fs::DirEntry {
 /// open-/parse-Kette: ein gültiger Account liefert seine IDs, ein leerer
 /// Account und ein fremder Name tragen nichts bei, Symlinks bleiben
 /// fail-closed (auch vor dem Namensfilter).
-#[cfg(target_os = "linux")]
 #[test]
 fn shortcut_ids_for_account_deckt_filter_symlink_und_parse_ab() {
     let root = wsg_fixture("shortcut-account");

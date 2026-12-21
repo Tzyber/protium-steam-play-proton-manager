@@ -10,16 +10,12 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-#[cfg(target_os = "linux")]
 use crate::commands::fd::{open_bound_root_fd, open_dir_at, open_file_at, open_steamapps_fd};
 use crate::commands::scope::{
     reject_symlink_components, LibraryUnavailable, LibraryUnavailableReason, MAX_VDF_READ_BYTES,
 };
-#[cfg(target_os = "linux")]
 use std::ffi::OsStr;
-#[cfg(target_os = "linux")]
 use std::io;
-#[cfg(target_os = "linux")]
 use std::os::fd::{AsRawFd, OwnedFd};
 
 fn libraryfolders_path(steam_root: &Path) -> Result<Option<PathBuf>, errcode::AppError> {
@@ -93,7 +89,6 @@ pub(super) fn parse_library_folder_paths(text: &str) -> Result<Vec<PathBuf>, err
 /// Zeitpunkte der fd-gebundenen `libraryfolders.vdf`-Lesekette (r-06). Beide
 /// Aufrufer (Discovery in `scope`, Valve-Autorität in `compat_auth`) bilden
 /// ihre bisherigen Testhaken darauf ab, ohne die Zeitpunkte zu verschieben.
-#[cfg(target_os = "linux")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum LibraryFoldersStage {
     /// ein Kandidatenverzeichnis (config/steamapps) ist am Deskriptor offen
@@ -112,7 +107,6 @@ pub(super) enum LibraryFoldersStage {
 /// Rückgabeform für beide Aufrufer: `Ok(Some(text))` = Datei gelesen,
 /// `Ok(None)` = keine Datei, aber `steamapps` vorhanden (Root-Fallback), `Err`
 /// = harter Fehler (weder config noch steamapps, oder unlesbar).
-#[cfg(target_os = "linux")]
 pub(super) fn libraryfolders_contents_from_root_fd(
     root_fd: &OwnedFd,
     hook: &mut dyn FnMut(LibraryFoldersStage),
@@ -151,7 +145,6 @@ pub(super) fn libraryfolders_contents_from_root_fd(
 /// regulären Typ und Größe geprüft. Ein Pfad-`fs::read` hinge sonst an einem
 /// FIFO, der zwischen Prüfung und Open untergeschoben wird. Der Hook sitzt
 /// genau in dieser Lücke, damit ein Test den Tausch dort erzwingen kann.
-#[cfg(target_os = "linux")]
 fn libraryfolders_contents_with_hook<F>(
     steam_root: &Path,
     hook: &mut F,
@@ -167,7 +160,6 @@ where
     })
 }
 
-#[cfg(target_os = "linux")]
 fn libraryfolders_open_error(error: io::Error) -> errcode::AppError {
     match error.raw_os_error() {
         Some(libc::ELOOP | libc::ENOTDIR) => errcode::AppError::with_detail(

@@ -1,20 +1,48 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
+import type { Cache } from "../../src/core/ports.js";
 import {
-  applyOwnWriteToSnapshot,
-  buildScanSnapshot,
   compareAndPersistScanSnapshot,
-  diffScanSnapshots,
-  hashEnvironment,
-  hashLaunchOptions,
-  parseScanSnapshot,
   recordOwnWriteInCache,
   recordOwnWritesInCache,
-  SCAN_SNAPSHOT_CACHE_KEY,
-  sha256Hex,
 } from "../../src/core/scanDiff.js";
+import { sha256Hex } from "../../src/core/sha256.js";
+import type { ScanResult } from "../../src/core/types.js";
 import { deferred, game, scanResult } from "../support/factories";
 import { memCache } from "../support/fakeSteam";
+
+const SNAPSHOT_KEY = "scan-snapshot:v1";
+
+interface CachedSnapshot {
+  v: number;
+  scannedAt: number;
+  environmentHash: string;
+  compatConfigStatus: string;
+  launchConfigStatus: string;
+  defaultCompatTool: string | null;
+  games: Record<
+    string,
+    { compatTool: string; compatToolSource: string; launchOptionsHash: string }
+  >;
+}
+
+const expectedLaunchHash = (launchOptions: string | undefined): string =>
+  sha256Hex(`protium:launch:v1:${launchOptions ?? ""}`);
+
+const expectedEnvironmentHash = (steamRoot: string, steamUserId: string | null): string =>
+  sha256Hex(`protium:env:v1:${steamRoot}\0${steamUserId ?? ""}`);
+
+async function persistedSnapshot(cache: Cache): Promise<CachedSnapshot> {
+  const raw = await cache.get(SNAPSHOT_KEY);
+  if (raw === null) throw new Error("snapshot fehlt im cache");
+  return JSON.parse(raw) as CachedSnapshot;
+}
+
+async function baselineCache(scan: ScanResult, now = 1_000): Promise<Cache> {
+  const cache = memCache();
+  await compareAndPersistScanSnapshot(cache, scan, () => now);
+  return cache;
+}
 
 describe("sha256Hex", () => {
   it("erfüllt die Standard-FIPS-180-4-Testvektoren (leer, abc, mehrblock, UTF-8)", () => {
@@ -30,7 +58,7 @@ describe("sha256Hex", () => {
 });
 
 describe("scanDiff", () => {
-  it("liefert beim ersten Scan eine Baseline ohne Diff-Einträge", () => {
+  it("liefert beim ersten Scan eine Baseline ohne Diff-Einträge", async () => {
     const scan = scanResult({
       games: [
         game({
@@ -43,15 +71,30 @@ describe("scanDiff", () => {
       defaultCompatTool: "proton_experimental",
       steamUserId: "113451388",
     });
+    const cache = memCache();
 
-    const { nextSnapshot, diff } = diffScanSnapshots(null, scan, 1_000);
+    const diff = await compareAndPersistScanSnapshot(cache, scan, () => 1_000);
+    const nextSnapshot = await persistedSnapshot(cache);
 
     expect(diff).toEqual({ state: "baseline", comparedAt: null, changes: [] });
-    expect(nextSnapshot.v).toBe(1);
-    expect(nextSnapshot.scannedAt).toBe(1_000);
+    expect(nextSnapshot).toEqual({
+      v: 1,
+      scannedAt: 1_000,
+      environmentHash: expectedEnvironmentHash(scan.steamRoot, scan.steamUserId),
+      compatConfigStatus: "available",
+      launchConfigStatus: "available",
+      defaultCompatTool: "proton_experimental",
+      games: {
+        "620": {
+          compatTool: "proton_9",
+          compatToolSource: "explicit",
+          launchOptionsHash: expectedLaunchHash(undefined),
+        },
+      },
+    });
   });
 
-  it("erkennt geändertes compatTool, geänderte launchOptions (über Hash) und geänderten defaultCompatTool", () => {
+  it("erkennt geändertes compatTool, geänderte launchOptions (über Hash) und geänderten defaultCompatTool", async () => {
     const baseScan = scanResult({
       games: [
         game({
@@ -71,7 +114,7 @@ describe("scanDiff", () => {
       defaultCompatTool: "proton_experimental",
       steamUserId: "113451388",
     });
-    const prev = buildScanSnapshot(baseScan, 1_000);
+    const cache = await baselineCache(baseScan);
 
     const nextScan = scanResult({
       games: [
@@ -93,7 +136,7 @@ describe("scanDiff", () => {
       steamUserId: "113451388",
     });
 
-    const { diff } = diffScanSnapshots(prev, nextScan, 2_000);
+    const diff = await compareAndPersistScanSnapshot(cache, nextScan, () => 2_000);
 
     expect(diff).toEqual({
       state: "compared",
@@ -122,7 +165,7 @@ describe("scanDiff", () => {
     expect(JSON.stringify(diff)).not.toContain("gamemoderun");
   });
 
-  it("schließt eigene Protium-Writes aus und erkennt spätere Fremdänderungen danach wieder", () => {
+  it("schließt eigene Protium-Writes aus und erkennt spätere Fremdänderungen danach wieder", async () => {
     const initial = scanResult({
       games: [
         game({
@@ -135,15 +178,16 @@ describe("scanDiff", () => {
       ],
       steamUserId: "113451388",
     });
-    const snap1 = buildScanSnapshot(initial, 1_000);
-    const envHash = hashEnvironment(initial.steamRoot, initial.steamUserId);
+    const cache = await baselineCache(initial);
 
-    const afterOwnWrite = applyOwnWriteToSnapshot(snap1, envHash, {
+    await recordOwnWriteInCache(cache, initial.steamRoot, initial.steamUserId, {
       appId: 620,
       compatTool: { value: "GE-Proton9-27", source: "explicit" },
       launchOptions: "own %command%",
     });
-    expect(afterOwnWrite).not.toBeNull();
+    const afterOwnWrite = await persistedSnapshot(cache);
+    expect(afterOwnWrite.games["620"]?.compatTool).toBe("GE-Proton9-27");
+    expect(afterOwnWrite.games["620"]?.launchOptionsHash).toBe(expectedLaunchHash("own %command%"));
 
     const scanMatchingOwnWrite = scanResult({
       games: [
@@ -157,8 +201,8 @@ describe("scanDiff", () => {
       ],
       steamUserId: "113451388",
     });
-    const res1 = diffScanSnapshots(afterOwnWrite, scanMatchingOwnWrite, 2_000);
-    expect(res1.diff).toEqual({ state: "compared", comparedAt: 1_000, changes: [] });
+    const res1 = await compareAndPersistScanSnapshot(cache, scanMatchingOwnWrite, () => 2_000);
+    expect(res1).toEqual({ state: "compared", comparedAt: 1_000, changes: [] });
 
     const externalAfter = scanResult({
       games: [
@@ -172,8 +216,8 @@ describe("scanDiff", () => {
       ],
       steamUserId: "113451388",
     });
-    const res2 = diffScanSnapshots(res1.nextSnapshot, externalAfter, 3_000);
-    expect(res2.diff.changes).toEqual([
+    const res2 = await compareAndPersistScanSnapshot(cache, externalAfter, () => 3_000);
+    expect(res2.changes).toEqual([
       {
         kind: "compat-tool",
         appId: 620,
@@ -189,24 +233,21 @@ describe("scanDiff", () => {
     ]);
   });
 
-  it("unterdrückt Compat-Diffs wenn compatConfigStatus nicht available ist und Launch-Diffs wenn launchConfigStatus nicht available ist (INV-2)", () => {
-    const prev = buildScanSnapshot(
-      scanResult({
-        games: [
-          game({
-            appId: 620,
-            compatTool: "proton_9",
-            compatToolSource: "explicit",
-            launchOptions: "a %command%",
-          }),
-        ],
-        defaultCompatTool: "proton_9",
-      }),
-      1_000,
-    );
+  it("unterdrückt Compat-Diffs wenn compatConfigStatus nicht available ist und Launch-Diffs wenn launchConfigStatus nicht available ist (INV-2)", async () => {
+    const prevScan = scanResult({
+      games: [
+        game({
+          appId: 620,
+          compatTool: "proton_9",
+          compatToolSource: "explicit",
+          launchOptions: "a %command%",
+        }),
+      ],
+      defaultCompatTool: "proton_9",
+    });
 
-    const compatUnavailable = diffScanSnapshots(
-      prev,
+    const compatUnavailable = await compareAndPersistScanSnapshot(
+      await baselineCache(prevScan),
       scanResult({
         compatConfigStatus: "unreadable",
         launchConfigStatus: "available",
@@ -220,15 +261,15 @@ describe("scanDiff", () => {
           }),
         ],
       }),
-      2_000,
+      () => 2_000,
     );
-    expect(compatUnavailable.diff.state).toBe("compared");
-    expect(compatUnavailable.diff.changes).toEqual([
+    expect(compatUnavailable.state).toBe("compared");
+    expect(compatUnavailable.changes).toEqual([
       { kind: "launch-options", appId: 620, gameName: "Game 620" },
     ]);
 
-    const launchUnavailable = diffScanSnapshots(
-      prev,
+    const launchUnavailable = await compareAndPersistScanSnapshot(
+      await baselineCache(prevScan),
       scanResult({
         compatConfigStatus: "available",
         launchConfigStatus: "ambiguous",
@@ -242,10 +283,10 @@ describe("scanDiff", () => {
           }),
         ],
       }),
-      2_000,
+      () => 2_000,
     );
-    expect(launchUnavailable.diff.state).toBe("compared");
-    expect(launchUnavailable.diff.changes).toEqual([
+    expect(launchUnavailable.state).toBe("compared");
+    expect(launchUnavailable.changes).toEqual([
       { kind: "default-compat-tool", before: "proton_9", after: "proton_10" },
       {
         kind: "compat-tool",
@@ -256,75 +297,74 @@ describe("scanDiff", () => {
       },
     ]);
 
-    const bothUnavailable = diffScanSnapshots(
-      prev,
+    const bothUnavailable = await compareAndPersistScanSnapshot(
+      await baselineCache(prevScan),
       scanResult({
         compatConfigStatus: "missing",
         launchConfigStatus: "missing",
         games: [game({ appId: 620 })],
       }),
-      2_000,
+      () => 2_000,
     );
-    expect(bothUnavailable.diff).toEqual({
+    expect(bothUnavailable).toEqual({
       state: "config-unavailable",
       comparedAt: 1_000,
       changes: [],
     });
   });
 
-  it("meldet beim Wechsel von environmentHash keine Schein-Diffs", () => {
-    const prev = buildScanSnapshot(
+  it("meldet beim Wechsel von environmentHash keine Schein-Diffs", async () => {
+    const cache = await baselineCache(
       scanResult({
         steamRoot: "/home/alice/.steam",
         steamUserId: "111",
         games: [game({ appId: 620, compatTool: "proton_9", compatToolSource: "explicit" })],
       }),
-      1_000,
     );
 
-    const switched = diffScanSnapshots(
-      prev,
+    const switched = await compareAndPersistScanSnapshot(
+      cache,
       scanResult({
         steamRoot: "/home/alice/.steam",
         steamUserId: "222",
         games: [game({ appId: 620, compatTool: "proton_10", compatToolSource: "explicit" })],
       }),
-      2_000,
+      () => 2_000,
     );
 
-    expect(switched.diff).toEqual({
+    expect(switched).toEqual({
       state: "environment-changed",
       comparedAt: null,
       changes: [],
     });
   });
 
-  it("meldet fehlende Spiele bei ausgehängter Library oder defekten Manifesten nicht als geändert", () => {
-    const prev = buildScanSnapshot(
+  it("meldet fehlende Spiele bei ausgehängter Library oder defekten Manifesten nicht als geändert", async () => {
+    const cache = await baselineCache(
       scanResult({
         games: [
           game({ appId: 620, compatTool: "proton_9", compatToolSource: "explicit" }),
           game({ appId: 730, compatTool: "proton_9", compatToolSource: "explicit" }),
         ],
       }),
-      1_000,
     );
 
-    const partial = diffScanSnapshots(
-      prev,
+    const partial = await compareAndPersistScanSnapshot(
+      cache,
       scanResult({
         games: [game({ appId: 620, compatTool: "proton_9", compatToolSource: "explicit" })],
         skippedLibraries: [{ path: "/mnt/external", reason: "path-missing" }],
         manifestCounts: { read: 1, failed: 1 },
       }),
-      2_000,
+      () => 2_000,
     );
 
-    expect(partial.diff).toEqual({ state: "compared", comparedAt: 1_000, changes: [] });
+    expect(partial).toEqual({ state: "compared", comparedAt: 1_000, changes: [] });
   });
 
   it("Datenschutz: serialisierter Cache-String enthält weder Klartext-launchOptions noch steamRoot, steamUserId oder Spielnamen", async () => {
     const cache = memCache();
+    const setSpy = vi.spyOn(cache, "set");
     const scan = scanResult({
       steamRoot: "/home/secret-user/.local/share/Steam",
       steamUserId: "76561198999999999",
@@ -340,26 +380,34 @@ describe("scanDiff", () => {
     });
 
     await compareAndPersistScanSnapshot(cache, scan, () => 1_000);
-    const serialized = await cache.get(SCAN_SNAPSHOT_CACHE_KEY);
+    const serialized = await cache.get(SNAPSHOT_KEY);
 
+    expect(setSpy).toHaveBeenCalledTimes(1);
+    expect(setSpy).toHaveBeenCalledWith(SNAPSHOT_KEY, expect.any(String));
     expect(serialized).not.toBeNull();
+    if (serialized === null) throw new Error("serialisierter snapshot fehlt");
     expect(serialized).not.toContain("MY_SECRET_TOKEN");
     expect(serialized).not.toContain("supersecret123");
     expect(serialized).not.toContain("/home/secret-user");
     expect(serialized).not.toContain("76561198999999999");
     expect(serialized).not.toContain("Top Secret Game Title");
-    expect(serialized).toContain(hashLaunchOptions("MY_SECRET_TOKEN=supersecret123 %command%"));
+    expect(serialized).toContain(expectedLaunchHash("MY_SECRET_TOKEN=supersecret123 %command%"));
+
+    const parsed = JSON.parse(serialized) as CachedSnapshot;
+    expect(parsed.environmentHash).toBe(expectedEnvironmentHash(scan.steamRoot, scan.steamUserId));
+    expect(parsed.games["620"]?.launchOptionsHash).toBe(
+      expectedLaunchHash("MY_SECRET_TOKEN=supersecret123 %command%"),
+    );
   });
 
   it("degradiert bei defektem Cache-JSON sicher auf Baseline und bei Cache-IO-Fehler still auf unavailable", async () => {
-    expect(parseScanSnapshot(null)).toBeNull();
-    expect(parseScanSnapshot("{kaputt")).toBeNull();
-    expect(parseScanSnapshot(JSON.stringify({ v: 2 }))).toBeNull();
-
-    const corruptCache = memCache();
-    await corruptCache.set(SCAN_SNAPSHOT_CACHE_KEY, "{kaputt");
-    const baseline = await compareAndPersistScanSnapshot(corruptCache, scanResult(), () => 1_000);
-    expect(baseline.state).toBe("baseline");
+    for (const raw of [null, "{kaputt", JSON.stringify({ v: 2 })]) {
+      const invalidCache = memCache();
+      if (raw !== null) await invalidCache.set(SNAPSHOT_KEY, raw);
+      const result = await compareAndPersistScanSnapshot(invalidCache, scanResult(), () => 1_000);
+      expect(result).toEqual({ state: "baseline", comparedAt: null, changes: [] });
+      expect((await persistedSnapshot(invalidCache)).v).toBe(1);
+    }
 
     const brokenCache = {
       async get() {
@@ -378,7 +426,6 @@ describe("scanDiff", () => {
   });
 
   it("wendet einen globalen Standard-Patch nur auf nicht-explizite Spiele an", async () => {
-    const cache = memCache();
     const scan = scanResult({
       steamRoot: "/home/alice/.steam",
       steamUserId: "123",
@@ -393,31 +440,30 @@ describe("scanDiff", () => {
         game({ appId: 570, compatTool: "default", compatToolSource: "unavailable" }),
       ],
     });
-    await compareAndPersistScanSnapshot(cache, scan, () => 1_000);
+    const cache = await baselineCache(scan);
     const setSpy = vi.spyOn(cache, "set");
 
     await recordOwnWritesInCache(cache, scan.steamRoot, scan.steamUserId, [
       { globalDefaultCompatTool: "proton_experimental" },
     ]);
     expect(setSpy).toHaveBeenCalledTimes(1);
-    const snap = parseScanSnapshot(await cache.get(SCAN_SNAPSHOT_CACHE_KEY));
-    expect(snap?.defaultCompatTool).toBe("proton_experimental");
-    expect(snap?.games["620"]?.compatTool).toBe("GE-Proton9-27");
-    expect(snap?.games["620"]?.compatToolSource).toBe("explicit");
-    expect(snap?.games["730"]?.compatToolSource).toBe("default");
-    expect(snap?.games["570"]?.compatToolSource).toBe("default");
+    const snap = await persistedSnapshot(cache);
+    expect(snap.defaultCompatTool).toBe("proton_experimental");
+    expect(snap.games["620"]?.compatTool).toBe("GE-Proton9-27");
+    expect(snap.games["620"]?.compatToolSource).toBe("explicit");
+    expect(snap.games["730"]?.compatToolSource).toBe("default");
+    expect(snap.games["570"]?.compatToolSource).toBe("default");
 
     await recordOwnWritesInCache(cache, scan.steamRoot, scan.steamUserId, [
       { globalDefaultCompatTool: null },
     ]);
-    const removed = parseScanSnapshot(await cache.get(SCAN_SNAPSHOT_CACHE_KEY));
-    expect(removed?.defaultCompatTool).toBeNull();
-    expect(removed?.games["730"]?.compatToolSource).toBe("unavailable");
-    expect(removed?.games["620"]?.compatToolSource).toBe("explicit");
+    const removed = await persistedSnapshot(cache);
+    expect(removed.defaultCompatTool).toBeNull();
+    expect(removed.games["730"]?.compatToolSource).toBe("unavailable");
+    expect(removed.games["620"]?.compatToolSource).toBe("explicit");
   });
 
   it("schreibt mehrere eigene Writes in genau einem Cache-Schreibvorgang", async () => {
-    const cache = memCache();
     const scan = scanResult({
       steamRoot: "/home/alice/.steam",
       steamUserId: "123",
@@ -431,7 +477,7 @@ describe("scanDiff", () => {
         game({ appId: 730, compatTool: "default", compatToolSource: "default" }),
       ],
     });
-    await compareAndPersistScanSnapshot(cache, scan, () => 1_000);
+    const cache = await baselineCache(scan);
     const setSpy = vi.spyOn(cache, "set");
 
     await recordOwnWritesInCache(cache, scan.steamRoot, scan.steamUserId, [
@@ -441,9 +487,9 @@ describe("scanDiff", () => {
     ]);
 
     expect(setSpy).toHaveBeenCalledTimes(1);
-    const snap = parseScanSnapshot(await cache.get(SCAN_SNAPSHOT_CACHE_KEY));
-    expect(snap?.games["620"]?.compatTool).toBe("GE-Proton9-27");
-    expect(snap?.games["730"]?.launchOptionsHash).toBe(hashLaunchOptions("-novid"));
+    const snap = await persistedSnapshot(cache);
+    expect(snap.games["620"]?.compatTool).toBe("GE-Proton9-27");
+    expect(snap.games["730"]?.launchOptionsHash).toBe(expectedLaunchHash("-novid"));
 
     // kein Treffer im Snapshot → kein Schreibvorgang
     await recordOwnWritesInCache(cache, scan.steamRoot, scan.steamUserId, [
@@ -485,13 +531,12 @@ describe("scanDiff", () => {
       }),
     ]);
 
-    const snap = parseScanSnapshot(await cache.get(SCAN_SNAPSHOT_CACHE_KEY));
-    expect(snap?.games["620"]?.compatTool).toBe("GE-Proton9-27");
-    expect(snap?.games["730"]?.launchOptionsHash).toBe(hashLaunchOptions("-novid"));
+    const snap = await persistedSnapshot(cache);
+    expect(snap.games["620"]?.compatTool).toBe("GE-Proton9-27");
+    expect(snap.games["730"]?.launchOptionsHash).toBe(expectedLaunchHash("-novid"));
   });
 
   it("überschreibt bei globalem Standard-Patch keine unbekannten Spiele bei unklarem compatConfigStatus", async () => {
-    const cache = memCache();
     const scan = scanResult({
       steamRoot: "/home/alice/.steam",
       steamUserId: "123",
@@ -499,16 +544,16 @@ describe("scanDiff", () => {
       defaultCompatTool: null,
       games: [game({ appId: 730, compatTool: "unknown", compatToolSource: "unavailable" })],
     });
-    await compareAndPersistScanSnapshot(cache, scan, () => 1_000);
+    const cache = await baselineCache(scan);
 
     await recordOwnWritesInCache(cache, scan.steamRoot, scan.steamUserId, [
       { globalDefaultCompatTool: "proton_experimental" },
     ]);
 
-    const snap = parseScanSnapshot(await cache.get(SCAN_SNAPSHOT_CACHE_KEY));
-    expect(snap?.defaultCompatTool).toBe("proton_experimental");
-    expect(snap?.games["730"]?.compatTool).toBe("unknown");
-    expect(snap?.games["730"]?.compatToolSource).toBe("unavailable");
+    const snap = await persistedSnapshot(cache);
+    expect(snap.defaultCompatTool).toBe("proton_experimental");
+    expect(snap.games["730"]?.compatTool).toBe("unknown");
+    expect(snap.games["730"]?.compatToolSource).toBe("unavailable");
   });
 
   it("serialisiert compareAndPersistScanSnapshot mit recordOwnWriteInCache über dieselbe Queue (C7)", async () => {
