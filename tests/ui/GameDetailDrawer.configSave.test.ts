@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
-// T-08: die mock-preamble muss vor jedem src-/store-import geladen werden.
-// biome-ignore assist/source/organizeImports: mock-registrierung muss vor den modul-importen laufen (T-08)
+// die mock-preamble muss vor jedem src-/store-import geladen werden.
+// biome-ignore assist/source/organizeImports: mock-registrierung muss vor den modul-importen laufen
 import {
   configState,
   mountDrawer,
@@ -254,7 +254,7 @@ describe("GameDetailDrawer Speicherstatus", () => {
 
     expect(launchSaveButton(wrapper).text()).toBe(t("drawer.save"));
     expect(launchSaveButton(wrapper).attributes("disabled")).toBeUndefined();
-    // der gescheiterte vorgang bleibt sichtbar (U-02)
+    // der gescheiterte vorgang bleibt sichtbar
     expect(wrapper.get(".blocked-explanation").text()).toContain(t("errors.codes.steamRunning"));
   });
 
@@ -279,7 +279,7 @@ describe("GameDetailDrawer Speicherstatus", () => {
     expect(compatSaveButton(wrapper).attributes("disabled")).toBeDefined();
 
     // ein erneut geänderter entwurf muss den knopf wieder freigeben: beim
-    // alten fehlerpfad blieb `saving` stehen und der knopf dauerhaft tot (N-2).
+    // alten fehlerpfad blieb `saving` stehen und der knopf dauerhaft tot.
     await selectCompatTool(wrapper, "Tool B");
     await nextTick();
     expect(compatSaveButton(wrapper).attributes("disabled")).toBeUndefined();
@@ -339,7 +339,7 @@ describe("GameDetailDrawer Speicherstatus", () => {
 
   it("zeigt nach einem geschriebenen Compat-Save den gespeichert-Status", async () => {
     // der mock lässt den snapshot unverändert: der status muss trotzdem stehen
-    // bleiben, sonst verliert die anzeige den belegten write (Review P2-1).
+    // bleiben, sonst verliert die anzeige den belegten write.
     const wrapper = mountDrawer(compatScanResult());
 
     await selectCompatTool(wrapper, "Tool B");

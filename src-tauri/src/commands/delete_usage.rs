@@ -27,7 +27,7 @@ use crate::commands::vdf_patch;
 const MAX_SHORTCUTS_VDF_BYTES: u64 = crate::commands::scope::MAX_VDF_READ_BYTES;
 
 /// Caps für die delete-pipeline-reads: config.vdf. Der appmanifest-Deckel
-/// liegt als einziger in `manifest::MAX_MANIFEST_BYTES` (r-05). Ohne cap
+/// liegt als einziger in `manifest::MAX_MANIFEST_BYTES`. Ohne cap
 /// könnte eine präparierte datei jeden löschversuch in eine voll-allokation
 /// (oom) treiben.
 const MAX_DELETE_CONFIG_BYTES: u64 = crate::commands::scope::MAX_VDF_READ_BYTES;
@@ -96,7 +96,7 @@ where
         let steamapps_fd = match open_steamapps_fd(library_fd.as_raw_fd()) {
             Ok(fd) => fd,
             // fehlende steamapps (z. b. nicht gemountete volume) kann keine
-            // manifeste tragen: überspringen statt fail (INV-2), kein fehler.
+            // manifeste tragen: überspringen statt fail, kein fehler.
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => {
                 return Err(errcode::AppError::with_detail(
@@ -133,7 +133,7 @@ where
                 continue;
             }
             let file_id = crate::commands::scope::parse_app_id(id_part).map_err(|_| {
-                // F-04: der "wert" kommt aus dem dateisystem, nicht aus einer
+                // der "wert" kommt aus dem dateisystem, nicht aus einer
                 // gepatchten eingabe; `invalid-value` zeigte der oberflaeche
                 // "unzulaessige zeichen" fuer eine fremde library-datei.
                 errcode::AppError::with_detail(
@@ -142,9 +142,9 @@ where
                 )
             })?;
 
-            // Skip (manifest zwischen read_dir und openat verschwunden, INV-2)
+            // Skip (manifest zwischen read_dir und openat verschwunden)
             // und fail-closed (Mismatch, Lesefehler) bleiben Politik dieses
-            // Aufrufers; der gemeinsame reader (r-05) liest nur ein Manifest.
+            // Aufrufers; der gemeinsame reader liest nur ein Manifest.
             let mut manifest_hook =
                 |stage: ManifestStage, file: Option<&mut std::fs::File>| match stage {
                     ManifestStage::BeforeOpen => hook(DeleteReadStage::ManifestBeforeOpen, None),
@@ -219,7 +219,7 @@ where
     let name = entry.file_name();
     let name_str = name.to_string_lossy();
     // Account-Verzeichnisse tragen einen ascii-digit-Namen; der Leerstring ist
-    // kein Account (2.10).
+    // kein Account.
     if !crate::commands::scope::is_ascii_digits(&name_str) {
         return Ok(None);
     }

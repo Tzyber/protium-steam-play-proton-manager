@@ -9,7 +9,7 @@ export const SHORTCUT_ID_THRESHOLD = 2_147_483_648; // 2^31
  *  shortcuts_bin.rs): echte dateien sind flach (shortcut → werte). ohne cap liesse
  *  eine künstlich tief geschachtelte datei den rekursiven walker den stack
  *  überlaufen lassen (abort). 65 ebenen werfen, 64 bleiben ok.
- *  export nur für den spiegel-test (tests/security/mirrored-constants.test.ts; K-13). */
+ *  export nur für den spiegel-test (tests/security/mirrored-constants.test.ts). */
 export const MAX_BINARY_VDF_DEPTH = 64;
 
 export type ShortcutResult =
@@ -175,7 +175,7 @@ export async function readAllShortcutAppIds(
   const unreadable: string[] = [];
   let anyExists = false;
   // erster fehlschlag zählt: der code nennt den grund für die ganze liste,
-  // weitere einträge sollen ihn nicht überschreiben (4.12).
+  // weitere einträge sollen ihn nicht überschreiben.
   let detail: string | undefined;
 
   const dir = paths.userdataDir(steamRoot);
@@ -230,5 +230,5 @@ export async function readAllShortcutAppIds(
 }
 
 // nur für tests exportiert: produktiv laufen die beiden ausschließlich intern
-// (`readAllShortcutAppIds` bzw. interne wirfe; K-13).
+// (`readAllShortcutAppIds` bzw. interne wirfe).
 export { BinVdfError, parseBinaryShortcutIds };

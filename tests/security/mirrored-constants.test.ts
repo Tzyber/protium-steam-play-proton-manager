@@ -20,7 +20,7 @@ import { setLocale, t } from "../../src/ui/i18n/index.js";
 import { MAX_PENDING_DELETES } from "../../src/ui/stores/cleanupStore.js";
 import { TS_ONLY_ERROR_CODES } from "../support/tsOnlyErrorCodes.js";
 
-// Auflösung über den dateistandort statt über das arbeitsverzeichnis (T-11):
+// Auflösung über den dateistandort statt über das arbeitsverzeichnis:
 // der testlauf darf nicht davon abhängen, aus welchem cwd vitest startet.
 const repo = resolve(import.meta.dirname, "../..");
 
@@ -92,7 +92,7 @@ describe("TypeScript-/Rust-Spiegelwerte", () => {
       ).toContain(entry.appId);
     }
 
-    // Rückrichtung (Q-04): jeder Rust-eintrag braucht seinen TS-gegenpart mit
+    // Rückrichtung: jeder Rust-eintrag braucht seinen TS-gegenpart mit
     // denselben AppIDs. Ohne den Loop fiele ein neuer Rust-name durch, den die
     // Webview-Blocklist nicht kennt.
     for (const [name, appIds] of rustPairs) {
@@ -318,7 +318,7 @@ describe("TypeScript-/Rust-Spiegelwerte", () => {
       "host-disallowed": "blocked",
       "handler-unavailable": "unavailable",
       "steam-running": "blocked",
-      // P8: ein nicht belegbarer Steam-Status blockiert schreiben/löschen,
+      // ein nicht belegbarer Steam-Status blockiert schreiben/löschen,
       // ist aber keine erkannte blockade und kein "kein steam".
       "steam-check-unavailable": "unavailable",
       "steam-not-found": "not-found",

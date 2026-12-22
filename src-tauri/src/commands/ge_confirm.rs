@@ -1,4 +1,4 @@
-// Unverified-Bestätigung der GE-Installation (Audit 3.11): Anfrage und Dialog.
+// Unverified-Bestätigung der GE-Installation: Anfrage und Dialog.
 
 use std::future::Future;
 

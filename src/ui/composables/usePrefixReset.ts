@@ -1,4 +1,4 @@
-// F6 Prefix-Reset im GameDetailDrawer: verschiebt das Spiel-Prefix über
+// Prefix-Reset im GameDetailDrawer: verschiebt das Spiel-Prefix über
 // `runDeleteFlow` (DeleteTargetType::GamePrefix) reversibel in `.protium-trash`.
 
 import { computed, getCurrentScope, onScopeDispose, type Ref, ref, watch } from "vue";

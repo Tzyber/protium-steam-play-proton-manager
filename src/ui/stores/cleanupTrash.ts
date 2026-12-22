@@ -1,4 +1,4 @@
-// Papierkorb-Actions des cleanup-Stores (R-01): aus `cleanupStore.ts`
+// Papierkorb-Actions des cleanup-Stores: aus `cleanupStore.ts`
 // herausgelöst, damit der Store kleiner wird. Die Actions bleiben
 // Options-Store-Methoden; hier stehen sie als Funktionen mit dem Store als
 // erstem Parameter und rufen einander über `store.` auf, damit die
@@ -11,20 +11,11 @@ import { findTrashEntries, type TrashEntry, type TrashLibraryStatus } from "../.
 import { localizeConsequences } from "../consequences";
 import { logError } from "../diagnostics";
 import { formatKnownBytes } from "../format";
-import { formatError } from "../formatError";
 import { t } from "../i18n";
 import { ports } from "../ports";
 import { formatSizeSummary } from "../sizeSummary";
-import {
-  attachSizes,
-  batchInfoLines,
-  batchTooLargeText,
-  combineErrors,
-  confirmTitle,
-  formatTrashErrors,
-  trashDeleteBlockedText,
-} from "./cleanupHelpers";
-import { MAX_PENDING_DELETES } from "./cleanupStore";
+import { attachSizes, batchInfoLines, confirmTitle } from "./cleanupHelpers";
+import { type CleanupErrorSource, combineErrorSources, MAX_PENDING_DELETES } from "./cleanupStore";
 import { useConfirmStore } from "./confirmStore";
 import { runDeleteFlow } from "./deleteFlow";
 import { useScanStore } from "./scanStore";
@@ -39,20 +30,20 @@ interface TrashStore {
   trashLibraries: TrashLibraryStatus[];
   trashScanning: boolean;
   trashScanCompleted: boolean;
-  trashError: string | null;
+  _trashErrorSource: CleanupErrorSource | null;
   restoring: Set<string>;
   /** true, solange ein Scanfehler oder ein Löschrest das Löschen sperrt
    *  (dieselben Terme wie `cleanupBlockedFlags(...).trashDelete`). Der sichtbare
-   *  Grund wird erst beim render übersetzt (FR-1, FR-4). */
+   *  Grund wird erst beim render übersetzt. */
   trashDeleteBlocked: boolean;
-  _trashScanError: string | null;
+  _trashScanErrorSource: CleanupErrorSource | null;
   _trashScanGeneration: number;
   clearTrashState(): void;
-  setTrashError(message: string | null): void;
-  setTrashScanError(message: string): void;
+  setTrashError(source: CleanupErrorSource | null): void;
+  setTrashScanError(source: CleanupErrorSource): void;
   scanTrash(): Promise<void>;
   /** Nach einem fehlgeschlagenen Execute kann ein Claim-Rest entstanden sein;
-   *  der Orphan-Scan macht ihn sichtbar und sperrt den Papierkorb (FR-4). */
+   *  der Orphan-Scan macht ihn sichtbar und sperrt den Papierkorb. */
   scanOrphans(): Promise<void>;
 }
 
@@ -67,7 +58,7 @@ export async function scanTrash(store: TrashStore): Promise<void> {
     () => store._trashScanGeneration,
   );
   if (!result) {
-    store.setTrashScanError(t("errors.noScanResult"));
+    store.setTrashScanError({ key: "errors.noScanResult" });
     return;
   }
 
@@ -86,7 +77,10 @@ export async function scanTrash(store: TrashStore): Promise<void> {
 
     // ein nicht lesbarer papierkorb darf nicht als "leer" durchgehen
     if (unreadable.length) {
-      store.setTrashScanError(t("cleanup.trashUnreadable", { paths: unreadable.join(", ") }));
+      store.setTrashScanError({
+        key: "cleanup.trashUnreadable",
+        params: { paths: unreadable.join(", ") },
+      });
     }
 
     if (entries.length === 0) {
@@ -102,10 +96,19 @@ export async function scanTrash(store: TrashStore): Promise<void> {
     if (isCurrent()) store.trashScanCompleted = true;
   } catch (e) {
     logError("Papierkorb-Scan fehlgeschlagen", e);
-    if (isCurrent()) store.setTrashScanError(formatError(e));
+    if (isCurrent()) store.setTrashScanError({ error: e });
   } finally {
     if (isCurrent()) store.trashScanning = false;
   }
+}
+
+function trashBatchSource(
+  prepare: readonly CleanupErrorSource[],
+  execute: readonly CleanupErrorSource[],
+): CleanupErrorSource | null {
+  return prepare.length > 0 || execute.length > 0
+    ? { kind: "trash-batch", prepare: [...prepare], execute: [...execute] }
+    : null;
 }
 
 /** verarbeitet höchstens MAX_PENDING_DELETES einträge je bestätigung
@@ -120,20 +123,23 @@ export async function deleteTrashEntries(
 ): Promise<void> {
   if (entries.length > MAX_PENDING_DELETES) {
     store.setTrashError(
-      combineErrors([
-        store._trashScanError,
-        batchTooLargeText(entries.length, MAX_PENDING_DELETES),
+      combineErrorSources([
+        store._trashScanErrorSource,
+        {
+          key: "errors.deleteBatchTooLarge",
+          params: { n: entries.length, max: MAX_PENDING_DELETES },
+        },
       ]),
     );
     return;
   }
   // Position wie deleteOrphans: das 32er-Gate bleibt zuerst, danach die Sperre.
   // Ein Scanfehler oder ein Löschrest macht die Vorschau unvollständig; ein
-  // Löschversuch würde nur einen Teil der Ziele sehen (FR-4). Der vorhandene
+  // Löschversuch würde nur einen Teil der Ziele sehen. Der vorhandene
   // Fehlertext wird dabei nicht überschrieben, sondern ergänzt.
   if (store.trashDeleteBlocked) {
     store.setTrashError(
-      combineErrors([store._trashScanError, trashDeleteBlockedText(store.trashDeleteBlocked)]),
+      combineErrorSources([store._trashScanErrorSource, { key: "cleanup.trashDeleteBlocked" }]),
     );
     return;
   }
@@ -144,14 +150,14 @@ export async function deleteTrashEntries(
   );
   // fail-closed wie deleteOrphans: ohne scan-snapshot gibt es kein steamRoot,
   // und mit leerem root lief der pfad als irreführender prepare-fehler weiter
-  // statt als noScanResult abzubrechen (N-7).
+  // statt als noScanResult abzubrechen.
   if (!result) {
-    store.setTrashError(t("errors.noScanResult"));
+    store.setTrashError({ key: "errors.noScanResult" });
     return;
   }
   const steamRoot = result.steamRoot;
-  const prepareErrors: string[] = [];
-  const executeErrors: string[] = [];
+  const prepareErrors: CleanupErrorSource[] = [];
+  const executeErrors: CleanupErrorSource[] = [];
   let deleted = false;
   let mayHaveClaimRest = false;
 
@@ -159,7 +165,7 @@ export async function deleteTrashEntries(
     items: entries,
     isCurrent,
     onReserve: () => {
-      if (isCurrent()) store.setTrashError(store._trashScanError);
+      if (isCurrent()) store.setTrashError(store._trashScanErrorSource);
     },
     prepareItem: async (entry) => {
       const pending = await ports.system.prepareDelete({
@@ -175,11 +181,14 @@ export async function deleteTrashEntries(
       };
     },
     onPrepareError: (entry, e) => {
-      prepareErrors.push(`${entry.name}: ${formatError(e)}`);
+      prepareErrors.push({ prefix: `${entry.name}: `, inner: { error: e } });
     },
     beforeConfirm: () => {
       store.setTrashError(
-        combineErrors([store._trashScanError, formatTrashErrors(prepareErrors, executeErrors)]),
+        combineErrorSources([
+          store._trashScanErrorSource,
+          trashBatchSource(prepareErrors, executeErrors),
+        ]),
       );
     },
     buildDialog: (prepared) => {
@@ -217,7 +226,9 @@ export async function deleteTrashEntries(
     onExecuteError: (p, e) => {
       logError(`Papierkorb-Eintrag löschen fehlgeschlagen (${p.name})`, e);
       if (parseError(e).code === "write-may-have-applied") mayHaveClaimRest = true;
-      if (isCurrent()) executeErrors.push(`${p.name}: ${formatError(e)}`);
+      if (isCurrent()) {
+        executeErrors.push({ prefix: `${p.name}: `, inner: { error: e } });
+      }
     },
     afterExecute: async () => {
       if (mayHaveClaimRest) {
@@ -238,25 +249,30 @@ export async function deleteTrashEntries(
         await store.scanTrash();
         if (store._trashScanGeneration !== refresh) return;
       }
-      const deleteMessage = formatTrashErrors(prepareErrors, executeErrors);
-      if (deleteMessage !== null) {
+      if (prepareErrors.length > 0 || executeErrors.length > 0) {
         store.setTrashError(
-          combineErrors([deleted ? store.trashError : store._trashScanError, deleteMessage]),
+          combineErrorSources([
+            deleted ? store._trashErrorSource : store._trashScanErrorSource,
+            trashBatchSource(prepareErrors, executeErrors),
+          ]),
         );
       }
     },
     onUnexpectedError: (e) => {
       logError("Papierkorb leeren fehlgeschlagen", e);
-      executeErrors.push(formatError(e));
+      executeErrors.push({ error: e });
       store.setTrashError(
-        combineErrors([store._trashScanError, formatTrashErrors(prepareErrors, executeErrors)]),
+        combineErrorSources([
+          store._trashScanErrorSource,
+          trashBatchSource(prepareErrors, executeErrors),
+        ]),
       );
     },
   });
 }
 
 /** Stellt genau einen compatdata-Eintrag atomar aus `.protium-trash` wieder
- *  her (F5). Ein vorhandenes Ziel-Prefix bricht mit `target-already-exists` ab. */
+ *  her. Ein vorhandenes Ziel-Prefix bricht mit `target-already-exists` ab. */
 export async function restoreTrashEntry(
   store: TrashStore,
   entry: TrashEntry,
@@ -270,7 +286,7 @@ export async function restoreTrashEntry(
     () => store._trashScanGeneration,
   );
   if (!result) {
-    store.setTrashError(t("errors.noScanResult"));
+    store.setTrashError({ key: "errors.noScanResult" });
     return;
   }
 
@@ -291,7 +307,7 @@ export async function restoreTrashEntry(
     {
       onSuccess: async () => {
         if (!isCurrent()) return;
-        store.setTrashError(store._trashScanError);
+        store.setTrashError(store._trashScanErrorSource);
         store.restoring.add(entry.path);
         try {
           await ports.system.restoreTrashEntry(entry.library, entry.name);
@@ -314,11 +330,17 @@ export async function restoreTrashEntry(
             await store.scanTrash();
             if (store._trashScanGeneration !== refresh) return;
             store.setTrashError(
-              combineErrors([store.trashError, `${entry.name}: ${formatError(e)}`]),
+              combineErrorSources([
+                store._trashErrorSource,
+                { prefix: `${entry.name}: `, inner: { error: e } },
+              ]),
             );
           } else {
             store.setTrashError(
-              combineErrors([store._trashScanError, `${entry.name}: ${formatError(e)}`]),
+              combineErrorSources([
+                store._trashScanErrorSource,
+                { prefix: `${entry.name}: `, inner: { error: e } },
+              ]),
             );
           }
         } finally {

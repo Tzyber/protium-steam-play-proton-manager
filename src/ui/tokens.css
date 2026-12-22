@@ -28,7 +28,7 @@
   --signal-glow: rgba(107, 124, 255, 0.25);
   --on-signal: #08090e; /* schrift auf signal-flächen */
 
-  /* destruktive aktionen (FR-1, audit 4.15): eine palette statt tier-ausleihe */
+  /* destruktive aktionen: eine palette statt tier-ausleihe */
   --danger: #c03940;
   --danger-hover: #a93238;
   --danger-fg: #ff9aa0; /* text/icon: 9.83/9.23/8.63 */
@@ -235,15 +235,15 @@ body {
   overflow-y: auto;
 }
 
-/* geteilte cleanup-/formular-klassen (P17a, audit 2.1/4.13): nur die im audit
-   belegten, wortgleichen blöcke. Keine zusammenführung nach klassennamen:
+/* geteilte cleanup-/formular-klassen: nur die
+   wortgleichen blöcke. Keine zusammenführung nach klassennamen:
    BlockedExplanation trägt `blocked` nur als tone-marke, CleanupView und
    HistoryView haben eigene `.hint`-formen. */
 
 /* OrphanPanel, TrashPanel, CleanupNotices */
 .blocked:not(.blocked-explanation) {
   background: color-mix(in srgb, var(--danger) 12%, transparent);
-  /* FR-3.3: deckend statt mix; 12 % --danger über --bg-0…--bg-3 = 3.83/3.56/3.32/3.00 */
+  /* deckend statt mix; 12 % --danger über --bg-0…--bg-3 = 3.83/3.56/3.32/3.00 */
   border: 1px solid var(--error-border);
   color: var(--danger-fg);
   border-radius: var(--r-sm);
@@ -342,7 +342,7 @@ body {
   border-color: var(--error-border);
 }
 
-/* GameConfigSection, BulkConfigDialog, SelectBox (FR-4) */
+/* GameConfigSection, BulkConfigDialog, SelectBox */
 .control {
   background: var(--bg-2);
   border: 1px solid var(--line-control);

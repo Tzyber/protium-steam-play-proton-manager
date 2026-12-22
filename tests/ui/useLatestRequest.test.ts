@@ -1,4 +1,4 @@
-// T-04: `useLatestRequest` ist die zentrale Stale-Response-Logik des Drawers
+// `useLatestRequest` ist die zentrale Stale-Response-Logik des Drawers
 // (Save, Messung, Kopie), hatte aber keinen direkten Test. Diese Datei prüft die
 // vier Fälle, die die Mechanik tragen: überholte Antwort, gleicher Wert, Wechsel
 // und den Spielwechsel über die appId.

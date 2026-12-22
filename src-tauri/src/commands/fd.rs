@@ -17,7 +17,7 @@ use crate::commands::errcode;
 
 // die o-flag-masken leben einmal je flag modulweit: open_dir_at,
 // create_exclusive_at, open_absolute_dir und open_file_at setzten sie sonst
-// je lokal an (n-07), jede änderung an einem flag müsste an vier stellen
+// je lokal an, jede änderung an einem flag müsste an vier stellen
 // mitlaufen.
 const O_RDONLY: i32 = libc::O_RDONLY;
 const O_WRONLY: i32 = libc::O_WRONLY;
@@ -81,7 +81,7 @@ pub(super) fn open_delete_child_handle(
 
 /// fsync auf einem bereits geöffneten Deskriptor. Ein pfadbasiertes
 /// Nachöffnen würde genau die Identität verlieren, die die Deskriptorkette
-/// belegt (INV-1).
+/// belegt.
 pub(super) fn sync_dir_fd(fd: RawFd) -> io::Result<()> {
     loop {
         let result = unsafe { libc::fsync(fd) };
@@ -227,7 +227,7 @@ pub(super) fn open_absolute_dir(path: &Path) -> io::Result<OwnedFd> {
     Ok(unsafe { OwnedFd::from_raw_fd(fd) })
 }
 
-/// S-13: Öffnet einen kanonisierten absoluten Verzeichnispfad komponentenweise
+/// Öffnet einen kanonisierten absoluten Verzeichnispfad komponentenweise
 /// ab `/`, sodass weder Zwischen- noch Zielkomponenten über Symlinks laufen.
 /// Zwischenkomponenten nutzen `O_PATH | O_DIRECTORY | O_NOFOLLOW` (`0711`/`0111`-kompatibel).
 fn open_canonical_dir_no_symlinks(canonical: &Path) -> io::Result<OwnedFd> {
@@ -460,7 +460,7 @@ pub(super) struct FdIdentity {
 
 impl FdIdentity {
     /// Identitaet aus bereits gelesenen Metadaten. Aufrufer, die vor dem Open
-    /// ohnehin staten, bauen die Form so an genau einer Stelle (r-07).
+    /// ohnehin staten, bauen die Form so an genau einer Stelle.
     pub(super) fn of(metadata: &fs::Metadata) -> Self {
         use std::os::unix::fs::MetadataExt;
         Self {
@@ -520,7 +520,7 @@ pub(super) fn read_fd_bytes(
     if length > max_bytes {
         return Err(errcode::AppError::with_detail(errcode::SIZE_LIMIT, label));
     }
-    // R-03 (Audit 2026-11-17): ein interner größenüberlauf ist ein size-limit,
+    // ein interner größenüberlauf ist ein size-limit,
     // kein syntaktisch falscher identifier.
     let read_limit = max_bytes.checked_add(1).ok_or_else(|| {
         errcode::AppError::with_detail(errcode::SIZE_LIMIT, format!("{label} read limit overflows"))
@@ -612,9 +612,9 @@ pub(super) fn set_rename_probe(errno: i32) -> RenameProbeGuard {
 
 #[cfg(test)]
 mod tests {
-    // quelltext-statischer beleg fuer r-07/r-13: die stat-open-fstat-bindekette
-    // lebt nur in dieser datei. Ein `open_absolute_dir(` und `fd_identity(` im
-    // selben aufrufer wäre die alte duplizierung. Die testdateien liegen in
+    // quelltext-statischer beleg: die stat-open-fstat-bindekette lebt nur in
+    // dieser datei. Pfadöffnung und Deskriptor-Identität im selben aufrufer
+    // wären die alte duplizierung. Die testdateien liegen in
     // eigenen `*_tests.rs`, der hier gelesene text ist also produktion.
     const CALLER_SOURCES: [(&str, &str); 19] = [
         ("compat_auth.rs", include_str!("compat_auth.rs")),

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId } from "vue";
 import {
   type BulkLaunchMode,
   buildCompatToolBulkPlan,
@@ -40,7 +40,8 @@ let lastFocusedElement: HTMLElement | null = null;
 const selectedTool = ref("__default__");
 const launchMode = ref<BulkLaunchMode>("replace");
 const launchValue = ref("");
-const error = ref<string | null>(null);
+const errorSource = shallowRef<{ error: unknown } | null>(null);
+const error = computed(() => (errorSource.value ? formatError(errorSource.value.error) : null));
 
 const compatPlan = computed(() =>
   buildCompatToolBulkPlan(
@@ -97,7 +98,7 @@ function onKeydown(event: KeyboardEvent) {
 
 async function apply() {
   if (config.bulkWriting || changedCount.value === 0 || overLimit.value) return;
-  error.value = null;
+  errorSource.value = null;
   try {
     const result =
       props.mode === "compat"
@@ -106,7 +107,7 @@ async function apply() {
     emit("applied", result);
   } catch (e: unknown) {
     if (e instanceof SteamRunningError) emit("steam-running");
-    error.value = formatError(e);
+    errorSource.value = { error: e };
   }
 }
 

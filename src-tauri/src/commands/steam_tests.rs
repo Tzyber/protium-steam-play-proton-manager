@@ -312,7 +312,7 @@ fn save_launch_options_uebergroesse_lehnt_ab_ohne_seiteneffekt() {
 
 #[test]
 fn save_launch_options_zu_grosser_eingabewert_lehnt_ab_ohne_seiteneffekt() {
-    // N8: das 16-MiB-limit gilt nur für den read; ein beliebig großer
+    // das 16-MiB-limit gilt nur für den read; ein beliebig großer
     // IPC-wert würde mehrfach kopiert und die config aufblähen.
     let (home, cache, steam) = wsg_env("launch-value-oversize");
     let target = steam.join("userdata/123/config/localconfig.vdf");
@@ -362,7 +362,7 @@ fn save_launch_options_exakt_an_der_eingabegrenze_wird_geschrieben() {
 
 #[test]
 fn save_launch_options_lehnt_gepatchten_text_ueber_der_lesegrenze_ab() {
-    // N8: der gepatchte text muss unter der lesegrenze bleiben, sonst
+    // der gepatchte text muss unter der lesegrenze bleiben, sonst
     // entstünde eine config, die protium selbst nicht mehr liest.
     let (home, cache, steam) = wsg_env("launch-patched-oversize");
     let target = steam.join("userdata/123/config/localconfig.vdf");
@@ -495,12 +495,12 @@ fn save_compat_tool_uebergroesse_lehnt_ab_ohne_seiteneffekt() {
 
 #[test]
 fn write_gate_dedup_alle_aufrufer_nutzen_die_gemeinsame_pipeline() {
-    // R-04/FR-1/F3: beleg des dedups. der prolog (pfadprüfung, account, cap,
+    // beleg des dedups. der prolog (pfadprüfung, account, cap,
     // app-ids, duplikate, eingabegröße, prozess-vorprüfung, root-bindung,
     // ziel-kanonisierung) und die sequenz aus `apply_write_gate` existieren
     // nur noch in `run_guarded_write`; alle 4 write-aufrufer (einzel + bulk)
     // bauen nur ihre anfrage. fällt ein aufrufer auf eine eigene kopie zurück,
-    // schlägt das hier fehl, bevor die pfade auseinanderdriften (INV-1).
+    // schlägt das hier fehl, bevor die pfade auseinanderdriften.
     let production = production_source(include_str!("steam.rs"));
     let gate = production_source(include_str!("write_gate.rs"));
     let prolog = funktion_body(production, "fn run_guarded_write<F, P>(");
@@ -536,7 +536,7 @@ fn write_gate_dedup_alle_aufrufer_nutzen_die_gemeinsame_pipeline() {
         }
     }
 
-    // F3: Beide Bulk-Patch-Schleifen prüfen die Gesamtgröße in jeder Iteration.
+    // Beide Bulk-Patch-Schleifen prüfen die Gesamtgröße in jeder Iteration.
     for (name, signatur) in [
         ("launch-bulk-patch", "fn patch_launch_options_entries("),
         ("compat-bulk-patch", "fn patch_compat_tool_entries("),
@@ -550,7 +550,7 @@ fn write_gate_dedup_alle_aufrufer_nutzen_die_gemeinsame_pipeline() {
         );
     }
 
-    // Reihenfolge und Einmaligkeit der Prolog-Schritte (FR-1, F3, Auflage A-2).
+    // Reihenfolge und Einmaligkeit der Prolog-Schritte.
     let mut vorher = 0;
     for step in [
         "sanitize_path(steam_root, \"steam root\")",
@@ -579,7 +579,7 @@ fn write_gate_dedup_alle_aufrufer_nutzen_die_gemeinsame_pipeline() {
         );
         vorher = at;
     }
-    // die Patch-Closure sieht das kanonisierte Ziel, nicht den Rohpfad (FR-1):
+    // die Patch-Closure sieht das kanonisierte Ziel, nicht den Rohpfad:
     // die Compat-Pfade leiten daraus ihre Tool-Autorität ab.
     assert!(
         prolog.contains("patch(&canon, original)"),
@@ -605,7 +605,7 @@ fn write_gate_dedup_alle_aufrufer_nutzen_die_gemeinsame_pipeline() {
         "der gedeckelte read darf nur einmal im produktionscode stehen"
     );
 
-    // Auflage B-1: save_global_default_compat_tool_inner umgeht run_guarded_write
+    // save_global_default_compat_tool_inner umgeht run_guarded_write
     // bewusst, hält aber exakt dieselbe Prolog-Reihenfolge, Config-Bindung und
     // Ziel-Autorisierung ein.
     let global_body = funktion_body(production, "fn save_global_default_compat_tool_inner<F>(");
@@ -635,7 +635,7 @@ fn write_gate_dedup_alle_aufrufer_nutzen_die_gemeinsame_pipeline() {
         global_prev = at;
     }
 
-    // Q5 / FR-7: read_config_backup_values läuft vollständig im Blocking-Pool.
+    // read_config_backup_values läuft vollständig im Blocking-Pool.
     let backup_production = production_source(include_str!("steam_backups.rs"));
     let read_backup_body =
         funktion_body(backup_production, "pub async fn read_config_backup_values(");
@@ -652,7 +652,7 @@ fn write_gate_dedup_alle_aufrufer_nutzen_die_gemeinsame_pipeline() {
     assert!(spawn_at < inner_at && inner_at < await_at);
 }
 
-/// FR-1: die beiden Pfade prüfen Account, App-ID und Eingabegröße vor jedem
+/// die beiden Pfade prüfen Account, App-ID und Eingabegröße vor jedem
 /// I/O; der Compat-Pfad hat keinen Account-Check. Ein übersprungener Check
 /// fiele hier auf einen anderen Code (etwa `not-found` aus der
 /// Ziel-Kanonisierung) statt auf den gemeinten Ablehnungsgrund.
@@ -742,7 +742,7 @@ fn prolog_prueft_account_app_id_und_groesse_vor_jedem_io() {
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
 }
 
-/// Producer 2 der Restmenge (A-04): die pfadbeschaffung der tauri-commands
+/// die pfadbeschaffung der tauri-commands
 /// liefert keine rohe englische meldung mehr. Der fehler stammt aus der
 /// tauri-runtime und ist ohne AppHandle nicht konstruierbar; der pin unten ist
 /// deshalb der verhaltensbeleg (er war zuerst rot), dieser fall sichert den
@@ -839,7 +839,7 @@ fn save_launch_options_prueft_vor_dem_rename_und_laesst_ziel_unveraendert() {
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
 }
 
-/// Audit 5.5 / FR-4: ein nicht belegbarer Steam-Status ist keine Freigabe. Der
+/// ein nicht belegbarer Steam-Status ist keine Freigabe. Der
 /// Fehler des Checks ist ein Fehler des Writes, kein `false`: das Ziel bleibt
 /// byteidentisch, kein Backup, keine Temp-Datei.
 #[test]
@@ -1025,7 +1025,7 @@ fn save_compat_tool_prueft_prozess_zweimal_und_schreibt_nicht_bei_start_race() {
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
 }
 
-/// Derselbe Vertrag für den zweiten Write-Pfad (INV-1: beide Aufrufer nutzen
+/// Derselbe Vertrag für den zweiten Write-Pfad (beide Aufrufer nutzen
 /// das gemeinsame Gate).
 #[test]
 fn save_compat_tool_nicht_pruefbarer_steam_status_blockiert_ohne_seiteneffekt() {
@@ -1306,7 +1306,7 @@ fn save_compat_tool_autoritaet_kommt_aus_dem_zielroot_nicht_aus_dem_parameter() 
 
     // Fremdes Verzeichnis mit Config-Symlink auf das echte Steam: der angeforderte
     // Root ist nicht der Snapshot-Root und wird abgelehnt, bevor ein Toolname
-    // aus dem präparierten compatibilitytools.d Autorität bekommt (INV-1, INV-7).
+    // aus dem präparierten compatibilitytools.d Autorität bekommt.
     let fake = home.join(".local/share/fake");
     let evil_tool = fake.join("compatibilitytools.d/Evil-Tool");
     std::fs::create_dir_all(&evil_tool).unwrap();
@@ -1422,7 +1422,7 @@ fn save_launch_options_serially_concurrent_writes() {
         )
     });
 
-    // solange A den guard hält, darf B die naht nicht erreichen (F2)
+    // solange A den guard hält, darf B die naht nicht erreichen
     let early = probe_rx.recv_timeout(std::time::Duration::from_millis(500));
     let entered_while_held = entered.load(std::sync::atomic::Ordering::SeqCst);
     a_release_tx.send(()).unwrap();
@@ -1763,7 +1763,7 @@ fn write_gate_folgt_keinem_root_tausch_nach_dem_snapshot() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// Auflage A-2: `+123` und führende Null (`0123`) dürfen den Account-Check
+/// `+123` und führende Null (`0123`) dürfen den Account-Check
 /// nicht passieren.
 #[test]
 fn save_launch_options_lehnt_plus_und_fuehrende_null_als_account_ab() {
@@ -1806,7 +1806,7 @@ fn save_launch_options_lehnt_plus_und_fuehrende_null_als_account_ab() {
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
 }
 
-/// F3 Paket B: Der globale Standard schreibt ausschließlich
+/// Der globale Standard schreibt ausschließlich
 /// `CompatToolMapping["0"]` (Priority "75") und lässt App-Mappings unangetastet.
 #[test]
 fn save_global_default_compat_tool_schreibt_und_entfernt_nur_null_mapping() {
@@ -2083,7 +2083,7 @@ fn save_global_default_compat_tool_validiert_tool_und_steam_status() {
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
 }
 
-/// S-13.3 / Auflage B-3: Cross-File- und Cross-Account-Symlinks im Steam-Root
+/// Cross-File- und Cross-Account-Symlinks im Steam-Root
 /// scheitern über alle Single- und Bulk-Schreibpfade mit `NOT_A_STEAM_CONFIG`.
 #[test]
 fn cross_file_und_cross_account_symlinks_werden_im_write_gate_blockiert() {
@@ -2231,7 +2231,7 @@ fn cross_file_und_cross_account_symlinks_werden_im_write_gate_blockiert() {
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
 }
 
-/// F3 Paket A: `save_compat_tools_bulk_inner` patcht mehrere Apps in einem
+/// `save_compat_tools_bulk_inner` patcht mehrere Apps in einem
 /// Write-Gate-Lauf (genau 1 `config-bulk-<ts>.vdf`-Backup, 3 Steam-Checks).
 #[test]
 fn save_compat_tools_bulk_schreibt_mehrere_eintraege_mit_einem_backup() {
@@ -2313,7 +2313,7 @@ fn save_compat_tools_bulk_schreibt_mehrere_eintraege_mit_einem_backup() {
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
 }
 
-/// Auflage A-1: Ein einziges nicht autorisiertes Tool im Batch bricht vor
+/// Ein einziges nicht autorisiertes Tool im Batch bricht vor
 /// jedem Patch, vor der No-op-Prüfung und vor jedem Backup mit `UNKNOWN_TOOL` ab.
 #[test]
 fn save_compat_tools_bulk_ein_unautorisiertes_tool_bricht_komplett_ab() {
@@ -2343,7 +2343,7 @@ fn save_compat_tools_bulk_ein_unautorisiertes_tool_bricht_komplett_ab() {
     assert_eq!(std::fs::read_to_string(&target).unwrap(), before);
     assert!(!cache.join("backups").exists());
 
-    // Auflage A-1: Selbst wenn der Ist-Stand bereits das unautorisierte Tool
+    // Selbst wenn der Ist-Stand bereits das unautorisierte Tool
     // trägt (No-op-Fall), darf der Batch nicht `Unchanged` liefern.
     let stale = before.replace("GE-Proton9-27", "veraltetes-fremd-tool");
     std::fs::write(&target, &stale).unwrap();
@@ -2365,7 +2365,7 @@ fn save_compat_tools_bulk_ein_unautorisiertes_tool_bricht_komplett_ab() {
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
 }
 
-/// F3 Paket A: Cap (> 500), Duplikate, `app_id == 0`, leerer Batch (nach
+/// Cap (> 500), Duplikate, `app_id == 0`, leerer Batch (nach
 /// `sanitize_path`), Eingabegrößen-Limit, No-op und laufendes Steam.
 #[test]
 fn save_compat_tools_bulk_validiert_cap_duplikate_app_id_null_leer_und_steam_running() {
@@ -2498,7 +2498,7 @@ fn save_compat_tools_bulk_validiert_cap_duplikate_app_id_null_leer_und_steam_run
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
 }
 
-/// F3 Paket A: `save_launch_options_bulk_inner` patcht mehrere Apps in einem
+/// `save_launch_options_bulk_inner` patcht mehrere Apps in einem
 /// Write-Gate-Lauf (genau 1 `localconfig-<acc>-bulk-<ts>.vdf`-Backup).
 #[test]
 fn save_launch_options_bulk_schreibt_mehrere_eintraege_mit_einem_backup() {
@@ -2569,7 +2569,7 @@ fn save_launch_options_bulk_schreibt_mehrere_eintraege_mit_einem_backup() {
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
 }
 
-/// F3 Paket A: Validierung von Account, Cap, Duplikaten, `app_id == 0`,
+/// Validierung von Account, Cap, Duplikaten, `app_id == 0`,
 /// Steuerzeichen, No-op, leerem Batch und laufendem Steam im Launch-Bulk-Pfad.
 #[test]
 fn save_launch_options_bulk_validiert_account_cap_duplikate_app_id_null_leer_und_steam_running() {
@@ -2733,7 +2733,7 @@ fn save_launch_options_bulk_validiert_account_cap_duplikate_app_id_null_leer_und
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
 }
 
-/// F3 Paket A: Überschreitet ein Bulk-Patch `MAX_CONFIG_VDF_BYTES`, bricht
+/// Überschreitet ein Bulk-Patch `MAX_CONFIG_VDF_BYTES`, bricht
 /// die Patch-Schleife sofort mit `SIZE_LIMIT` ab, ohne Backup oder Mutation.
 #[test]
 fn save_launch_options_bulk_prueft_gesamtgroesse_pro_iteration() {

@@ -1,7 +1,7 @@
 // rust-commands für operationen außerhalb des webviews.
 //
 // die anwendung ist linux-only: gebaut und geprüft wird ausschließlich
-// `target_os = "linux"`; `lib.rs` erzwingt das mit `compile_error!` (r-12).
+// `target_os = "linux"`; `lib.rs` erzwingt das mit `compile_error!`.
 
 pub(crate) mod cleanup;
 pub(crate) mod compat_auth;
@@ -42,9 +42,9 @@ pub(crate) mod write_gate;
 
 /// spawn_blocking + join-handle-fehler -> AppError. die sync-commands laufen
 /// bei tauri v2 auf dem main-thread, blockierende IO gehört in den
-/// blocking-pool (batch C1).
+/// blocking-pool.
 ///
-/// 3.5: ein JoinError ist ein ausgefallener pool (panic/abbruch), kein
+/// Ein JoinError ist ein ausgefallener pool (panic/abbruch), kein
 /// fachlicher Fehler des commands; er trägt deshalb `unavailable` mit dem
 /// JoinError als detail statt eines rohtextes.
 pub(crate) async fn spawn_blocking_io<T: Send + 'static>(

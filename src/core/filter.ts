@@ -3,7 +3,7 @@ import { type CompatToolSource, type Game, TIERS, type Tier } from "./types.js";
 export type SortKey = "name" | "size" | "tier" | "lastPlayed";
 export type SortDir = "asc" | "desc";
 
-// export nur für den test (tests/core/filter.test.ts; K-13).
+// export nur für den test (tests/core/filter.test.ts).
 export interface LibraryQuery {
   search: string;
   sortKey: SortKey;
@@ -18,7 +18,7 @@ export interface LibraryQuery {
 
 // best → schlecht; kanonische reihenfolge für filter-UI und sortierung.
 // Abgeleitet aus `TIERS`: eine neue stufe ist automatisch dabei und kann
-// nicht mehr nur in einer der beiden listen stehen (T-01, Audit 2026-11-17).
+// nicht mehr nur in einer der beiden listen stehen.
 export const TIER_ORDER: readonly Tier[] = TIERS;
 
 /** rang einer stufe für die tier-sortierung: position von hinten. über

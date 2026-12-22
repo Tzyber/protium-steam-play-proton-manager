@@ -1,4 +1,4 @@
-// Interne Delete-Operationen und Replay-Schutz (Paket 19 / S-06b / S-06c).
+// Interne Delete-Operationen und Replay-Schutz.
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -24,7 +24,7 @@ use crate::commands::steam_layout::TRASH_DIR_NAME;
 
 pub const DELETE_TOKEN_TTL_SECS: u64 = 300;
 
-/// 3.2: der uhrfehler wird geführt, nicht verschluckt. Mit 0 als "jetzt" wäre
+/// der uhrfehler wird geführt, nicht verschluckt. Mit 0 als "jetzt" wäre
 /// jedes frisch ausgegebene Token sofort abgelaufen.
 fn now_ms() -> Result<u64, errcode::AppError> {
     crate::commands::path::unix_millis()
@@ -88,7 +88,7 @@ pub struct PendingDeleteRegistry(pub Arc<Mutex<HashMap<String, PendingDelete>>>)
 
 pub(super) fn generate_os_random_128() -> Result<String, errcode::AppError> {
     let mut bytes = [0u8; 16];
-    // 3.2: ohne CSPRNG gibt es kein eindeutiges, nicht ratbares Token; der
+    // ohne CSPRNG gibt es kein eindeutiges, nicht ratbares Token; der
     // ausfall ist ein nicht verfügbarer dienst, kein rohtext.
     getrandom::fill(&mut bytes).map_err(|error| {
         errcode::AppError::with_detail(
@@ -100,8 +100,8 @@ pub(super) fn generate_os_random_128() -> Result<String, errcode::AppError> {
 }
 
 fn open_delete_target_handle(path: &Path) -> Result<fs::File, errcode::AppError> {
-    // r-13: dieselbe no-follow-open-kette wie fd::open_absolute_dir statt eines
-    // zweiten handgeschriebenen libc::open. Der fehlerfall bleibt unreadable.
+    // dieselbe no-follow-open-kette wie die gemeinsamen fd-Helfer statt eines
+    // zweiten handgeschriebenen open-Aufrufs. Der fehlerfall bleibt unreadable.
     let fd = crate::commands::fd::open_absolute_dir(path)
         .map_err(|error| errcode::AppError::with_detail(errcode::UNREADABLE, error))?;
     let handle = fs::File::from(fd);
@@ -120,7 +120,7 @@ fn open_delete_target_handle(path: &Path) -> Result<fs::File, errcode::AppError>
     Ok(handle)
 }
 /// Öffnet oder erzeugt `<library>/steamapps/.protium-trash` entlang gebundener
-/// Deskriptoren (N3): die Library wird identitätsgeprüft geöffnet, `steamapps`
+/// Deskriptoren: die Library wird identitätsgeprüft geöffnet, `steamapps`
 /// und der Papierkorb folgen relativ dazu mit `O_NOFOLLOW`. Damit gibt es kein
 /// Fenster, in dem ein ausgetauschter Parent den Papierkorb außerhalb der
 /// autorisierten Library anlegen könnte; `hook` ist der Testhaken in genau
@@ -154,7 +154,7 @@ where
 /// Die drei Prüffenster des gebundenen Papierkorb-Opens für das Listing; der
 /// Testhaken mutiert genau zwischen Klassifikation, Open und Pfadprüfung.
 // WARUM das gemeinsame Präfix: die Namen bezeichnen die drei Zeitpunkte nach
-// Klassifikation, Open und Pfadprüfung; die Spec führt sie so.
+// Klassifikation, Open und Pfadprüfung.
 #[allow(clippy::enum_variant_names)]
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum TrashListingStage {
@@ -209,7 +209,7 @@ impl TrashListingHandle {
 }
 
 /// Belegte Abwesenheit bleibt ein blankes `not-found`; jeder andere io-Fehler
-/// trägt Code und Detail (n-01).
+/// trägt Code und Detail.
 fn listing_io_error(error: std::io::Error) -> errcode::AppError {
     if error.kind() == std::io::ErrorKind::NotFound {
         errcode::AppError::new(errcode::NOT_FOUND)
@@ -614,7 +614,7 @@ pub(super) fn bound_parent(pending: &PendingDelete) -> Result<&fs::File, errcode
     })
 }
 
-/// Bindet den angeforderten Steam-Root an den aktuellen Snapshot (F1): ein
+/// Bindet den angeforderten Steam-Root an den aktuellen Snapshot: ein
 /// autorisierter Nachbarpfad (etwa eine externe Library) darf nicht als Root
 /// für die Lösch-Inspektion dienen, sonst liest die Inspektion `userdata`
 /// unter einem fremden Verzeichnis und hält echte Einträge für verwaist.
@@ -622,7 +622,7 @@ fn ensure_current_steam_root(
     steam_root: &str,
     snapshot: &EnvironmentSnapshot,
 ) -> Result<(), errcode::AppError> {
-    // FR-3: dieselbe Bindung wie im Write-Gate; nur der io-Code bleibt hier die
+    // dieselbe Bindung wie im Write-Gate; nur der io-Code bleibt hier die
     // io-Regel. Nur ein belegtes NotFound heißt "root weg", ENOTDIR oder
     // EACCES sind lesefehler des angeforderten pfads.
     crate::commands::write_gate::bind_steam_root(steam_root, &snapshot.steam_root, |error| {
@@ -641,8 +641,8 @@ fn prepare_delete_inner_with_hook<F>(
 where
     F: FnMut(crate::commands::delete_inspect::DeleteReadStage, Option<&mut std::fs::File>),
 {
-    // FR-4: für `trash` wird der Check gar nicht aufgerufen, damit ein nicht
-    // prüfbarer Steam-Status den Papierkorb nicht blockiert (Audit 5.5).
+    // für `trash` wird der Check gar nicht aufgerufen, damit ein nicht
+    // prüfbarer Steam-Status den Papierkorb nicht blockiert.
     if request.target_type != DeleteTargetType::Trash && is_steam_running_fn()? {
         return Err(errcode::AppError::new(errcode::STEAM_RUNNING));
     }
@@ -799,7 +799,7 @@ pub(crate) fn execute_delete_pipeline(
                 format!("mutex lock error: {error}"),
             )
         })?;
-        // 5.8: ein unbekanntes oder verdrängtes Token ist eine Blockade, kein
+        // ein unbekanntes oder verdrängtes Token ist eine Blockade, kein
         // syntaktisch falsches ID-format (invalid-id bleibt dort).
         map.remove(token)
             .ok_or_else(|| errcode::AppError::new(errcode::TOKEN_UNKNOWN))?
@@ -810,7 +810,7 @@ pub(crate) fn execute_delete_pipeline(
         return Err(errcode::AppError::new(errcode::TOKEN_EXPIRED));
     }
 
-    // FR-4: `trash` bleibt von beiden Checks ausgenommen; ein nicht prüfbarer
+    // `trash` bleibt von beiden Checks ausgenommen; ein nicht prüfbarer
     // Steam-Status darf den Papierkorb nicht blockieren.
     if pending.target_type() != DeleteTargetType::Trash && is_steam_running_fn()? {
         return Err(errcode::AppError::new(errcode::STEAM_RUNNING));
@@ -932,7 +932,7 @@ fn inspect_pending_target(
     Ok(())
 }
 
-/// r-08: den gebundenen parent eines entfernten ziels durabel machen. ein
+/// den gebundenen parent eines entfernten ziels durabel machen. ein
 /// sync-fehler nach der bereits ausgeführten mutation meldet
 /// `write-may-have-applied` statt "nichts passiert"; das label unterscheidet
 /// den aufrufenden lösch-zweig im log.
@@ -943,7 +943,7 @@ fn sync_deleted_parent(parent: &fs::File, label: &str) -> Result<(), errcode::Ap
     })
 }
 
-/// Kapselt das fd-gebundene Löschen der drei Löschzweige (Audit 5.1, S-05).
+/// Kapselt das fd-gebundene Löschen der drei Löschzweige.
 /// Vor der ersten Mutation prüft der Vorabcheck auf identisches Dateisystem
 /// (`st_dev`); schlägt das fehl, rollt `ClaimRestoreGuard` zurück. Ein Fehlschlag
 /// nach begonnener Mutation, auch `NotFound`, ist keine unlesbare Abwesenheit:
@@ -963,7 +963,7 @@ fn remove_claimed_dir(
     match remove_claimed_tree(claimed, parent) {
         Ok(()) => {
             restore.disarm();
-            // r-08: nach dem löschen den parent synchronisieren, sonst kann das
+            // nach dem löschen den parent synchronisieren, sonst kann das
             // verzeichnis nach absturz driftig sichtbar bleiben; ein sync-fehler
             // meldet die möglich angewandte mutation statt "nichts passiert".
             sync_deleted_parent(parent, &sync_label)
@@ -980,7 +980,7 @@ fn remove_claimed_dir(
 }
 
 /// Reversibler Papierkorb-Move für geclaimte `compatdata`-Verzeichnisse (geteilter
-/// Helfer für `Orphan("compatdata")` und `GamePrefix` gemäß Auflage E-2).
+/// Helfer für `Orphan("compatdata")` und `GamePrefix`).
 fn move_claimed_compatdata_to_trash(
     pending: &PendingDelete,
     claimed: &ClaimedDeleteTarget,
@@ -1025,7 +1025,7 @@ fn move_claimed_compatdata_to_trash(
     // Nach dem erfolgreichen Verschieben existiert der Claim-Name nicht mehr;
     // ein Rückweg könnte nur noch einen fremden Papierkorb-Eintrag treffen.
     restore.disarm();
-    // r-08: ohne verzeichnis-fsync kann der papierkorb-eintrag nach absturz
+    // ohne verzeichnis-fsync kann der papierkorb-eintrag nach absturz
     // driftig sichtbar sein; erst das ziel, dann die quelle. ein sync-fehler
     // meldet die möglich angewandte mutation statt "nichts passiert".
     use std::os::fd::AsRawFd;
@@ -1055,12 +1055,12 @@ fn remove_claimed_permanently(
     remove_claimed_dir(claimed, parent, restore, label)
 }
 
-/// Führt die eigentliche Mutation des geclaimten Ziels aus (r-10). Genau die
+/// Führt die eigentliche Mutation des geclaimten Ziels aus. Genau die
 /// drei Zieltypen der Pipeline, derselbe Papierkorb-Move samt
 /// Verzeichnis-fsync und dieselben Fehler wie zuvor; nur zusammenhängend
 /// verschoben.
 ///
-/// Rückweg-Vertrag (Audit 5.1): jeder Fehlschlag VOR dem destruktiven Aufruf
+/// Rückweg-Vertrag: jeder Fehlschlag VOR dem destruktiven Aufruf
 /// benennt das Ziel über `restore` auf seinen Originalnamen zurück; scheitert
 /// der Rückweg, wird der Fehler zur Unsicherheitsaussage. Nach begonnener
 /// Mutation gibt es keinen Rückweg mehr: der Claim bleibt liegen, damit der
@@ -1088,7 +1088,7 @@ fn apply_delete_mutation(
         } => {
             remove_claimed_permanently(pending, claimed, restore, "shadercache")?;
         }
-        // Auflage E-2 (F6): GamePrefix läuft zwingend reversibel über denselben
+        // GamePrefix läuft zwingend reversibel über denselben
         // Trash-Move-Helfer und erreicht niemals `remove_claimed_dir`.
         DeleteTargetSpec::GamePrefix { app_id } => {
             let canon_str = pending.canonical_path.to_string_lossy();
@@ -1131,7 +1131,7 @@ pub async fn prepare_delete(
     .await
 }
 
-/// S-10: Gibt ein vorbereitetes Token samt offenen Deskriptoren vor Ablauf der
+/// Gibt ein vorbereitetes Token samt offenen Deskriptoren vor Ablauf der
 /// TTL frei, sobald der Bestätigungsdialog abgebrochen oder verworfen wird.
 pub(super) fn cancel_delete_inner(
     registry: &PendingDeleteRegistry,

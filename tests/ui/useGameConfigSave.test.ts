@@ -1,4 +1,4 @@
-// Audit 1.1: der compat-entwurf hing allein am appId-watch; eine externe
+// der compat-entwurf hing allein am appId-watch; eine externe
 // änderung bei gleicher appId kam nicht an. geprüft direkt am composable.
 
 import { describe, expect, it, vi } from "vitest";

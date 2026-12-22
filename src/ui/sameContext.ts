@@ -7,7 +7,7 @@ import { type Ref, watch } from "vue";
 
 /** Vergleicht zwei Kontexte über die aufgezählten Felder. `null` heißt „kein
  *  gültiger Kontext"; genau ein null ist immer ein Wechsel, damit eine alte
- *  Antwort sicher verworfen wird (INV-2). */
+ *  Antwort sicher verworfen wird. */
 export function sameContext<T extends object>(
   fields: readonly (keyof T)[],
 ): (left: T | null, right: T | null) => boolean {

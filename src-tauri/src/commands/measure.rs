@@ -27,7 +27,7 @@ pub(crate) enum DirectorySize {
     Missing,
     Failed {
         /// Immer gesetzt; ein leerer String bleibt aus dem Wire-Format heraus
-        /// (r-18: `Option<String>` hatte einen nie konstruierten `None`-Zustand).
+        /// (`Option<String>` hätte einen nie konstruierten `None`-Zustand).
         #[serde(skip_serializing_if = "String::is_empty")]
         detail: String,
     },

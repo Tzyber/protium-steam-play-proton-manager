@@ -23,7 +23,7 @@ export function errText(e: unknown): string {
   return String(e);
 }
 
-/** Code zu Fehlerklasse (Spec Welle B, Abschnitt 1.1/1.3). Der Code ist der
+/** Code zu Fehlerklasse. Der Code ist der
  *  Vertrag; er kommt aus dem Backend (`src-tauri/src/commands/errcode.rs`)
  *  oder aus einem ProtiumError. Unbekannte Codes bleiben `unknown`, aus dem
  *  Meldungstext wird nichts geraten. */
@@ -39,7 +39,7 @@ const CODE_KINDS: Record<string, ProtiumErrorKind> = {
   "handler-unavailable": "unavailable",
   "unsupported-arch": "unavailable",
   "steam-running": "blocked",
-  // P8: ein nicht belegbarer Steam-Status ist weder "läuft" noch "läuft
+  // ein nicht belegbarer Steam-Status ist weder "läuft" noch "läuft
   // nicht". Er blockiert schreiben/löschen, trägt aber eine eigene klasse.
   "steam-check-unavailable": "unavailable",
   "steam-not-found": "not-found",
@@ -55,7 +55,7 @@ const CODE_KINDS: Record<string, ProtiumErrorKind> = {
   "not-a-directory": "unreadable",
   "symlink-rejected": "blocked",
   "token-expired": "blocked",
-  // 5.8: ein unbekanntes oder verdrängtes Lösch-Token ist eine Blockade wie
+  // ein unbekanntes oder verdrängtes Lösch-Token ist eine Blockade wie
   // das abgelaufene; invalid-id bleibt unknown (syntaktisch falsche ID).
   "token-unknown": "blocked",
   "target-changed": "blocked",
@@ -78,7 +78,7 @@ const CODE_KINDS: Record<string, ProtiumErrorKind> = {
   // errcode.rs. vorher fehlten sie hier, dadurch fiel parseError auf "unknown"
   // zurück und die klasse ging als gespeicherter roh-string verloren. die
   // aufnahme macht scan-warnungsdetails sichtbar; gewollt, sonst verlöre das
-  // detail seine klassifikation (Q-03).
+  // detail seine klassifikation.
   "size-invalid": "incomplete",
   "size-missing": "incomplete",
   "manifest-missing-appstate": "unreadable",
@@ -96,7 +96,7 @@ const CODE_KINDS: Record<string, ProtiumErrorKind> = {
   unknown: "unknown",
 };
 
-/** Format aus Spec 1.3: reiner Code oder "code: detail". */
+/** Format: reiner Code oder "code: detail". */
 const CODE_PATTERN = /^([a-z][a-z0-9-]*)(?::\s*([\s\S]*))?$/;
 
 interface ParsedError {

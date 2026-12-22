@@ -1,4 +1,4 @@
-// N5a/5.15: ein Struktur-Guard für alle wire-arrays. Die Fälle halten fest,
+// ein Struktur-Guard für alle wire-arrays. Die Fälle halten fest,
 // dass `requireArrayOf` fail-closed ablehnt statt fremde Elemente zu filtern —
 // ein gefilterter Vertrag sähe für den Aufrufer wie ein gültiger aus.
 

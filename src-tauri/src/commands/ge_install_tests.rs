@@ -51,7 +51,7 @@ fn ge_install_direct_ipc_snapshot_authority_is_current_and_exact() {
 
 const GE_NAME: &str = "GE-Proton11-5-x86_64";
 
-/// 6.9: der entpack-cap ist ein eigener cap. Der download-cap (8 GiB) ist
+/// der entpack-cap ist ein eigener cap. Der download-cap (8 GiB) ist
 /// keine obergrenze für entpackte bytes; der quelltext-pin hält beide
 /// extract-arme auf `MAX_UNPACK_BYTES`.
 #[test]
@@ -91,7 +91,7 @@ fn ge_install_entpackt_mit_dem_unpack_cap() {
     );
 }
 
-/// 6.9: auch der extract-seam reicht den eintrags-cap als `ExtractLimits`
+/// auch der extract-seam reicht den eintrags-cap als `ExtractLimits`
 /// durch, statt ihn offen zu lassen. `usize::MAX` an dieser stelle bricht den pin.
 #[test]
 fn extract_seam_reicht_den_entry_cap_durch() {
@@ -105,7 +105,7 @@ fn extract_seam_reicht_den_entry_cap_durch() {
     );
 }
 
-/// P15/FR-1 (Review P2-2): Signatur-Pins dürfen nicht an Einrückung oder
+/// Signatur-Pins dürfen nicht an Einrückung oder
 /// Zeilenumbrüchen hängen; `rustfmt` bricht lange Signaturen und Feldlisten um,
 /// ohne die Signatur zu ändern. Deshalb läuft jeder Vergleich über den
 /// whitespace-normalisierten Text.
@@ -113,7 +113,7 @@ fn normalisiert(source: &str) -> String {
     source.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// P15/FR-2 (Review P2-1): die pipeline reicht sowohl den äußeren fehler
+/// die pipeline reicht sowohl den äußeren fehler
 /// (scope, autorisierung, cancel) als auch den inneren fehler (extraktion) als
 /// typisierten `AppError` mit seinem kanonischen code unverändert durch, ohne
 /// einen pauschalen `unavailable`-umschluss.
@@ -241,7 +241,7 @@ fn rescan_mit_gleichem_root_waehrend_der_extraktion_installiert() {
     assert!(!has_extract_leftovers(&tools));
 }
 
-/// A-10: Lesen und Ersetzen des Snapshots aus einem anderen Thread warten
+/// Lesen und Ersetzen des Snapshots aus einem anderen Thread warten
 /// nicht auf das Ende der Extraktion. Ein gehaltener Mutex liefe in den
 /// Timeout, statt den Test hängen zu lassen.
 #[test]
@@ -274,7 +274,7 @@ fn snapshot_read_waehrend_der_extraktion_blockiert_nicht() {
     assert!(tools.join(GE_NAME).join("version").exists());
 }
 
-/// A-10: die Operation (in Produktion der finale Rename) läuft unter dem
+/// die Operation (in Produktion der finale Rename) läuft unter dem
 /// Environment-Mutex. Ein paralleles `replace` wartet, bis sie fertig ist.
 #[test]
 fn ge_install_operation_laeuft_unter_dem_environment_mutex() {
@@ -559,7 +559,7 @@ fn install_pipeline_oeffnet_downloadpfad_nicht_erneut() {
     assert!(body.contains("&mut downloaded_file"));
 }
 
-/// R-01 (Audit 2026-11-17): `open_downloads_directory` macht mkdir,
+/// `open_downloads_directory` macht mkdir,
 /// canonicalize und stat und gehört wie alle Nachbarschritte der Phase in den
 /// blocking-pool; auf dem Tokio-Worker würde es mitten im Download Progress
 /// und Cancel auf langsamem I/O blockieren. Der Pin schlägt an, sobald der
@@ -584,7 +584,7 @@ fn open_downloads_directory_laeuft_im_blocking_pool() {
     );
 }
 
-/// R5: ein vorhandener, offen angelegter Cache und `downloads` werden beim
+/// ein vorhandener, offen angelegter Cache und `downloads` werden beim
 /// Öffnen verengt, damit ein gelöschter und neu entstandener Cache nicht offen
 /// bleibt.
 #[cfg(unix)]
@@ -607,7 +607,7 @@ fn open_downloads_directory_verengt_cache_und_downloads_auf_0700() {
     assert_eq!(mode(&downloads), 0o700);
 }
 
-/// B8: fehlt `downloads` in einem bereits vorhandenen, offen angelegten Cache,
+/// fehlt `downloads` in einem bereits vorhandenen, offen angelegten Cache,
 /// entsteht es privat; der Bestand des Caches wird dabei mitverengt.
 #[cfg(unix)]
 #[test]
@@ -775,7 +775,7 @@ async fn install_ge_proton_meldet_extract_crash_reste_und_loescht_nicht() {
 
 #[test]
 fn extract_fehler_behalten_ihren_code_statt_unavailable() {
-    // r-09: der frühere pauschale umschluss auf unavailable hat einem abbruch
+    // der frühere pauschale umschluss auf unavailable hat einem abbruch
     // oder einem belegten ziel die klasse genommen; mit AppError tragen alle
     // extract-fehler ihren kanonischen code typsicher ohne umschluss.
     let root = TestDir::new("ge", "extract-codes");
@@ -932,7 +932,7 @@ async fn install_ge_proton_authorized_arm_installiert_tool_end_to_end() {
     assert!(!has_extract_leftovers(&tools));
 }
 
-// ---- FR-5: existenzprüfung ohne symlink-verfolgung ----
+// ---- existenzprüfung ohne symlink-verfolgung ----
 
 const GE_RELEASE_URL: &str = "https://github.com/GloriousEggroll/proton-ge-custom/releases/download/GE-Proton11-5/GE-Proton11-5-x86_64.tar.gz";
 

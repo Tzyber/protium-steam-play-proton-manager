@@ -29,7 +29,7 @@ fn test_parse_backup_file_name() {
     assert_eq!(parse_backup_file_name("localconfig-123-17000.txt"), None);
 }
 
-/// FR-3: der wire-name des backup-typs bleibt der bisherige string; er kommt
+/// der wire-name des backup-typs bleibt der bisherige string; er kommt
 /// aus dem serde-Rename, nicht aus einem `as_str`.
 #[test]
 fn config_backup_kind_traegt_die_bisherigen_wire_namen() {
@@ -101,7 +101,7 @@ fn list_config_backups_meldet_fehlenden_ordner_als_leer() {
 }
 
 /// Ein defekter Eintrag (Verzeichnis, baumelnder Symlink) darf die Liste nicht
-/// als Ganzes verhindern (INV-2).
+/// als Ganzes verhindern.
 #[test]
 fn list_config_backups_ueberspringt_defekte_eintraege() {
     let root = wsg_fixture("test_backups_defekt");
@@ -121,7 +121,7 @@ fn list_config_backups_ueberspringt_defekte_eintraege() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// 6.11: ein symlink auf eine fremde datei mit backup-namen darf nicht als
+/// ein symlink auf eine fremde datei mit backup-namen darf nicht als
 /// backup erscheinen. Die prämisse ist nicht, dass `entry.metadata()` dem
 /// verweis folgt: auf Unix ist es selbst lstat-basiert. Der pin hält trotzdem
 /// den expliziten no-follow-vertrag, weil die größe aus einem ausdrücklichen
@@ -148,7 +148,7 @@ fn list_config_backups_ueberspringt_symlink_auf_fremde_datei() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// 6.11: das listing klassifiziert über `entry.file_type()` und liest die
+/// das listing klassifiziert über `entry.file_type()` und liest die
 /// größe ohne folgen. `entry.metadata()` ist im listing verboten: es ist auf
 /// Unix zwar lstat-basiert, der vertrag soll aber am expliziten no-follow
 /// hängen und nicht an der semantik einer fremden methode. Der anker ist der
@@ -202,7 +202,7 @@ fn list_config_backups_lehnt_symlinkten_ordner_ab() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// Auflage A-2: `parse_backup_file_name` erlaubt Einzel- und Bulk-Form und
+/// `parse_backup_file_name` erlaubt Einzel- und Bulk-Form und
 /// lehnt `config-0`, `+`-Präfixe, führende Nullen, Timestamp `0`, Traversal
 /// sowie noch nicht freigegebene Formen ab.
 #[test]
@@ -290,7 +290,7 @@ fn list_config_backups_listet_bulk_backups_mit_erwarteter_target_id() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-// ---- F2: read_config_backup_values (selektives Zurückspielen, INV-T) ----
+// ---- read_config_backup_values (selektives Zurückspielen) ----
 
 /// config.vdf-Backup mit Token-Blöcken: nur `CompatToolMapping` (AppIDs und
 /// `"0"`) darf die Rust-Grenze verlassen, `ConnectCache` und Pfade nie.
@@ -373,7 +373,7 @@ const F2_LOCALCONFIG_BACKUP: &str = r#"
 "#;
 
 fn f2_backup_dir(tag: &str) -> std::path::PathBuf {
-    // C-2: die innere Funktion bekommt das App-Cache-Verzeichnis und öffnet
+    // die innere Funktion bekommt das App-Cache-Verzeichnis und öffnet
     // "backups" selbst, genau wie das Write-Gate.
     let cache = wsg_fixture(tag);
     std::fs::create_dir_all(cache.join("backups")).unwrap();
@@ -411,7 +411,7 @@ fn read_config_backup_values_liefert_typisierte_compat_werte() {
     let _ = std::fs::remove_dir_all(&cache);
 }
 
-/// INV-T: die Struktur trägt ausschließlich Tool-Namen; die verbotenen
+/// die Struktur trägt ausschließlich Tool-Namen; die verbotenen
 /// Token, Account-Namen und Pfade tauchen in keinem Wert auf.
 #[test]
 fn read_config_backup_values_laesst_keine_tokens_aus_rust() {
@@ -506,7 +506,7 @@ fn config_backup_values_traegt_den_f2_wire_vertrag() {
     );
 }
 
-/// C-1: bei `localconfig-<acc>-bulk-<ts>.vdf` liefert der Wire die reine
+/// bei `localconfig-<acc>-bulk-<ts>.vdf` liefert der Wire die reine
 /// numerische Account-ID, nicht das Retention-Detail `<acc>-bulk`.
 #[test]
 fn read_config_backup_values_liefert_reine_account_id_und_launch_options() {

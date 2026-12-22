@@ -1,4 +1,4 @@
-// Netzabfragen der Webview (S-02). Ersetzt tauri-plugin-http: dessen Scope
+// Netzabfragen der Webview. Ersetzt tauri-plugin-http: dessen Scope
 // prüfte nur die Ziel-URL, Proxy, Redirects und Header kamen ungefiltert aus
 // der Webview. Hier liegen URL, Header, Redirect-Verbot, Timeout und Größe fest.
 use crate::commands::errcode;
@@ -18,7 +18,7 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const USER_AGENT: &str = concat!("protium/", env!("CARGO_PKG_VERSION"));
 
-/// Ein client für alle Abfragen: der builder pro `fetch` (Befund 3.19) legte
+/// Ein client für alle Abfragen: der builder pro `fetch` legte
 /// bei jedem Aufruf Verbindungspool, TLS-Setup und DNS-Cache neu an. Der
 /// per-aufruf-timeout hängt bewusst am Request, nicht am Client; die
 /// Redirect-Policy bleibt `none` und gilt damit für jeden Request.
@@ -129,8 +129,8 @@ mod tests {
             .all(|anker| client.contains(anker))
     }
 
-    /// FR-1: der client wird einmal gebaut und geteilt; der timeout bleibt pro
-    /// Aufruf am Request. Ein eigener builder pro `fetch` ist der Befund 3.19,
+    /// der client wird einmal gebaut und geteilt; der timeout bleibt pro
+    /// Aufruf am Request. Ein eigener builder pro `fetch` würde Pool und TLS neu aufbauen,
     /// ein clientweiter timeout würde den parameter des aufrufers ignorieren.
     /// Beides ist nur am Quelltext prüfbar, weil ein zweiter client und ein
     /// clientweiter timeout im verhalten nicht auffallen.
@@ -144,7 +144,7 @@ mod tests {
             "client nicht geteilt: fetch={fetch} shared_client={client}"
         );
 
-        // gegenprobe: der befund 3.19 (builder pro aufruf) muss auffallen.
+        // gegenprobe: ein builder pro aufruf muss auffallen.
         assert!(!client_ist_geteilt(
             "    let client = reqwest::Client::builder().build()?;\n",
             ""

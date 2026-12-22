@@ -111,7 +111,7 @@ export function blockReason(appId: number, name: string): BlockReason {
 }
 
 /** die built-in protons, deren steam-app ein vorhandenes App-Manifest im scan hat
- *  (der aufrufer übergibt die blocklisteten app-ids aus `scanGames`; K-08). */
+ *  (der aufrufer übergibt die blocklisteten app-ids aus `scanGames`). */
 export function availableBuiltinProtons(manifestAppIds: ReadonlySet<number>): BuiltinProton[] {
   const out: BuiltinProton[] = [];
   for (const e of BLOCKLIST) {

@@ -1,4 +1,4 @@
-// biome-ignore assist/source/organizeImports: mock-registrierung muss vor dem store-import laufen (T-01)
+// biome-ignore assist/source/organizeImports: mock-registrierung muss vor dem store-import laufen
 import {
   fakeScan,
   fakeTrashEntries,
@@ -22,10 +22,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DELETE_CLAIM_PREFIX } from "../../src/core/cleanup";
 import { paths } from "../../src/core/paths";
 import * as diagnostics from "../../src/ui/diagnostics";
+import { formatError } from "../../src/ui/formatError";
 import { formatBytes } from "../../src/ui/format";
 import { setLocale, t } from "../../src/ui/i18n";
 import { trashDeleteBlockedText } from "../../src/ui/stores/cleanupHelpers";
-import { useCleanupStore } from "../../src/ui/stores/cleanupStore";
+import { MAX_PENDING_DELETES, useCleanupStore } from "../../src/ui/stores/cleanupStore";
 import { useConfirmStore } from "../../src/ui/stores/confirmStore";
 import { useScanStore } from "../../src/ui/stores/scanStore";
 import { deferred } from "../support/factories";
@@ -202,7 +203,7 @@ describe("cleanupStore papierkorb-scan & löschung", () => {
     sizeGate.resolve({ [entry.path]: { status: "missing" } });
     await scan;
 
-    // FR-1 sprachwechsel
+    // sprachwechsel
     expect(trashDeleteBlockedText(store.trashDeleteBlocked)).toBe(t("cleanup.trashDeleteBlocked"));
     setLocale("en");
     expect(trashDeleteBlockedText(store.trashDeleteBlocked)).toBe(t("cleanup.trashDeleteBlocked"));
@@ -241,7 +242,7 @@ describe("cleanupStore papierkorb-scan & löschung", () => {
       uncertainFailure,
     );
 
-    // P8: steam-check rejectet -> kein orphan-refresh, protokoll schreibt steam-fehler, löschfehler bleibt
+    // steam-check rejectet -> kein orphan-refresh, protokoll schreibt steam-fehler, löschfehler bleibt
     resetCleanupMocks();
     store.clearOrphanState();
     store.clearTrashState();
@@ -270,5 +271,102 @@ describe("cleanupStore papierkorb-scan & löschung", () => {
       steamFailure,
     );
     logSpy.mockRestore();
+  });
+
+  it("übersetzt papierkorb-scan-fehler bei sprachwechsel (de -> en)", async () => {
+    useScanStore().result = fakeScan();
+    const store = useCleanupStore();
+    seedTrashEntries([], { error: new Error("unreadable: EACCES permission denied") });
+
+    await store.scanTrash();
+    const german = store._trashScanError;
+    expect(german).toContain("papierkorb konnte nicht gelesen werden");
+    expect(store.trashError).toBe(german);
+
+    setLocale("en");
+    expect(store._trashScanError).toContain("trash could not be read");
+    expect(store.trashError).toBe(store._trashScanError);
+    expect(store._trashScanError).not.toBe(german);
+  });
+
+  it("übersetzt batch-zu-groß-fehler bei sprachwechsel (de -> en)", async () => {
+    useScanStore().result = fakeScan();
+    const store = useCleanupStore();
+    const entries = fakeTrashEntries(33);
+
+    await store.deleteTrashEntries(entries);
+    const german = store.error;
+    expect(german).toBe(t("errors.deleteBatchTooLarge", { n: 33, max: MAX_PENDING_DELETES }));
+
+    setLocale("en");
+    expect(store.error).toBe(t("errors.deleteBatchTooLarge", { n: 33, max: MAX_PENDING_DELETES }));
+    expect(store.error).toContain("too many deletion targets selected: 33, maximum is 32.");
+    expect(store.error).not.toBe(german);
+  });
+
+  it("übersetzt prepare- und execute-teilfehler bei sprachwechsel inklusive formatError (de -> en)", async () => {
+    useScanStore().result = fakeScan();
+    const store = useCleanupStore();
+    const e1 = fakeTrashEntry({
+      path: `${TRASH_DIR}/compatdata_1091500_100`,
+      name: "compatdata_1091500_100",
+    });
+    const e2 = fakeTrashEntry({
+      path: `${TRASH_DIR}/compatdata_570_100`,
+      name: "compatdata_570_100",
+      appId: 570,
+    });
+    store.trash = [e1, e2];
+    mockPrepareDelete.mockRejectedValueOnce(new Error("unreadable"));
+    mockExecuteDelete.mockRejectedValueOnce(new Error("permission-denied"));
+
+    await store.deleteTrashEntries([e1, e2]);
+    await useConfirmStore().confirm();
+
+    const german = store.trashError;
+    expect(german).toContain(
+      t("cleanup.trashPrepareError", {
+        n: 1,
+        errors: `${e1.name}: ${formatError(new Error("unreadable"))}`,
+      }),
+    );
+    expect(german).toContain(
+      t("cleanup.trashExecuteError", {
+        n: 1,
+        errors: `${e2.name}: ${formatError(new Error("permission-denied"))}`,
+      }),
+    );
+
+    setLocale("en");
+    const english = store.trashError;
+    expect(english).toContain(
+      t("cleanup.trashPrepareError", { n: 1, errors: `${e1.name}: unreadable` }),
+    );
+    expect(english).toContain(
+      t("cleanup.trashExecuteError", {
+        n: 1,
+        errors: `${e2.name}: File permissions deny writing.`,
+      }),
+    );
+    expect(english).not.toBe(german);
+  });
+
+  it("übersetzt den papierkorb-sperrgrund samt scan-fehler bei sprachwechsel (de -> en)", async () => {
+    useScanStore().result = fakeScan();
+    const store = useCleanupStore();
+    seedTrashEntries([], { error: new Error("unreadable: EACCES") });
+    await store.scanTrash();
+    const entry = fakeTrashEntry();
+
+    await store.deleteTrashEntries([entry]);
+    const german = store.error;
+    expect(german).toContain(t("cleanup.trashDeleteBlocked"));
+    expect(store.trashError).toContain(t("cleanup.trashUnreadable", { paths: STEAM_ROOT }));
+
+    setLocale("en");
+    expect(store.error).toContain(t("cleanup.trashDeleteBlocked"));
+    expect(store.error).toContain(t("cleanup.trashUnreadable", { paths: STEAM_ROOT }));
+    expect(store.error).not.toBe(german);
+    expect(mockPrepareDelete).not.toHaveBeenCalled();
   });
 });

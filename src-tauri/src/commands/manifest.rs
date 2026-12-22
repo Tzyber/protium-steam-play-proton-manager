@@ -1,4 +1,4 @@
-// Manifest-Lesen und -Parsen der Compat-Autorität (Audit 3.11).
+// Manifest-Lesen und -Parsen der Compat-Autorität.
 
 use std::ffi::OsStr;
 use std::io;
@@ -11,8 +11,8 @@ use crate::commands::vdf_patch;
 
 /// Der eine Deckel für appmanifest-reads (1 MiB), geteilt von der
 /// Valve-Autorität und der delete-inspektion: appmanifeste sind klein, eine
-/// übergrosse datei ist präpariert. Der frühere doppelte cap
-/// (`MAX_DELETE_MANIFEST_BYTES`) ist entfallen (r-05).
+/// übergrosse datei ist präpariert. Der frühere doppelte cap der
+/// delete-inspektion ist entfallen.
 pub(super) const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
 
 /// Blocked: Autoritätsverletzung (Symlink, Nicht-Verzeichnis, AppID-Mismatch). Unreadable: Lesefehler.
@@ -30,7 +30,7 @@ impl ManifestReadError {
     }
 }
 
-/// Zeitpunkte des einen Manifest-Readers (r-05). `delete_usage` bildet alle
+/// Zeitpunkte des einen Manifest-Readers. `delete_usage` bildet alle
 /// drei auf seine `DeleteReadStage` ab, die Valve-Autorität nur `AfterOpen` auf
 /// ihren Hook-kanal 4; die Zeitpunkte bleiben je Aufrufer unverändert.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,7 +48,7 @@ pub(super) struct ManifestIdentity {
 }
 
 /// Liest genau ein `appmanifest_<id>.acf` aus einem bereits gebundenen
-/// steamapps-Deskriptor (r-05): no-follow-Open, gedeckelter Read, AppID inkl.
+/// steamapps-Deskriptor: no-follow-Open, gedeckelter Read, AppID inkl.
 /// „AppId“-Fallback, Dateiname-/AppID-Mismatch. `file_id` ist die aus dem
 /// Dateinamen gelesene ID, an der der innere `appid` geprüft wird. Die Politik
 /// (Skip vs. fail-closed, Hook-Zeitpunkte) bleibt beim Aufrufer; `Ok(None)`
@@ -90,7 +90,7 @@ pub(super) fn read_app_manifest_with_hook(
     .map_err(unreadable)?;
     let content = String::from_utf8(bytes)
         .map_err(|error| unreadable(errcode::AppError::read_error(&label, &error)))?;
-    // A-04: jede meldung dieses readers trägt den kanonischen code im leitfeld,
+    // jede meldung dieses readers trägt den kanonischen code im leitfeld,
     // wie die zeile darüber (`cannot read {label}`); sonst fällt die
     // klassifikation in der oberfläche auf "unbekannt" zurück.
     let parse_error = |error| {

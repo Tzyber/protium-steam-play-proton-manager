@@ -1,4 +1,4 @@
-// Quelltext-Pins und Paritätstests für das Pfad-Layout (FR-1..FR-4).
+// Quelltext-Pins und Paritätstests für das Pfad-Layout.
 
 /// Die neunzehn Produktionsdateien, die das Steam-Layout nicht mehr selbst joinen.
 const PRODUCTION_FILES: [(&str, &str); 19] = [
@@ -66,7 +66,7 @@ fn production(name: &str) -> &'static str {
     crate::commands::test_util::production_source(source)
 }
 
-/// FR-2: die Pfad-Joins der vierzehn Produktionsdateien stehen nur noch in
+/// die Pfad-Joins der vierzehn Produktionsdateien stehen nur noch in
 /// `steam_layout.rs`. Der Positiv-Teil hält fest, dass das Layout-Modul die
 /// Literale wirklich trägt; ohne ihn wäre der Pin still grün, wenn ein Join
 /// ersatzlos verschwindet.
@@ -99,7 +99,7 @@ fn pfad_joins_liegen_nur_im_layout_modul() {
     }
 }
 
-/// P16/FR-2: die Discovery joint die Root-Kandidaten relativ unter `home` und
+/// die Discovery joint die Root-Kandidaten relativ unter `home` und
 /// holt `steamapps` aus dem Layout. Der Test ist der Rot-Beleg für die Aufnahme
 /// in `PRODUCTION_FILES`: ohne den Eintrag panikt `production` mit „datei
 /// fehlt: discovery.rs"; danach laufen die Verbots-Pins oben auch über die
@@ -122,7 +122,7 @@ fn discovery_gehoert_zu_den_gepinnten_produktionsdateien() {
     );
 }
 
-/// FR-4: die Schlüsselkette der Compat-Zuordnung steht einmal im Layout-Modul;
+/// die Schlüsselkette der Compat-Zuordnung steht einmal im Layout-Modul;
 /// eine zweite Literalkette in einem Leser wäre eine zweite Wahrheit.
 #[test]
 fn vdf_schluesselkette_steht_nur_im_layout_modul() {
@@ -152,7 +152,7 @@ fn vdf_schluesselkette_steht_nur_im_layout_modul() {
     }
 }
 
-/// FR-3: `split_after_steamapps` ist die einzige `rfind("/steamapps/")`-Regel.
+/// `split_after_steamapps` ist die einzige `rfind("/steamapps/")`-Regel.
 /// Der Pin hält fest, dass der Marker nur an dieser Stelle gesucht wird.
 #[test]
 fn nur_ein_rfind_auf_den_steamapps_marker() {
@@ -182,7 +182,7 @@ fn nur_ein_rfind_auf_den_steamapps_marker() {
     );
 }
 
-/// FR-3: `library_of` und `suffix_after_steamapps` delegieren; Fehlertext und
+/// `library_of` und `suffix_after_steamapps` delegieren; Fehlertext und
 /// Auswahl des letzten Markers bleiben identisch.
 #[test]
 fn split_paritaet_mit_library_of_und_suffix() {
@@ -229,7 +229,7 @@ fn split_paritaet_mit_library_of_und_suffix() {
     }
 }
 
-/// FR-1: Papierkorb-Name und Extraktions-Präfix stehen genau einmal im
+/// Papierkorb-Name und Extraktions-Präfix stehen genau einmal im
 /// Layout-Modul. Eine zweite Definition in einer Produktionsdatei wäre eine
 /// zweite Wahrheit; der Wert selbst ist Teil des Wire-Vertrags (TS-Spiegel in
 /// `tests/security/mirrored-constants.test.ts`).
@@ -250,7 +250,7 @@ fn papierkorb_name_und_extraktions_praefix_stehen_nur_im_layout_modul() {
     }
 }
 
-/// FR-4: die zwei Basis-Ketten der Compat-Zuordnung stehen einmal im
+/// die zwei Basis-Ketten der Compat-Zuordnung stehen einmal im
 /// Layout-Modul, das klassische `InstallConfigStore`-Layout zuerst. Der Leser
 /// `src/core/compatTools.ts` nimmt je AppID die erste Zuordnung; eine zweite
 /// Kette in einem Leser wäre eine zweite Wahrheit.
@@ -303,7 +303,7 @@ fn compat_basis_ketten_stehen_nur_im_layout_modul() {
     }
 }
 
-/// FR-3: der Schnitt liegt am LETZTEN Marker. `find` statt `rfind` liefert
+/// der Schnitt liegt am LETZTEN Marker. `find` statt `rfind` liefert
 /// für eine Library unterhalb eines `steamapps`-Verzeichnisses das falsche
 /// library und den falschen suffix.
 #[test]
@@ -321,7 +321,7 @@ fn letzter_steamapps_marker_gewinnt() {
     );
 }
 
-/// Auflage B-1: der globale Proton-Standard hat einen parameterlosen festen
+/// der globale Proton-Standard hat einen parameterlosen festen
 /// Konstruktor mit dem Schlüssel exakt `"0"`; kein anderer Ort baut diesen
 /// Pfad. Die Positiv-Kontrolle hält fest, dass der Konstruktor den Schlüssel
 /// wirklich anhängt, damit der Verbots-Teil nicht still grün wird.
@@ -376,7 +376,7 @@ fn globaler_standard_schluessel_ist_exakt_null_und_nur_im_konstruktor() {
     }
 }
 
-/// FR-4: `compat_tool_mapping_path` ist die eine Schlüsselkette des Schreibers.
+/// `compat_tool_mapping_path` ist die eine Schlüsselkette des Schreibers.
 #[test]
 fn compat_tool_mapping_path_hat_die_schluesselkette() {
     assert_eq!(

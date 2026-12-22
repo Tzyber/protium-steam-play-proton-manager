@@ -17,7 +17,7 @@ function pct(tag: string): number | null {
 }
 
 /** Ohne bekannte Gesamtgröße gibt es keinen echten Prozentwert: dann läuft der
- *  Balken als indeterminierte Animation (U-06), statt einen erfundenen
+ *  Balken als indeterminierte Animation, statt einen erfundenen
  *  Füllstand vorzutäuschen. */
 function fillStyle(tag: string): Record<string, string> | undefined {
   const value = pct(tag);

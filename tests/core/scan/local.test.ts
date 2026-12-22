@@ -86,8 +86,8 @@ describe("scanLocal", () => {
     expect(result.games.every((game) => game.compatToolSource === "unavailable")).toBe(true);
   });
 
-  // C-1: strukturell defekte localconfig warf bisher aus `scanGames` heraus und
-  // beendete den ganzen scan im status "error" (INV-2).
+  // strukturell defekte localconfig warf bisher aus `scanGames` heraus und
+  // beendete den ganzen scan im status "error".
   it.each([
     [
       "unterminiertem string",

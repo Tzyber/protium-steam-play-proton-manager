@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-// FR-4 (audit 4.7): OrphanPanel und TrashPanel dürfen den übergebenen
+// OrphanPanel und TrashPanel dürfen den übergebenen
 // selection-prop nicht mutieren. Sie melden die absicht als emit; der einzige
 // mutator ist die CleanupView. Der test hält beide seiten fest: emit vorhanden,
 // auswahl danach unverändert, lesen weiter erlaubt.

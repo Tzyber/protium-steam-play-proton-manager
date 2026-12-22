@@ -19,7 +19,7 @@ const props = defineProps<{
   selection: Pick<ReturnType<typeof useSelection<OrphanEntry>>, "selected" | "allSelected">;
 }>();
 
-// FR-4: das panel liest die auswahl nur. mutiert wird ausschließlich in der
+// das panel liest die auswahl nur. mutiert wird ausschließlich in der
 // CleanupView, sonst schreibt jedes panel in denselben fremden state.
 const emit = defineEmits<{ toggle: [path: string]; "select-all": [] }>();
 
@@ -39,7 +39,7 @@ function orphanLabel(o: OrphanEntry): string {
   return cleanup.orphanNames[o.path] ?? String(o.appId);
 }
 
-/** Sichtbarer Spielstands-Hinweis fuer Prefix-Orphans (F9, Q3: fehlend = unbekannt). */
+/** Sichtbarer Spielstands-Hinweis fuer Prefix-Orphans (fehlend = unbekannt). */
 function orphanSaveDisplay(o: OrphanEntry): { text: string; tone: OrphanSaveState } | null {
   if (props.kind !== "prefix") return null;
   const hint = cleanup.orphanSaveHints[o.path];

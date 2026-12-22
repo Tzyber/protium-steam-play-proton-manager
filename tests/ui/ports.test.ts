@@ -49,7 +49,7 @@ interface IpcCase {
   expected?: unknown;
 }
 
-// P10a/FR-1: die neun bisherigen freien Funktionen sind System-Methoden.
+// die neun bisherigen freien Funktionen sind System-Methoden.
 const ipcCases: IpcCase[] = [
   {
     method: "openExternal",

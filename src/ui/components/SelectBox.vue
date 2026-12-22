@@ -84,7 +84,7 @@ function onListKeydown(e: KeyboardEvent) {
   const n = props.options.length;
   if (e.key === "Tab") {
     // die fokussierte option wird unmountet; ohne rücktransport landet der
-    // fokus auf <body> und die fokusfalle des drawers greift nicht mehr (audit 4.1).
+    // fokus auf <body> und die fokusfalle des drawers greift nicht mehr.
     open.value = false;
     nextTick(() => btnRef.value?.focus());
   } else if (e.key === "ArrowDown") {

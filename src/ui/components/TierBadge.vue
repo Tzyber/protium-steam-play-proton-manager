@@ -9,7 +9,7 @@ const props = defineProps<{ tier: Tier; confidence?: string }>();
 const color = computed(() => tierTone(props.tier));
 const name = computed(() => tierName(props.tier));
 // Konfidenz sichtbar machen: `title` allein ist für Screenreader und Tastatur
-// nicht erreichbar, deshalb zusätzlich als versteckter Text (U-11).
+// nicht erreichbar, deshalb zusätzlich als versteckter Text.
 const confidenceText = computed(() =>
   props.confidence ? t("tierBadge.confidence", { confidence: props.confidence }) : null,
 );

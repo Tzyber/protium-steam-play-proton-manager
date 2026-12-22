@@ -29,7 +29,7 @@ describe("errtext und parseError (B1)", () => {
   });
 
   it("parseError klassifiziert die live-ablehnungen der löschinspektion", () => {
-    // N9: diese sicherheitsrelevanten Ablehnungen trugen früher nur einen
+    // diese sicherheitsrelevanten Ablehnungen trugen früher nur einen
     // englischen Satz und landeten als "unknown" in der oberfläche.
     expect(parseError("not-an-orphan").kind).toBe("blocked");
     expect(parseError("library-not-listed").kind).toBe("blocked");

@@ -64,7 +64,7 @@ vi.mock("../../src/core/footprint", async (importOriginal) => {
 });
 // async-fabriken mit dynamischem import: die stubs liegen gemeinsam in
 // GameDetailDrawer.stubs.ts, damit preamble und integrationstest nicht
-// auseinanderlaufen (N-1).
+// auseinanderlaufen.
 vi.mock("../../src/ui/composables/useCover", async () => ({
   useCover: (await import("./GameDetailDrawer.stubs")).useCoverStub,
 }));
@@ -408,7 +408,7 @@ describe("GameDetailDrawer SupportFacts-Integration", () => {
   });
 
   it("übernimmt einen geschriebenen Startoptionen-Save in die scan-wahrheit", async () => {
-    // F3/F1-Regression: der Erfolgspfad muss über den echten Config-Store
+    // der Erfolgspfad muss über den echten Config-Store
     // laufen (applyGameConfig per appId) und darf den neuen Wächter nicht
     // verlieren.
     const save = vi.spyOn(tauriPorts.system, "saveLaunchOptions").mockResolvedValue("written");

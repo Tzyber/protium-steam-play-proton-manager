@@ -1,4 +1,4 @@
-// Write-Gate für Steam-Config-Dateien (INV-1): Pfadprüfung, Lock, gedeckelter
+// Write-Gate für Steam-Config-Dateien: Pfadprüfung, Lock, gedeckelter
 // Read, Backup und descriptorgebundener atomarer Write. Die Aufrufer in
 // steam.rs liefern nur ihren Patch.
 
@@ -34,7 +34,7 @@ pub(super) fn ensure_size(text: &str, limit: u64, label: &str) -> Result<(), err
     Ok(())
 }
 
-/// r-01: der read läuft wie der harte lesepfad in environment_io über eine gebundene
+/// der read läuft wie der harte lesepfad in environment_io über eine gebundene
 /// no-follow-deskriptorkette: der parent wird identitätsgeprüft gebunden, die
 /// datei per `open_file_at` (O_NOFOLLOW) daraus geöffnet. ein im fenster
 /// zwischen pfadprüfung und open getauschter symlink würde sonst fremden
@@ -63,14 +63,14 @@ fn read_config_text_bounded(path: &Path, label: &str) -> Result<(String, u32), e
 }
 
 /// Kanonische positive Steam3-Account-ID: ausschließlich ASCII-Ziffern, keine
-/// führende Null, `u64 > 0` (Auflage A-2: schließt `+123`, `0` und `0123` aus).
+/// führende Null, `u64 > 0` (schließt `+123`, `0` und `0123` aus).
 pub(super) fn is_valid_account_id(id: &str) -> bool {
     crate::commands::scope::is_ascii_digits(id)
         && !id.starts_with('0')
         && id.parse::<u64>().is_ok_and(|value| value > 0)
 }
 
-/// S-13.3 / Auflage B-3: Trennt `config/config.vdf` und
+/// Trennt `config/config.vdf` und
 /// `userdata/<account_id>/config/localconfig.vdf` im Write-Gate, damit ein
 /// Cross-File- oder Cross-Account-Symlink nach `canonicalize` nicht das
 /// falsche Ziel oder ein umgelenktes `auth_root` trifft.
@@ -81,7 +81,7 @@ pub(super) enum ExpectedConfigTarget<'a> {
 }
 
 /// Erlaubt nur exakt das erwartete Steam-Config-Ziel unter genau diesem
-/// kanonischen Steam-Root (INV-1, S-13.3). Der Root kommt aus dem Snapshot,
+/// kanonischen Steam-Root. Der Root kommt aus dem Snapshot,
 /// nicht aus einer zweiten fest kodierten Wurzelliste: Discovery kennt fünf
 /// Kandidaten und kanonisiert `$HOME`, das Write-Gate folgt dem.
 fn is_steam_config_path(
@@ -98,13 +98,13 @@ fn is_steam_config_path(
     }
 }
 
-/// Bindet den angeforderten Steam-Root an den schon kanonischen Snapshot-Root
-/// (FR-3): der eine Vergleich für Write-Gate und Delete-Pfad. Der gespeicherte
+/// Bindet den angeforderten Steam-Root an den schon kanonischen Snapshot-Root:
+/// der eine Vergleich für Write-Gate und Delete-Pfad. Der gespeicherte
 /// Root wird nicht noch einmal aufgelöst: sonst folgt die Bindung einem
 /// Symlink, der den Snapshot-Ordner nach der Discovery ersetzt hat.
 ///
 /// Nur die Abbildung des canonicalize-fehlers ist caller-spezifisch: das
-/// Write-Gate meldet pauschal `not-found` (FR-3, benanntes Restrisiko),
+/// Write-Gate meldet pauschal `not-found` (benanntes Restrisiko),
 /// `delete_ops` folgt der io-Regel (`code_for_io`).
 pub(super) fn bind_steam_root(
     steam_root: &str,
@@ -471,7 +471,7 @@ where
     )
 }
 
-/// Serialisiert den Read–Modify–Write-vorgang pro zieldatei (INV-1): zwei
+/// Serialisiert den Read–Modify–Write-vorgang pro zieldatei: zwei
 /// gleichzeitige speichervorgänge auf derselben config (zwei AppIDs in
 /// `localconfig.vdf`, zwei Compat-zuordnungen in `config.vdf`) dürfen einander
 /// nicht mit einem veralteten zwischenstand überschreiben.
@@ -480,7 +480,7 @@ static TARGET_WRITE_LOCKS: std::sync::Mutex<
 > = std::sync::Mutex::new(None);
 
 /// Registrierte sperren werden nie entfernt (`Box::leak`), damit derselbe pfad
-/// in jedem aufruf dieselbe sperre trifft (INV-1).
+/// in jedem aufruf dieselbe sperre trifft.
 fn write_lock_for_target(canon: &Path) -> &'static std::sync::Mutex<()> {
     let mut registry = TARGET_WRITE_LOCKS
         .lock()
@@ -495,7 +495,7 @@ fn write_lock_for_target(canon: &Path) -> &'static std::sync::Mutex<()> {
 }
 
 /// Erwirbt den write-lock für `canon`; der aufrufer hält den guard bis zum ende
-/// des Read–Modify–Write-vorgangs (INV-1).
+/// des Read–Modify–Write-vorgangs.
 fn lock_write_target(canon: &Path) -> std::sync::MutexGuard<'static, ()> {
     write_lock_for_target(canon)
         .lock()
@@ -515,10 +515,9 @@ fn next_backup_timestamp() -> u128 {
         .try_update(Ordering::SeqCst, Ordering::SeqCst, |last| {
             Some(now.max(last.saturating_add(1)))
         })
-        // FR-4: `try_update` wiederholt den CAS intern; die closure liefert
+        // `try_update` wiederholt den CAS intern; die closure liefert
         // immer `Some` und kann nicht scheitern, der `Err`-zweig ist damit
-        // unerreichbar. `unwrap_or(0)` bleibt als toter zweig stehen
-        // (Audit 3.1 erledigt, keine Codeänderung).
+        // unerreichbar. `unwrap_or(0)` bleibt als toter zweig stehen.
         .unwrap_or(0);
     u128::from(now.max(previous.saturating_add(1)))
 }
@@ -623,7 +622,7 @@ fn prune_backups_in_dir(backup_dir: &Path, keep_file_name: &str) -> Result<(), e
     prune_backups_in_dir_with_unlink(backup_dir, keep_file_name, &mut unlink)
 }
 
-/// Gemeinsames Grundgerüst beider Steam-Config-Schreibpfade (INV-1):
+/// Gemeinsames Grundgerüst beider Steam-Config-Schreibpfade:
 /// Pfadprüfung, Lock, gedeckelter Read, Patch, Größenprüfung,
 /// Steam-Läuft-Nachprüfung, Backup und atomarer Write. Die Aufrufer liefern
 /// nur ihren Patch; die Reihenfolge bleibt genau die des bisherigen Gates.
@@ -634,7 +633,7 @@ fn prune_backups_in_dir(backup_dir: &Path, keep_file_name: &str) -> Result<(), e
 /// gleich (Account-ID nur im Launch-Pfad, Bindung des Steam-Roots vor der
 /// Zielauflösung nur im Compat-Pfad, andere Limits und Labels). Ein Helfer
 /// dafür bräuchte mehrere Schalter und zwei Closures und wäre schwerer zu
-/// prüfen als die sechs ausgeschriebenen Zeilen (R-04, bewusster Schnitt).
+/// prüfen als die sechs ausgeschriebenen Zeilen; das ist ein bewusster Schnitt.
 pub(super) fn apply_write_gate<F, P>(
     canon: &Path,
     steam_root: &Path,
@@ -654,7 +653,7 @@ where
     if !is_steam_config_path(canon, steam_root, expected) {
         return Err(errcode::AppError::new(errcode::NOT_A_STEAM_CONFIG));
     }
-    // der guard deckt read, patch, backup und target-write ab (INV-1)
+    // der guard deckt read, patch, backup und target-write ab
     let _write_guard = lock_write_target(canon);
     #[cfg(test)]
     WRITE_LOCK_ENTRY_PROBE.with(|slot| {
@@ -699,7 +698,7 @@ where
 
 // test-naht: meldet den erwerb des ziel-locks, damit ein regressionstest die
 // serialisierung deterministisch beobachten kann. im produktionsbuild entfällt
-// der gesamte block (F2).
+// der gesamte block.
 #[cfg(test)]
 thread_local! {
     static WRITE_LOCK_ENTRY_PROBE: std::cell::RefCell<Option<std::sync::mpsc::Sender<()>>> =

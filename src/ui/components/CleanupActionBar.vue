@@ -31,7 +31,7 @@ const destructiveBusy = computed(() => props.busy || confirm.reserved || confirm
 
 /** Sperrtext des Papierkorbs. Bewusst eine Funktion und kein computed: der Text
  *  wird bei jedem render neu übersetzt, damit ein Sprachwechsel den stehenden
- *  Sperrfakt mitnimmt (FR-1). Übersetzt wird nur in `cleanupHelpers`. */
+ *  Sperrfakt mitnimmt. Übersetzt wird nur in `cleanupHelpers`. */
 const trashBlockedText = () => trashDeleteBlockedText(cleanup.trashDeleteBlocked);
 </script>
 

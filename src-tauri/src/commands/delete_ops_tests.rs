@@ -36,7 +36,7 @@ fn orphan_request(steam: &std::path::Path) -> PrepareDeleteRequest {
 }
 
 /// Snapshot, der genau diese Wurzel als Steam-Root führt. Ersetzt das frühere
-/// permissive Prädikat, damit die Root-Bindung aus F1 wirklich greift.
+/// permissive Prädikat, damit die Root-Bindung wirklich greift.
 fn snapshot_for(steam_root: &std::path::Path) -> EnvironmentSnapshot {
     EnvironmentSnapshot::for_test(
         std::fs::canonicalize(steam_root).unwrap(),
@@ -215,7 +215,7 @@ fn write_shortcuts_fixture(path: &std::path::Path, app_id: u32) {
 
 #[test]
 fn prepare_bindet_den_steam_root_exakt_an_den_snapshot() {
-    // F1: die externe library ist autorisiert, aber nicht der steam-root. Mit
+    // die externe library ist autorisiert, aber nicht der steam-root. Mit
     // ihr als request-root läse die inspektion ein fremdes userdata, sähe die
     // shortcuts des echten roots nicht und hielte einen echten shortcut für
     // einen orphan. Der root-vergleich muss das vor der inspektion beenden.
@@ -292,7 +292,7 @@ fn prepare_lehnt_einen_nicht_aufloesbaren_steam_root_ab() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// FR-2: nur ein belegtes NotFound heisst "root weg". Ein Zwischenpfad, der
+/// nur ein belegtes NotFound heisst "root weg". Ein Zwischenpfad, der
 /// eine Datei ist, scheitert mit ENOTDIR und ist ein lesefehler (`unreadable`),
 /// keine abwesenheit.
 #[test]
@@ -408,7 +408,7 @@ fn prepare_und_execute_happy_path_und_replay_schutz() {
     assert_eq!(res.deleted_path, compatdata.to_string_lossy());
     assert!(!compatdata.exists());
 
-    // N3: der orphan landet im papierkorb der gebundenen library, nicht daneben
+    // der orphan landet im papierkorb der gebundenen library, nicht daneben
     let trash_entries: Vec<String> = std::fs::read_dir(steamapps.join(".protium-trash"))
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
@@ -423,7 +423,7 @@ fn prepare_und_execute_happy_path_und_replay_schutz() {
     // falsch. Ein unbekanntes Token ist eine Blockade, kein "unbekannt".
     let res_replay = execute_delete_pipeline(&registry, &info.token, &|_| true, || Ok(false));
     let error = res_replay.unwrap_err();
-    // 5.8: der code steht im leitfeld, nicht nur irgendwo im text; und ein
+    // der code steht im leitfeld, nicht nur irgendwo im text; und ein
     // verdrängtes token ist keine syntaktisch falsche ID.
     assert!(
         error.has_code(errcode::TOKEN_UNKNOWN),
@@ -513,7 +513,7 @@ fn steam_laeuft_zwischen_prepare_und_execute_blockiert_loeschung() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// Audit 5.5 / FR-4: ein nicht prüfbarer Steam-Status ist keine Freigabe. Der
+/// ein nicht prüfbarer Steam-Status ist keine Freigabe. Der
 /// Fehler des Checks geht unverändert zurück (der Code bleibt im Leitfeld), das
 /// Ziel wird nicht angefasst und es entsteht kein Token.
 #[test]
@@ -543,9 +543,9 @@ fn prepare_blockiert_bei_nicht_pruefbarem_steam_status_ohne_mutation() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// Audit 5.5: der Execute-Pfad prüft zweimal; scheitert schon der erste Check,
+/// der Execute-Pfad prüft zweimal; scheitert schon der erste Check,
 /// bleibt das Ziel unberührt und der Claim ungelegt. Das Token ist wie bei jedem
-/// Fehler nach `map.remove` verbraucht (Plan P8 Punkt 8).
+/// Fehler nach `map.remove` verbraucht.
 #[test]
 fn execute_blockiert_bei_nicht_pruefbarem_steam_status_und_verbraucht_das_token() {
     let (root, steam) = orphan_fixture("execute-steam-check-unavailable");
@@ -580,7 +580,7 @@ fn execute_blockiert_bei_nicht_pruefbarem_steam_status_und_verbraucht_das_token(
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// Audit 5.5: der execute-Pfad prüft zweimal. Scheitert der zweite Check (nach
+/// der execute-Pfad prüft zweimal. Scheitert der zweite Check (nach
 /// der ersten Inspektion), ist das ebenfalls eine Blockade: kein Claim, keine
 /// Mutation, das Token ist wie nach jedem Fehler verbraucht.
 #[test]
@@ -748,7 +748,7 @@ fn execute_erster_check_blockiert_shadercache_bei_nicht_pruefbarem_steam_status(
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// FR-4: für `trash` darf der Check gar nicht laufen, sonst blockierte ein
+/// für `trash` darf der Check gar nicht laufen, sonst blockierte ein
 /// nicht prüfbarer Status den Papierkorb. Die panikende Closure belegt den
 /// Nicht-Aufruf an beiden Stellen (prepare und execute).
 #[test]
@@ -1000,7 +1000,7 @@ fn trash_revalidierung_lehnt_verschachteltes_ziel_vor_claim_ab() {
         standard_remove,
     );
     let error = result.unwrap_err();
-    // A-04: die ablehnung eines verschachtelten ziels trägt jetzt ihren code
+    // die ablehnung eines verschachtelten ziels trägt jetzt ihren code
     // statt des rohtexts ("must be a direct child of .protium-trash").
     assert!(error.has_code(errcode::NOT_AN_ORPHAN), "error: {error}");
     assert!(!claim_called.load(Ordering::SeqCst));
@@ -1311,7 +1311,7 @@ fn neue_defekte_compat_config_blockiert_fail_closed() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// Producer 7 (A-04): der tokenizer-fehler trug `unreadable` bereits, wurde aber
+/// der tokenizer-fehler trug `unreadable` bereits, wurde aber
 /// mit einem rohtext-kontext verdeckt (`cannot tokenize config.vdf: …`), sodass
 /// die oberfläche nur „unbekannt" sah. Der fall oben läuft über den scanner
 /// (`unbalanced braces`), dieser über den tokenizer.
@@ -1400,7 +1400,7 @@ fn live_aenderung_zwischen_checks_wird_unmittelbar_vor_mutation_erkannt() {
 /// Rechtetricks (läuft damit auch als root): `.protium-trash` liegt als
 /// reguläre Datei im Weg, `create_dir_all` scheitert deterministisch.
 ///
-/// Audit 5.1: ein Fehler vor begonnener Mutation ist kein unsicherer Zustand;
+/// ein Fehler vor begonnener Mutation ist kein unsicherer Zustand;
 /// gemeldet wird der ursprüngliche Code, nicht `write-may-have-applied`.
 #[test]
 fn fehler_vor_der_mutation_stellt_originalnamen_wieder_her() {
@@ -1441,7 +1441,7 @@ fn fehler_vor_der_mutation_stellt_originalnamen_wieder_her() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// Audit 5.1: ein begonnener `remove_dir_all` ist keine unlesbare Abwesenheit.
+/// ein begonnener `remove_dir_all` ist keine unlesbare Abwesenheit.
 /// Der Claim bleibt liegen, der Originalname ist leer, gemeldet wird
 /// `write-may-have-applied` mit dem ursprünglichen Fehler im Detail.
 #[test]
@@ -1497,7 +1497,7 @@ fn shadercache_teilweiser_remove_meldet_write_uncertain() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// Audit 5.1, Papierkorb-Zweig: derselbe Vertrag wie beim Shadercache.
+/// Papierkorb-Zweig: derselbe Vertrag wie beim Shadercache.
 #[test]
 fn papierkorb_teilweiser_remove_meldet_write_uncertain() {
     let root = wsg_fixture("delete-partial-trash");
@@ -1575,7 +1575,7 @@ fn papierkorb_loeschung_ueber_die_produktionspipeline_entfernt_den_eintrag() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// Audit 5.1, Compat-Tool-Zweig: derselbe Vertrag wie beim Shadercache.
+/// Compat-Tool-Zweig: derselbe Vertrag wie beim Shadercache.
 #[test]
 fn compat_tool_teilweiser_remove_meldet_write_uncertain() {
     let (root, steam, target) = orphan_fixture_mit_ziel(
@@ -1626,7 +1626,7 @@ fn compat_tool_teilweiser_remove_meldet_write_uncertain() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// Audit 5.1: `NotFound` beim Remove ist kein Erfolg. Das Kind kann mitten im
+/// `NotFound` beim Remove ist kein Erfolg. Das Kind kann mitten im
 /// Abbau verschwunden sein oder eine zweite Instanz hat den Claim
 /// zurückbenannt; beides ist eine Unsicherheitsaussage, kein `Ok`.
 #[test]
@@ -1675,7 +1675,7 @@ fn fehlendes_ziel_beim_remove_meldet_write_uncertain() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// Audit 5.1: bleibt der Originalname beim Rückweg belegt, kommt das Ziel nicht
+/// bleibt der Originalname beim Rückweg belegt, kommt das Ziel nicht
 /// zurück; der Claim-Rest bleibt liegen. Der Fehler nach dem Claim ist dann
 /// keine „unlesbare Abwesenheit" mehr, sondern eine Unsicherheitsaussage mit
 /// dem ursprünglichen Fehler im Detail.
@@ -1723,7 +1723,7 @@ fn restore_fehlschlag_nach_claim_meldet_write_uncertain() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// Audit 5.1: scheitert das Öffnen des Claim-Namens (hier: der Claim-Name ist
+/// scheitert das Öffnen des Claim-Namens (hier: der Claim-Name ist
 /// eine reguläre Datei, `O_DIRECTORY` schlägt fehl), ist das ein Fehler VOR der
 /// Mutation. Gelingt der Rückweg, bleibt der bisherige Code (`unreadable`)
 /// stehen; nur ein gescheiterter Rückweg wäre unsicher.
@@ -1770,7 +1770,7 @@ fn claim_handle_fehler_nach_claim_bleibt_unreadable() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// Audit 5.1: scheitert der Rückweg selbst (hier: Claim-Name als reguläre Datei
+/// scheitert der Rückweg selbst (hier: Claim-Name als reguläre Datei
 /// plus belegter Originalname), bleibt der Claim liegen und der ursprüngliche
 /// Fehler wird zur Unsicherheitsaussage statt zu `unreadable`.
 #[test]
@@ -1820,11 +1820,11 @@ fn claim_handle_und_restore_fehler_melden_write_uncertain() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// Review C: der Claim-Name ist im Verzeichnis sichtbar. Wird er zwischen
+/// der Claim-Name ist im Verzeichnis sichtbar. Wird er zwischen
 /// Claim und Mutation durch ein gleichnamiges Fremdverzeichnis ersetzt, muss
 /// die Identitaetspruefung fail-closed enden, der Ersatz bleibt erhalten.
 ///
-/// Audit 5.1: der Fehler liegt VOR der Mutation; der Rückweg gelingt und
+/// der Fehler liegt VOR der Mutation; der Rückweg gelingt und
 /// benennt den Ersatz auf den Originalnamen zurück, deshalb bleibt es bei
 /// `target-changed` (mit ausgewiesenem Rückweg), nicht bei einer
 /// Unsicherheitsaussage.
@@ -1874,7 +1874,7 @@ fn claim_identitaet_wird_unmittelbar_vor_der_mutation_geprueft() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// N3: der library-parent wird im bindefenster ausgetauscht. Die kette
+/// der library-parent wird im bindefenster ausgetauscht. Die kette
 /// library, steamapps, papierkorb muss fail-closed enden und darf im fremden
 /// verzeichnis keinen papierkorb anlegen.
 #[test]
@@ -1906,7 +1906,7 @@ fn trash_anlage_bleibt_an_die_gebundene_library_gebunden() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// F-01: die beiden verzeichnis-oeffnungen des papierkorbs tragen ihren
+/// die beiden verzeichnis-oeffnungen des papierkorbs tragen ihren
 /// kanonischen code; als rohtext erschienen sie in der oberflaeche als
 /// "unbekannt". Belegt zugleich, dass der pfad fail-closed bleibt: es
 /// entsteht kein papierkorb, wenn die bindekette nicht durchgeht.
@@ -1930,7 +1930,7 @@ fn open_trash_dir_fehler_tragen_ihren_code() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// P9: das Listing öffnet den Papierkorb gebunden, legt ihn aber nicht an; der
+/// das Listing öffnet den Papierkorb gebunden, legt ihn aber nicht an; der
 /// Löschpfad legt weiterhin an.
 #[test]
 fn listing_legt_den_papierkorb_nicht_an_und_meldet_present_false() {
@@ -1964,7 +1964,7 @@ fn listing_legt_den_papierkorb_nicht_an_und_meldet_present_false() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// P9: das Listing liest über den geöffneten Deskriptor. Nach einem Rename
+/// das Listing liest über den geöffneten Deskriptor. Nach einem Rename
 /// liefert der positive Anker den Original-Marker, nicht den Fremd-Marker am
 /// Referenzpfad; die Nachprüfung meldet den Bindungsbruch.
 #[test]
@@ -2018,7 +2018,7 @@ fn listing_liest_das_original_und_die_nachpruefung_meldet_den_rename() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// P9: der Verzeichnis-gegen-Verzeichnis-Tausch im Klassifikationsfenster wird
+/// der Verzeichnis-gegen-Verzeichnis-Tausch im Klassifikationsfenster wird
 /// über die gemerkte Identität erkannt.
 #[test]
 fn listing_hook_after_classify_erkennt_den_verzeichnistausch() {
@@ -2048,7 +2048,7 @@ fn listing_hook_after_classify_erkennt_den_verzeichnistausch() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// P9: Pfadwechsel nach Öffnen des Trash-Deskriptors (AfterTrashOpen) wird
+/// Pfadwechsel nach Öffnen des Trash-Deskriptors (AfterTrashOpen) wird
 /// bereits am Handle vor dem Directory-Read als `unreadable` erkannt.
 #[test]
 fn listing_hook_after_trash_open_erkennt_den_pfadwechsel() {
@@ -2179,7 +2179,7 @@ fn claim_leftovers(dir: &std::path::Path) -> bool {
 
 #[test]
 fn rename_mutationen_synchronisieren_quell_und_zielverzeichnis() {
-    // r-08: papierkorb-move und claim-restore brauchen nach der mutation ein
+    // papierkorb-move und claim-restore brauchen nach der mutation ein
     // verzeichnis-fsync. die fsync-fehlerpfade sind ohne injektionshaken nicht
     // testbar (prüflücke); dieser statische beleg fällt beim verlust der
     // syncs auf.
@@ -2229,7 +2229,7 @@ fn rename_mutationen_synchronisieren_quell_und_zielverzeichnis() {
         restore_body[..restore_end].contains("return false;"),
         "der Rückweg muss seinen Fehlschlag zurückmelden"
     );
-    // Audit 5.1: auch ein gescheiterter Rename disarmt, sonst versucht der
+    // auch ein gescheiterter Rename disarmt, sonst versucht der
     // Drop einen zweiten Rename auf einen möglicherweise fremden Namen.
     assert_eq!(
         restore_body[..restore_end]
@@ -2268,7 +2268,7 @@ fn rename_mutationen_synchronisieren_quell_und_zielverzeichnis() {
         "kein zweiter Rename neben dem Rückweg"
     );
 
-    // Audit 5.1: der remove-helfer synchronisiert genau zweimal (erfolg und
+    // der remove-helfer synchronisiert genau zweimal (erfolg und
     // fehler); die mutation selbst enthält keinen eigenen erfolgs-fsync mehr.
     let helper_start = production
         .find("fn remove_claimed_dir(")
@@ -2330,7 +2330,7 @@ fn rename_mutationen_synchronisieren_quell_und_zielverzeichnis() {
         "der parent-fsync gehört in den remove-helfer, nicht in die mutation"
     );
 
-    // Audit 5.1: auch ein gescheiterter Papierkorb-Move muss den Claim
+    // auch ein gescheiterter Papierkorb-Move muss den Claim
     // zurückholen, nicht nur der Rename der drei remove-zweige.
     let move_marker = production
         .find("cannot move to trash")
@@ -2348,7 +2348,7 @@ fn rename_mutationen_synchronisieren_quell_und_zielverzeichnis() {
     );
 }
 
-/// Verhaltenstest für den r-08-Helfer: fsync auf einem Socket (kein
+/// Verhaltenstest für den fsync-Helfer: fsync auf einem Socket (kein
 /// dateisystem-objekt) schlägt fehl und muss als `write-may-have-applied`
 /// gemeldet werden, nicht unkodiert oder still.
 #[test]
@@ -2368,7 +2368,7 @@ fn sync_deleted_parent_meldet_write_uncertain() {
     assert!(error.detail.contains("test parent sync"), "{error}");
 }
 
-/// S-05: Die Produktions-Löschpipeline darf `std::fs::remove_dir_all` nicht
+/// Die Produktions-Löschpipeline darf `std::fs::remove_dir_all` nicht
 /// mehr aufrufen; stattdessen läuft eine fd-gebundene Rekursion mit `st_dev`-Check.
 #[test]
 fn produktions_loeschung_nutzt_kein_std_fs_remove_dir_all() {
@@ -2384,7 +2384,7 @@ fn produktions_loeschung_nutzt_kein_std_fs_remove_dir_all() {
     }
 }
 
-/// S-05: Die fd-gebundene Vorprüfung bricht bei abweichender `st_dev` vor dem
+/// Die fd-gebundene Vorprüfung bricht bei abweichender `st_dev` vor dem
 /// ersten `unlink` ab (`blocked-location`), der destruktive Remove wird nullmal
 /// gerufen und `ClaimRestoreGuard` benennt den Claim sauber zurück.
 #[test]
@@ -2471,7 +2471,7 @@ fn remove_claimed_dir_bricht_bei_abweichender_st_dev_vor_erstem_unlink_ab_und_st
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// S-05: Die Produktions-Rekursion entfernt verschachtelte Dateien, Unterordner
+/// Die Produktions-Rekursion entfernt verschachtelte Dateien, Unterordner
 /// und Symlinks vollständig, ohne dem Symlink in das externe Ziel zu folgen.
 #[test]
 fn fd_rekursion_loescht_verschachtelten_baum_und_laesst_symlink_ziel_ausserhalb_unberuehrt() {
@@ -2507,7 +2507,7 @@ fn fd_rekursion_loescht_verschachtelten_baum_und_laesst_symlink_ziel_ausserhalb_
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// S-05: Stößt `empty_dir_no_crossdev_with_dev_fn` während des Abbaus auf ein
+/// Stößt `empty_dir_no_crossdev_with_dev_fn` während des Abbaus auf ein
 /// abweichendes `st_dev`, bricht die Rekursion mit `EXDEV` vor dem Inhalt des
 /// Mount-Ordners ab und `remove_claimed_dir` meldet `write-may-have-applied`.
 #[test]
@@ -2567,7 +2567,7 @@ fn fd_rekursion_meldet_exdev_waehrend_abbau_als_write_uncertain() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// S-10: `cancel_delete` entfernt ein wartendes Token samt offenen
+/// `cancel_delete` entfernt ein wartendes Token samt offenen
 /// Deskriptoren sofort aus `PendingDeleteRegistry` und bleibt idempotent.
 #[test]
 fn cancel_delete_entfernt_token_sofort_und_ist_idempotent() {
@@ -2788,7 +2788,7 @@ fn prefix_reset_und_trash_restore_roundtrip() {
         root.join("config"),
     );
 
-    // 1. F6 Prefix-Reset: prepare + execute
+    // 1. Prefix-Reset: prepare + execute
     let registry = PendingDeleteRegistry::default();
     let req = PrepareDeleteRequest {
         target_type: DeleteTargetType::GamePrefix,
@@ -2828,7 +2828,7 @@ fn prefix_reset_und_trash_restore_roundtrip() {
         b"roundtrip-save-payload"
     );
 
-    // 2. F5 Trash-Restore zurück nach compatdata/620
+    // 2. Trash-Restore zurück nach compatdata/620
     let restored = crate::commands::trash_restore::restore_trash_entry_inner(
         &snapshot,
         canonical_steam.to_str().unwrap(),

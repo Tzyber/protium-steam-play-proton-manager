@@ -1,4 +1,4 @@
-/// FR-5: das Claim-Präfix ist der Vertrag zum TypeScript-Filter
+/// das Claim-Präfix ist der Vertrag zum TypeScript-Filter
 /// (`DELETE_CLAIM_PREFIX` in `src/core/cleanup.ts`, verwendet in `trash.ts` und
 /// `compat.ts`); es entsteht an genau einer Stelle im Produktionscode.
 #[test]

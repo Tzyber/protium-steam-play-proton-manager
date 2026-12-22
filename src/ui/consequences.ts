@@ -1,7 +1,7 @@
 // Lokalisiert die Backend-Konsequenzen für den destruktiven Bestätigungsdialog.
 // Das Backend liefert in `DeleteConsequence` strukturierte Fakten (action,
 // path, affectedAppIds); die Struktur wird hier vollständig auf i18n-Keys
-// gemappt, ohne rohe Backend-Texte in die Oberfläche durchzureichen (A-09).
+// gemappt, ohne rohe Backend-Texte in die Oberfläche durchzureichen.
 import type { PendingDeleteInfo } from "../core/ports";
 import type { ToolPrefixEvidence } from "../core/prefixDrift";
 import { pathBasename } from "./format";

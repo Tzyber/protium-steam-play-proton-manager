@@ -63,7 +63,7 @@ function parseTrashName(
   const [, typeRaw, appIdRaw, msRaw] = match;
   if (typeRaw === undefined || appIdRaw === undefined || msRaw === undefined) return null;
   // fail-closed statt `as`-cast: die regex-gruppe ist heute einer der beiden
-  // typen, die prüfung hält den cast aus dem code (K-14).
+  // typen, die prüfung hält den cast aus dem code.
   if (typeRaw !== "compatdata" && typeRaw !== "shadercache") return null;
 
   // Riesige Ziffernfolgen und 0 sind im Zeitstempelteil

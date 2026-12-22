@@ -1,4 +1,4 @@
-/** FR-5 (P1/P2): regeln statt dateiweiter Matches pinnen.
+/** regeln statt dateiweiter Matches pinnen.
  *
  *  `flattenCss` schneidet zuerst die `<style>`-Blöcke heraus, damit die erste
  *  Regel eines SFC-Styleblocks ein Regelanfang ist und Template-Braces keine

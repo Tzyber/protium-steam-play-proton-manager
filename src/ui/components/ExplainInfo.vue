@@ -27,7 +27,7 @@ function openExplanation(): void {
   opener = triggerRef.value;
   open.value = true;
   // der dialog deklariert aria-modal; die sperre des hintergrunds leitet
-  // App.vue daraus ab (V2). zähler statt bool, weil drawer und dialog sich
+  // App.vue daraus ab. zähler statt bool, weil drawer und dialog sich
   // überlagern können.
   ui.openExplanation();
   void nextTick(() => {

@@ -18,7 +18,7 @@ describe("CleanupView incomplete deletions", () => {
     const store = useCleanupStore();
     vi.spyOn(store, "scanOrphans").mockResolvedValue(undefined);
     vi.spyOn(store, "scanTrash").mockResolvedValue(undefined);
-    store.setTrashScanError(t("cleanup.trashUnreadable", { paths: "/lib" }));
+    store.setTrashScanError({ key: "cleanup.trashUnreadable", params: { paths: "/lib" } });
 
     const wrapper = mount(CleanupView);
     await wrapper.vm.$nextTick();
@@ -27,7 +27,7 @@ describe("CleanupView incomplete deletions", () => {
     expect(wrapper.text()).not.toContain(t("cleanup.trashEmptyState"));
     expect(wrapper.text()).toContain(t("cleanup.unavailable"));
     // ohne papierkorb-liste gibt es keine aktionsleiste: der sperrgrund steht
-    // in den notices (FR-4).
+    // in den notices.
     expect(wrapper.get("[data-testid='trash-delete-blocked-notice']").text()).toBe(
       t("cleanup.trashDeleteBlocked"),
     );
@@ -95,7 +95,7 @@ describe("CleanupView incomplete deletions", () => {
     const panel = wrapper.get("#cv-panel-prefixes").text();
     expect(panel).not.toContain(t("cleanup.empty"));
     expect(panel).toContain(t("cleanup.unavailable"));
-    // typ-genau (Befund 1): der shadercache-bereich bleibt lesbar und leer
+    // typ-genau: der shadercache-bereich bleibt lesbar und leer
     const shaderPanel = wrapper.get("#cv-panel-shaders").text();
     expect(shaderPanel).not.toContain(t("cleanup.unavailable"));
     expect(shaderPanel).toContain(t("cleanup.empty"));
@@ -115,16 +115,16 @@ describe("CleanupView incomplete deletions", () => {
 
     // der lesbare eintrag bleibt sichtbar …
     expect(wrapper.get("#cv-panel-shaders").text()).not.toContain(t("cleanup.empty"));
-    // … und der unlesbare ort wird zusätzlich zur liste gemeldet (INV-2).
+    // … und der unlesbare ort wird zusätzlich zur liste gemeldet.
     expect(wrapper.text()).toContain(t("cleanup.unreadableDirs", { paths: unreadableDir }));
-    // kein library-scan-fehler für verzeichnisse mehr (eigener key, Befund 2)
+    // kein library-scan-fehler für verzeichnisse mehr (eigener key)
     expect(wrapper.text()).not.toContain(t("errors.scanIncomplete", { paths: unreadableDir }));
     await wrapper.get("#cv-tab-prefixes").trigger("click");
     expect(wrapper.get("#cv-panel-prefixes").text()).toContain(orphan.path);
   });
 
   it("papierkorb-tab: die notice der unlesbaren orphan-ordner bleibt sichtbar (akzeptierte doppelmeldung)", async () => {
-    // Befund 11: die notices stehen ÜBER den drei panels, sind also nicht
+    // die notices stehen ÜBER den drei panels, sind also nicht
     // tab-gebunden. Ein Tab-Prop müsste in CleanupView.vue verdrahtet werden;
     // die Datei liegt außerhalb dieses Korrekturauftrags. Der rein unlesbare
     // Fall zeigt deshalb die notice und zusätzlich den generischen
@@ -135,7 +135,7 @@ describe("CleanupView incomplete deletions", () => {
     vi.spyOn(store, "scanTrash").mockResolvedValue(undefined);
     const unreadableDir = "/steam/steamapps/compatdata";
     store.orphanUnreadable = [{ path: unreadableDir, type: "compatdata" }];
-    store.setTrashScanError(t("cleanup.trashUnreadable", { paths: "/lib" }));
+    store.setTrashScanError({ key: "cleanup.trashUnreadable", params: { paths: "/lib" } });
 
     const wrapper = mount(CleanupView);
     await wrapper.vm.$nextTick();
@@ -194,7 +194,7 @@ describe("CleanupView incomplete deletions", () => {
   });
 
   it("rendert am echten DOM '…' für verschwundene und '-' für leere größen (T-02)", async () => {
-    // T-02: früher prüfte ein lokales `renderSize` nur seine eigene Kopie des
+    // früher prüfte ein lokales `renderSize` nur seine eigene Kopie des
     // ternären Ausdrucks aus CleanupView.vue; ein Bruch der View blieb grün.
     // Jetzt bindet der Test die Unterscheidung an die reale Zeilenausgabe:
     // "verschwunden (…)" vs "echtes leeres verzeichnis (-)" vs gemessene größe.

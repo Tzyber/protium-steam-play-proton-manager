@@ -1,4 +1,4 @@
-// Auswahl-Logik der cleanup-panels (R-05), aus `CleanupView.vue` herausgelöst:
+// Auswahl-Logik der cleanup-panels, aus `CleanupView.vue` herausgelöst:
 // halte die optionale gemeinsame `selected`-menge und die kandidatenauswahl
 // unabhängig von der view prüfbar.
 
@@ -27,7 +27,7 @@ export function useSelection<T extends { path: string }>(
   function selectAll() {
     // abwählen muss über alle sichtbaren zeilen laufen: ein manuell gewählter,
     // nicht wählbarer eintrag bliebe sonst ausgewählt, während der knopf schon
-    // „auswählen" meldet (audit 4.2). hinzufügen bleibt auf die kandidaten begrenzt.
+    // „auswählen" meldet. hinzufügen bleibt auf die kandidaten begrenzt.
     if (allSelected.value) {
       for (const entry of entries()) picked.delete(entry.path);
       return;

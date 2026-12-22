@@ -1,4 +1,4 @@
-// biome-ignore assist/source/organizeImports: mock-registrierung muss vor dem store-import laufen (T-01)
+// biome-ignore assist/source/organizeImports: mock-registrierung muss vor dem store-import laufen
 import {
   clearDirEntries,
   failVfsPath,

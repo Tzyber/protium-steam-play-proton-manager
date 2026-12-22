@@ -124,7 +124,7 @@ fn trash_restore_sperrt_wenn_steam_laeuft_oder_check_ausfaellt() {
     );
     assert!(src.exists());
 
-    // Zweiter Steam-Check direkt vor renameat2 (D-1)
+    // Zweiter Steam-Check direkt vor renameat2
     let calls = AtomicUsize::new(0);
     let err_second_check = restore_trash_entry_inner_with_hooks(
         &snapshot,
@@ -239,7 +239,7 @@ fn trash_restore_legt_bei_fehlender_quelle_weder_trash_noch_compatdata_an() {
     assert!(!trash_dir.exists());
     assert!(!compatdata_dir.exists());
 
-    // 2. .protium-trash vorhanden, Eintrag fehlt -> not-found, kein compatdata anlegen (D-2)
+    // 2. .protium-trash vorhanden, Eintrag fehlt -> not-found, kein compatdata anlegen
     std::fs::create_dir_all(&trash_dir).unwrap();
     let err_missing_entry = restore_trash_entry_inner(
         &snapshot,
@@ -462,7 +462,7 @@ fn trash_restore_prueft_snapshot_und_live_libraryfolders() {
         "{err_outside}"
     );
 
-    // ext_lib aus libraryfolders.vdf weglassen (Snapshot kennt sie noch, Live-Config nicht mehr -> S-07)
+    // ext_lib aus libraryfolders.vdf weglassen (Snapshot kennt sie noch, Live-Config nicht mehr)
     let updated_vdf = format!(
         "\"libraryfolders\"\n{{\n\t\"0\"\n\t{{\n\t\t\"path\"\t\t\"{}\"\n\t}}\n}}",
         lib.display()
@@ -523,7 +523,7 @@ fn trash_restore_meldet_write_uncertain_bei_fsync_fehler_nach_rename() {
 
 #[test]
 fn trash_restore_verhaelt_sich_bei_parallelem_rescan_ohne_target_changed() {
-    // D-1: Snapshot-Klon statt with_authorized_library -> nach Beginn ersetzt ein Rescan
+    // Snapshot-Klon statt with_authorized_library -> nach Beginn ersetzt ein Rescan
     // den EnvironmentState nicht mit falscher post-op TARGET_CHANGED-Ablehnung.
     let (root, lib, snapshot) = restore_fixture("restore-parallel-rescan");
     let entry_name = "compatdata_620_1700000000123";

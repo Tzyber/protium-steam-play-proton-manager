@@ -42,7 +42,7 @@ function fakeScanResult(): ScanResult {
         protonDb: { tier: "unknown", confidence: "unknown" },
       }),
     ],
-    // bewusst != "default", regressionstest für Befund 1
+    // bewusst != "default", regressionstest für abweichenden standard
     defaultCompatTool: "proton-cachyos-slr",
     steamUserId: "12345",
   });
@@ -613,7 +613,7 @@ describe("configStore global default (F3 Teil 2)", () => {
     await config.saveGlobalDefaultCompatTool("GE-Proton9-27");
     expect(runScanSpy).toHaveBeenCalledTimes(1);
 
-    // "default" wird auf null normalisiert für Backend, Scan und F8-Cache.
+    // "default" wird auf null normalisiert für Backend, Scan und Cache.
     scanStore.result = globalScan({ defaultCompatTool: "GE-Proton9-27" });
     await seedSnapshot(scanStore.result, 2_000);
     await config.saveGlobalDefaultCompatTool("default");

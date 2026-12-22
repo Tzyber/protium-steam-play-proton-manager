@@ -12,25 +12,46 @@ import type { OrphanEntry, ScanResult } from "../../core/types";
 import { formatDetail, formatError } from "../formatError";
 import { type Key, t } from "../i18n";
 import { ports } from "../ports";
-import { combineErrors } from "./cleanupHelpers";
+import { combineErrors, formatTrashErrors } from "./cleanupHelpers";
 import { deleteOrphans, readOrphanNames, scanOrphans } from "./cleanupOrphans";
 import { deleteTrashEntries, restoreTrashEntry, scanTrash } from "./cleanupTrash";
 
-export type OrphanErrorSource =
+export type CleanupErrorSource =
   | { key: Key; params?: Record<string, string | number> }
   | { error: unknown }
-  | { prefix: string; inner: OrphanErrorSource }
-  | { parts: OrphanErrorSource[] };
+  | { prefix: string; inner: CleanupErrorSource }
+  | { parts: CleanupErrorSource[] }
+  | { kind: "trash-batch"; prepare: CleanupErrorSource[]; execute: CleanupErrorSource[] };
 
-function renderOrphanError(source: OrphanErrorSource | null): string | null {
+export type OrphanErrorSource = CleanupErrorSource;
+
+function renderCleanupError(source: CleanupErrorSource | null): string | null {
   if (source === null) return null;
   if ("key" in source) return t(source.key, source.params);
   if ("error" in source) return formatError(source.error);
   if ("prefix" in source) {
-    const inner = renderOrphanError(source.inner);
+    const inner = renderCleanupError(source.inner);
     return inner !== null ? `${source.prefix}${inner}` : null;
   }
-  return combineErrors(source.parts.map(renderOrphanError));
+  if ("kind" in source) {
+    const prepare = source.prepare
+      .map(renderCleanupError)
+      .filter((message): message is string => message !== null);
+    const execute = source.execute
+      .map(renderCleanupError)
+      .filter((message): message is string => message !== null);
+    return formatTrashErrors(prepare, execute);
+  }
+  return combineErrors(source.parts.map(renderCleanupError));
+}
+
+export function combineErrorSources(
+  sources: readonly (CleanupErrorSource | null)[],
+): CleanupErrorSource | null {
+  const present = sources.filter((source): source is CleanupErrorSource => source !== null);
+  if (present.length === 0) return null;
+  if (present.length === 1) return present[0] ?? null;
+  return { parts: present };
 }
 
 /** cache-key für die dauerhaft ignorierten toten library-pfade */
@@ -50,13 +71,13 @@ export const useCleanupStore = defineStore("cleanup", {
     /** spielnamen je orphan-pfad aus steams localconfig (kosmetik; fehlt der
      *  name, zeigt die view die app-id). */
     orphanNames: {} as Record<string, string>,
-    /** spielstands-hinweis je compatdata-orphan-pfad (F9; fehlend = unbekannt). */
+    /** spielstands-hinweis je compatdata-orphan-pfad (fehlend = unbekannt). */
     orphanSaveHints: {} as Record<string, OrphanSaveHint>,
     /** prefixes von steam-eigenen paketen (proton-builtins, runtimes): nur
      *  gemeldet (zahl + größe), nie als löschkandidaten angeboten. */
     steamOwnedPrefixes: [] as SteamOwnedPrefix[],
     /** liegengebliebene claim-verzeichnisse aus abgebrochenen löschungen.
-     *  werden nur gemeldet, nie als löschkandidaten angeboten (INV-2). */
+     *  werden nur gemeldet, nie als löschkandidaten angeboten. */
     incompleteDeletions: [] as IncompleteDeletion[],
     /** claim-parent, die nicht gelesen werden konnten. Eine leere Claim-Liste
      *  ist mit diesem Zustand kein vollständiger Scan. */
@@ -66,7 +87,7 @@ export const useCleanupStore = defineStore("cleanup", {
     deleting: new Set<string>(),
     restoring: new Set<string>(),
     _orphanErrorSource: null as OrphanErrorSource | null,
-    trashError: null as string | null,
+    _trashErrorSource: null as CleanupErrorSource | null,
     blockedBySkipped: false,
     pathMissingLibs: [] as string[],
     /** vom nutzer dauerhaft ignorierte, nicht existierende library-pfade.
@@ -88,16 +109,18 @@ export const useCleanupStore = defineStore("cleanup", {
     _orphanScanErrorSource: null as OrphanErrorSource | null,
     /** fehler des letzten papierkorb-scans. ein löschversuch fällt darauf
      *  zurück statt auf null, sonst verschwände „nicht lesbar“ nach einem
-     *  abgebrochenen dialog (INV-2). */
-    _trashScanError: null as string | null,
+     *  abgebrochenen dialog. */
+    _trashScanErrorSource: null as CleanupErrorSource | null,
     _orphanScanGeneration: 0,
     _trashScanGeneration: 0,
   }),
   getters: {
     compatdataOrphans: (s) => s.orphans.filter((o) => o.type === "compatdata"),
     shadercacheOrphans: (s) => s.orphans.filter((o) => o.type === "shadercache"),
-    orphanError: (s): string | null => renderOrphanError(s._orphanErrorSource),
-    _orphanScanError: (s): string | null => renderOrphanError(s._orphanScanErrorSource),
+    orphanError: (s): string | null => renderCleanupError(s._orphanErrorSource),
+    _orphanScanError: (s): string | null => renderCleanupError(s._orphanScanErrorSource),
+    trashError: (s): string | null => renderCleanupError(s._trashErrorSource),
+    _trashScanError: (s): string | null => renderCleanupError(s._trashScanErrorSource),
     incompleteDeletionsError: (s) =>
       s.incompleteDeletionsUnreadable.length > 0
         ? t("errors.incompleteDeletionsUnreadable", {
@@ -105,7 +128,7 @@ export const useCleanupStore = defineStore("cleanup", {
           })
         : null,
     // Der Detailwert kommt als kanonischer Code aus dem Core; ein unbekannter
-    // Rohtext faellt weg (V1), die Klassifikation bleibt sichtbar.
+    // Rohtext faellt weg, die Klassifikation bleibt sichtbar.
     error(s): string | null {
       const shortcutDetail = formatDetail(s.shortcutUnreadableDetail ?? undefined);
       const shortcutError = s.shortcutUnreadable
@@ -124,10 +147,10 @@ export const useCleanupStore = defineStore("cleanup", {
           s.incompleteDeletionsUnreadable.length > 0 &&
           orphan === this.incompleteDeletionsError) ||
           (src.key === "cleanup.incompleteDeletionsTitle" && s.incompleteDeletions.length > 0));
-      return combineErrors([duplicatesClaimKey ? null : orphan, shortcutError, s.trashError]);
+      return combineErrors([duplicatesClaimKey ? null : orphan, shortcutError, this.trashError]);
     },
     /** Alle Bereichssperren kommen einmal aus `cleanupBlockedFlags`; sonst
-     *  widersprechen sich Coverage und Löschdialog (P2-3, FR-4). */
+     *  widersprechen sich Coverage und Löschdialog. */
     blockedFlags(s): CleanupBlockedFlags {
       return cleanupBlockedFlags({
         orphanScanError: this._orphanScanError,
@@ -137,7 +160,7 @@ export const useCleanupStore = defineStore("cleanup", {
         shortcutUnreadable: s.shortcutUnreadable,
         orphanUnreadable: s.orphanUnreadable,
         incompleteDeletions: s.incompleteDeletions,
-        trashScanError: s._trashScanError,
+        trashScanError: this._trashScanError,
         trashUnknown: s.trashUnknown,
         trashLibraries: s.trashLibraries,
       });
@@ -151,11 +174,11 @@ export const useCleanupStore = defineStore("cleanup", {
     trashUnavailable(): boolean {
       return this.blockedFlags.trash;
     },
-    /** Sprachunabhängiger Sperrfakt des Papierkorbs (FR-1). */
+    /** Sprachunabhängiger Sperrfakt des Papierkorbs. */
     trashDeleteBlocked(): boolean {
       return this.blockedFlags.trashDelete;
     },
-    /** dreiwertiger cleanup-abdeckungszustand für panel und support-bericht (INV-2). */
+    /** dreiwertiger cleanup-abdeckungszustand für panel und support-bericht. */
     coverageState(): CleanupCoverageState {
       if (this.blockedFlags.any) return "blocked";
       return this.orphanScanCompleted && this.trashScanCompleted ? "complete" : "unchecked";
@@ -173,8 +196,8 @@ export const useCleanupStore = defineStore("cleanup", {
       this._orphanErrorSource = message;
     },
 
-    setTrashError(message: string | null) {
-      this.trashError = message;
+    setTrashError(source: CleanupErrorSource | null) {
+      this._trashErrorSource = source;
     },
 
     setOrphanScanError(message: OrphanErrorSource) {
@@ -182,9 +205,9 @@ export const useCleanupStore = defineStore("cleanup", {
       this._orphanErrorSource = message;
     },
 
-    setTrashScanError(message: string) {
-      this._trashScanError = message;
-      this.setTrashError(message);
+    setTrashScanError(source: CleanupErrorSource) {
+      this._trashScanErrorSource = source;
+      this.setTrashError(source);
     },
 
     clearOrphanState() {
@@ -212,8 +235,8 @@ export const useCleanupStore = defineStore("cleanup", {
       this.trashLibraries = [];
       this.trashScanning = false;
       this.trashScanCompleted = false;
-      this.trashError = null;
-      this._trashScanError = null;
+      this._trashErrorSource = null;
+      this._trashScanErrorSource = null;
     },
 
     resetForLibraryScan() {

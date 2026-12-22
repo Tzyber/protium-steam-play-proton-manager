@@ -1,5 +1,5 @@
-// F5 Trash-Restore: legt ein gelöschtes Prefix aus `.protium-trash` zurück
-// nach `compatdata/<appId>` (Auflagen D-1..D-3).
+// Trash-Restore: legt ein gelöschtes Prefix aus `.protium-trash` zurück
+// nach `compatdata/<appId>`.
 
 use serde::{Deserialize, Serialize};
 use std::ffi::OsStr;
@@ -85,7 +85,7 @@ fn authorize_restore_library(
         ));
     }
 
-    // S-07: Live-Abgleich gegen libraryfolders.vdf.
+    // Live-Abgleich gegen libraryfolders.vdf.
     let verified_libs =
         crate::commands::delete_inspect::read_verified_libraries(&snapshot.steam_root)?;
     if !verified_libs.iter().any(|entry| entry == &canonical_lib) {
@@ -160,10 +160,10 @@ fn restore_trash_entry_inner_with_hooks(
     before_second_steam_check: &mut dyn FnMut(),
     sync_fn: &mut dyn FnMut(RawFd) -> io::Result<()>,
 ) -> Result<RestoreTrashResult, errcode::AppError> {
-    // D-1: erster fail-closed Steam-Check vor jeder Dateisystem-Prüfung.
+    // erster fail-closed Steam-Check vor jeder Dateisystem-Prüfung.
     check_steam_stopped(&is_steam_running_fn)?;
 
-    // D-2: Eintragsnamen streng validieren und Library autorisieren, bevor irgendein Verzeichnis entsteht.
+    // Eintragsnamen streng validieren und Library autorisieren, bevor irgendein Verzeichnis entsteht.
     let (app_id, app_id_str) = parse_restorable_trash_entry_name(entry_name)?;
     let canonical_lib = authorize_restore_library(snapshot, library)?;
 
@@ -171,7 +171,7 @@ fn restore_trash_entry_inner_with_hooks(
     let steamapps_fd = crate::commands::fd::open_steamapps_fd(library_fd.as_raw_fd())
         .map_err(|error| map_dir_io_error("cannot open steamapps", error, errcode::code_for_io))?;
 
-    // D-2: .protium-trash niemals anlegen; Quelle vor compatdata-Anlage als reales Verzeichnis belegen.
+    // .protium-trash niemals anlegen; Quelle vor compatdata-Anlage als reales Verzeichnis belegen.
     let trash_name = OsStr::new(TRASH_DIR_NAME);
     ensure_existing_dir_entry(steamapps_fd.as_raw_fd(), trash_name, "trash dir")?;
     let trash_fd = crate::commands::fd::open_dir_at(steamapps_fd.as_raw_fd(), trash_name)
@@ -195,11 +195,11 @@ fn restore_trash_entry_inner_with_hooks(
     let compatdata_dir = fs::File::from(compatdata_fd);
 
     before_second_steam_check();
-    // D-1: zweiter fail-closed Steam-Check unmittelbar vor dem atomaren Move.
+    // zweiter fail-closed Steam-Check unmittelbar vor dem atomaren Move.
     check_steam_stopped(&is_steam_running_fn)?;
     ensure_existing_dir_entry(trash_dir.as_raw_fd(), OsStr::new(entry_name), "trash entry")?;
 
-    // D-3: atomarer Move ohne Überschreiben bestehender Prefixe.
+    // atomarer Move ohne Überschreiben bestehender Prefixe.
     crate::commands::fd::renameat2_no_replace(
         &trash_dir,
         OsStr::new(entry_name),
@@ -219,7 +219,7 @@ fn restore_trash_entry_inner_with_hooks(
         ),
     })?;
 
-    // D-3: nach erfolgreichem Move Ziel- und Quell-Verzeichnis synchronisieren; Fehler -> write-may-have-applied.
+    // nach erfolgreichem Move Ziel- und Quell-Verzeichnis synchronisieren; Fehler -> write-may-have-applied.
     sync_fn(compatdata_dir.as_raw_fd()).map_err(|error| {
         errcode::AppError::with_detail(
             errcode::WRITE_UNCERTAIN,
@@ -256,7 +256,7 @@ pub async fn restore_trash_entry(
     library: String,
     entry_name: String,
 ) -> Result<RestoreTrashResult, errcode::AppError> {
-    // D-1: Snapshot klonen statt einer Wrapper-Prüfung mit Post-Op-Generationscheck.
+    // Snapshot klonen statt einer Wrapper-Prüfung mit Post-Op-Generationscheck.
     let state = state.inner().clone();
     spawn_blocking_io(move || {
         let snapshot = state.current()?;

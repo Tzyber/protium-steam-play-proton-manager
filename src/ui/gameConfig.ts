@@ -1,4 +1,4 @@
-// Reine Ableitungen des GameDetailDrawers (R-05): Text-, Options- und
+// Reine Ableitungen des GameDetailDrawers: Text-, Options- und
 // Thema-Bildung ohne refs, Stores oder Mutationen, damit sie einzeln prüfbar
 // bleiben. Der Drawer bindet sie über `computed(() => fn(...))` an seine
 // reaktiven Quellen.

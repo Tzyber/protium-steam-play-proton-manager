@@ -1,11 +1,11 @@
-// Pfad-Layout der Steam-Dateien und die VDF-Schlüssel der Compat-Zuordnung
-// (FR-1): reine Konstruktoren, keine IO, keine Validierung. Die elf
-// Produktionsdateien joinen ihre Steam-Pfade nur noch hier (FR-2).
+// Pfad-Layout der Steam-Dateien und die VDF-Schlüssel der Compat-Zuordnung:
+// reine Konstruktoren, keine IO, keine Validierung. Die elf
+// Produktionsdateien joinen ihre Steam-Pfade nur noch hier.
 //
 // Nicht hier: `compatdata` und `shadercache`. Beide werden ausschließlich als
 // `OsStr` an die gebundene fd-Kette gegeben (prefix.rs, compat_auth.rs,
 // delete_usage.rs); den Papierkorb-Pfad für Schreibzugriffe baut die gebundene
-// fd-Kette in `delete_ops.rs`, während `delete_inspect.rs` (`S-07`) gegen
+// fd-Kette in `delete_ops.rs`, während `delete_inspect.rs` gegen
 // `trash_dir` abgleicht. Nur der Name des Papierkorbs steht hier, weil Listing,
 // Inspektion und Löschpfad ihn teilen.
 
@@ -74,7 +74,7 @@ pub(super) fn trash_dir(root: &Path) -> PathBuf {
 //
 // Beide Steam-Layouts (das klassische `InstallConfigStore`-Dokument und ein
 // flaches `Software`-Dokument) tragen dieselben Schlüssel; sie stehen deshalb
-// genau einmal hier (FR-4).
+// genau einmal hier.
 
 pub(crate) const INSTALL_CONFIG_STORE: &str = "InstallConfigStore";
 pub(crate) const SOFTWARE: &str = "Software";
@@ -108,9 +108,9 @@ pub(super) fn compat_tool_mapping_path(app_id: &str) -> Vec<&str> {
     path
 }
 
-/// Fester Schlüssel des globalen Proton-Standards (Auflage B-1): eigener,
+/// Fester Schlüssel des globalen Proton-Standards: eigener,
 /// parameterloser Konstruktor, damit `"0"` nirgends als AppID durch den
-/// App-Schreibpfad läuft. Auch der Backup-Lesepfad (F2) trennt `"0"` über
+/// App-Schreibpfad läuft. Auch der Backup-Lesepfad trennt `"0"` über
 /// diese Konstante von AppIDs.
 pub(crate) const GLOBAL_DEFAULT_COMPAT_TOOL_KEY: &str = "0";
 
@@ -121,9 +121,9 @@ pub(super) fn global_default_compat_tool_mapping_path() -> Vec<&'static str> {
     path
 }
 
-/// Lese-Seite (F2, Backup-Restore): erkennt den Schlüssel des globalen
+/// Lese-Seite für Backup-Restore: erkennt den Schlüssel des globalen
 /// Standards, ohne dass andere Dateien die Konstante kennen. Der Schreibpfad
-/// bleibt beim parameterlosen Konstruktor (Auflage B-1).
+/// bleibt beim parameterlosen Konstruktor.
 pub(crate) fn is_global_default_compat_tool_key(key: &str) -> bool {
     key == GLOBAL_DEFAULT_COMPAT_TOOL_KEY
 }

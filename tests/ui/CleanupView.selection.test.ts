@@ -287,7 +287,7 @@ describe("CleanupView incomplete deletions", () => {
     expect(selectAll.attributes("aria-pressed")).toBe("false");
   });
 
-  // P5/G3: beide panels teilen sich einen knopf-text ("alle auswählen"). dieser
+  // beide panels teilen sich einen knopf-text ("alle auswählen"). dieser
   // test isoliert die bindung, damit ein vertauschtes @select-all auffällt: nur
   // die shader-zeile darf gepresst werden, die prefix-zeile nicht.
   it("alle auswählen im shader-tab drückt nur shader-zeilen, keine prefixe", async () => {

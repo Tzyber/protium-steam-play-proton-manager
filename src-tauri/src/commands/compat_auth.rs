@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 
 use crate::commands::manifest::{is_app_installed_in_steamapps_fd, ManifestReadError};
 
-/// Zeitpunkte der Compat-Tool-Autoritätsleseketten (r-11). Die Stufen waren
+/// Zeitpunkte der Compat-Tool-Autoritätsleseketten. Die Stufen waren
 /// zuvor magische `u8`-Literale (1 bis 4) am gemeinsamen Hook-Kanal; als Enum
 /// sind sie benannt und vollständig (Muster wie `DeleteReadStage` in
 /// `delete_inspect` bzw. `PrefixReadStage` in `prefix`).
@@ -79,7 +79,7 @@ fn parse_compat_tool_vdf(text: &str) -> Result<Option<String>, errcode::AppError
         None => return Ok(None),
     };
     let entries = vdf_patch::scan_entries(&tokens, compat_tools.0, compat_tools.1)?;
-    // F-03: das slice-pattern bindet genau einen eintrag und lehnt 0 oder
+    // das slice-pattern bindet genau einen eintrag und lehnt 0 oder
     // mehrere im selben zug ab; der fruehere zweite zweig war nach der
     // laengenpruefung unerreichbar und haette bei kuenftigen aenderungen
     // still `Ok(None)` (kein tool) statt eines fehlers geliefert.
@@ -132,7 +132,7 @@ where
 
 /// Interner Name aus `compatibilitytools.d/<tool>/compatibilitytool.vdf`.
 /// Belegte abwesenheit (NotFound) ist `Ok(None)`; jeder andere lese- oder
-/// parsefehler ist `Err` mit code (FR-8): ein fehler darf nicht als
+/// parsefehler ist `Err` mit code: ein fehler darf nicht als
 /// abwesenheit erscheinen.
 pub(super) fn read_compat_tool_internal_name(
     steam_root_fd: &OwnedFd,
@@ -226,9 +226,9 @@ where
         // nicht kippen: unlesbare, nicht-UTF8-, übergroße und syntaktisch
         // defekte VDFs werden wie fehlende verlassen. Die Autorität des
         // angefragten Namens bleibt fail-closed, er wird weiterhin nur aus
-        // geparstem Inhalt belegt (S-1). Die skip-entscheidung hängt seit der
+        // geparstem Inhalt belegt. Die skip-entscheidung hängt seit der
         // Fehlersemantik-Umstellung nicht mehr an der Formulierung, sondern am
-        // strukturierten Code (r-15); alle übrigen Fehler schlagen weiter hart
+        // strukturierten Code; alle übrigen Fehler schlagen weiter hart
         // durch. Einzige Erweiterung gegenüber der alten Textmenge: ein
         // gescheitertes `fstat` auf dem bereits geöffneten Deskriptor
         // (unreachable in der Praxis) zählt jetzt ebenfalls zum Skip, was
@@ -246,7 +246,7 @@ where
         };
         // Der Parsefehler eines Kandidaten zählt zu denselben Skip-Fällen: nur
         // dieser Kandidat wird verlassen, die übrigen Tool-Ordner bleiben
-        // prüfbar. Aus unparsbarem Inhalt wird nie autorisiert (S-1).
+        // prüfbar. Aus unparsbarem Inhalt wird nie autorisiert.
         let parsed = match parse_compat_tool_vdf(&text) {
             Ok(parsed) => parsed,
             Err(_) => continue,
@@ -266,7 +266,7 @@ fn read_library_folders_from_root_fd<F>(
 where
     F: FnMut(CompatAuthStage),
 {
-    // r-06: dieselbe Suchreihenfolge, dasselbe Cap und derselbe
+    // dieselbe Suchreihenfolge, dasselbe Cap und derselbe
     // steamapps-Fallback wie die Discovery, geteilt über die eine fd-Kette in
     // `libraryfolders::libraryfolders_contents_from_root_fd`. Der frühere eigene 1-MiB-cap
     // (eine datei zwischen 1 und 16 MiB ließ diese autorisierung sichtbar
@@ -289,9 +289,9 @@ where
 }
 
 /// Kanonisiert eine gelistete Library über dieselbe Härtung wie die Discovery
-/// (FR-2: `libraryfolders::canonical_library` mit sanitize, is_safe_path und
+/// (`libraryfolders::canonical_library` mit sanitize, is_safe_path und
 /// steamapps-Prüfung). `Ok(None)` heißt: die Library autorisiert nichts und
-/// wird wie in der Discovery übersprungen (INV-2), also bei belegter Abwesenheit
+/// wird wie in der Discovery übersprungen, also bei belegter Abwesenheit
 /// und bei einem Strukturschaden der Pfadvalidierung. Ein Leseschaden des
 /// Pfads bleibt hart fail-closed — wie zuvor jeder Nicht-NotFound-Fehler der
 /// Kanonisierung.
@@ -301,7 +301,7 @@ fn canonical_authority_library(path: &Path) -> Result<Option<PathBuf>, errcode::
         Err((crate::commands::scope::LibraryUnavailableReason::ReadFailed, error)) => {
             Err(error.with_context("cannot canonicalize Steam library"))
         }
-        // INV-2: eine library, die die pfad-validierung nicht besteht (etwa
+        // eine library, die die pfad-validierung nicht besteht (etwa
         // `..` oder ein symlink), autorisiert nichts und wird uebersprungen;
         // der aufrufer prueft autoritaet/scope ohnehin erneut.
         Err(_) => Ok(None),
@@ -309,7 +309,7 @@ fn canonical_authority_library(path: &Path) -> Result<Option<PathBuf>, errcode::
 }
 
 /// Bindet einen externen Library-Deskriptor an den vom Aufrufer bereits
-/// kanonisierten Pfad (FR-2). Die Kanonisierung ist Sache des Aufrufers
+/// kanonisierten Pfad. Die Kanonisierung ist Sache des Aufrufers
 /// (`canonical_authority_library` hier, `delete_usage` dort); ein zweiter
 /// Kanonisierungsweg in dieser Funktion wäre eine eigene Haftung ohne
 /// Aufrufer, der sie braucht. `open_bound_root_fd` prüft die Identität
@@ -321,7 +321,7 @@ pub(super) fn open_external_library_fd_with_hook<F>(
 where
     F: FnMut(CompatAuthStage),
 {
-    // r-07: dieselbe stat-open-fstat-kette wie `fd::open_bound_root_fd`; der
+    // dieselbe stat-open-fstat-kette wie `fd::open_bound_root_fd`; der
     // Hook läuft dort genau zwischen Stat und Open, wie zuvor die dritte Stufe.
     open_bound_root_fd(path, &mut || hook(CompatAuthStage::ExternalLibraryBound))
 }
@@ -378,8 +378,8 @@ where
             continue;
         }
         // Eine gelistete, aber nicht gemountete Library belegt keine
-        // Installation: NotFound wird übersprungen und die Suche läuft weiter
-        // (INV-2). Die Auflösung ist die der Discovery-Härtung (FR-2); jeder
+        // Installation: NotFound wird übersprungen und die Suche läuft weiter.
+        // Die Auflösung ist die der Discovery-Härtung; jeder
         // andere Fehler bleibt hart fail-closed, ebenso ein Identitätswechsel
         // der Library.
         let Some(library_canonical) = canonical_authority_library(&library)? else {

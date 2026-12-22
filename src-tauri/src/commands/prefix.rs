@@ -85,13 +85,13 @@ fn open_prefix_folder_with(
     hook: &mut dyn FnMut(PrefixReadStage),
     spawn: &mut SpawnOs<'_>,
 ) -> Result<(), errcode::AppError> {
-    // FR-4: 0 ist in steam reserviert und wird vor jeder IO abgelehnt; die
+    // 0 ist in steam reserviert und wird vor jeder IO abgelehnt; die
     // tauri-deserialisierung hat nicht-zahlen, negative und über u32::MAX
     // liegende werte bereits als InvalidArgs verworfen.
     if app_id == 0 {
         return Err(errcode::AppError::new(errcode::BLOCKED));
     }
-    // S-10: with_authorized_library autorisiert gegen einen Snapshot-Klon, gibt den Lock vor IO/Spawn frei und prueft danach die Generation; Scope-Fehler verlassen diese Grenze nie.
+    // with_authorized_library autorisiert gegen einen Snapshot-Klon, gibt den Lock vor IO/Spawn frei und prueft danach die Generation; Scope-Fehler verlassen diese Grenze nie.
     state
         .with_authorized_library(library, |canonical| {
             Ok(open_authorized_prefix(&canonical, app_id, hook, spawn)
@@ -106,7 +106,7 @@ fn open_authorized_prefix(
     hook: &mut dyn FnMut(PrefixReadStage),
     spawn: &mut SpawnOs<'_>,
 ) -> Result<(), PrefixError> {
-    // r-07: dieselbe stat-open-fstat-kette wie `fd::open_bound_root_fd`; der
+    // dieselbe stat-open-fstat-kette wie `fd::open_bound_root_fd`; der
     // Hook läuft dort zwischen Stat und Open wie zuvor. Randfall-Abweichung
     // gegenüber der Vorversion: ein stat-/open-Fehler der Open-Phase meldet
     // sich als `unreadable`, die Vorversion hätte dort in Einzelfällen
@@ -149,7 +149,7 @@ pub async fn open_prefix_folder(
 ) -> Result<(), errcode::AppError> {
     {
         let state = state.inner().clone();
-        // 3.5: derselbe helfer wie die übrigen commands; der JoinError wird
+        // derselbe helfer wie die übrigen commands; der JoinError wird
         // dort zu `unavailable`, ein fachlicher Fehler bleibt sein eigener Code.
         crate::commands::spawn_blocking_io(move || {
             open_prefix_folder_with(

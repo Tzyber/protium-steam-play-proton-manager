@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { TS_ONLY_ERROR_CODES } from "../support/tsOnlyErrorCodes.js";
 
-// Auflösung über den dateistandort statt über das arbeitsverzeichnis (T-11):
+// Auflösung über den dateistandort statt über das arbeitsverzeichnis:
 // der testlauf darf nicht davon abhängen, aus welchem cwd vitest startet.
 const repo = resolve(import.meta.dirname, "../..");
 

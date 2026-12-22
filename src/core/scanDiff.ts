@@ -1,4 +1,4 @@
-// Reiner Snapshot-Vergleich zwischen zwei lokalen Scans (INV-5: UI-frei).
+// Reiner Snapshot-Vergleich zwischen zwei lokalen Scans (UI-frei).
 // Datenschutz: launchOptions, steamRoot und steamUserId werden nie im Klartext
 // im Cache abgelegt, sondern als domänengetrennte SHA-256-Hex-Hashes.
 
@@ -277,7 +277,7 @@ export async function compareAndPersistScanSnapshot(
   });
 }
 
-/** Ein Cache-Lese-/Schreiblauf für beliebig viele Patches (F3 Bulk): jede
+/** Ein Cache-Lese-/Schreiblauf für beliebig viele Patches (Bulk): jede
  *  Änderung wird auf den zuletzt berechneten Stand angewandt, geschrieben wird
  *  höchstens einmal. Parallele Aufrufe auf demselben Cache werden serialisiert. */
 export async function recordOwnWritesInCache(

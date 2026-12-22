@@ -1,4 +1,4 @@
-// Kanonische Fehlercodes der Rust-Commands (Spec Welle B, Abschnitt 1.3).
+// Kanonische Fehlercodes der Rust-Commands.
 //
 // Der Code ist der Vertrag zur Oberflaeche, das Detail ist fuer Diagnose und
 // Log. Format: "code" oder "code: detail". Die Fehlerklasse leitet die
@@ -156,7 +156,7 @@ impl From<std::io::Error> for AppError {
     }
 }
 
-/// io-regel fuer belegte abwesenheit: `NotFound` ist `NOT_FOUND` (INV-2: nur das
+/// io-regel fuer belegte abwesenheit: `NotFound` ist `NOT_FOUND` (nur das
 /// darf still uebersprungen werden), jeder andere io-fehler `UNREADABLE`.
 pub(crate) fn code_for_io(error: &std::io::Error) -> &'static str {
     if error.kind() == std::io::ErrorKind::NotFound {

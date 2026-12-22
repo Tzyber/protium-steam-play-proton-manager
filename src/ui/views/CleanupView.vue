@@ -67,7 +67,7 @@ function currentTabIsEmpty(): boolean {
 }
 
 /** der EINZIGE ladepfad: mount, fortschritt und ergebnis laufen hier durch,
- *  damit kein zweiter pfad denselben zustand anders setzt (FR-1). */
+ *  damit kein zweiter pfad denselben zustand anders setzt. */
 watch(
   () => [scan.status, scan.scanGeneration, scan.result] as const,
   async ([status, generation, result]) => {
@@ -84,7 +84,7 @@ watch(
     cleanupScanGeneration = generation;
     await refreshCleanupForScan(generation);
     // nicht auf einem leeren tab landen; ein tab, den der nutzer bewusst
-    // gewählt hat und der inhalt hat, bleibt stehen (FR-2).
+    // gewählt hat und der inhalt hat, bleibt stehen.
     if (shadercacheOrphans.value.length || !currentTabIsEmpty()) return;
     if (compatdataOrphans.value.length) tab.value = "prefixes";
     else if (cleanup.trash.length) tab.value = "trash";

@@ -1,5 +1,5 @@
 // Laufzeit-Guards für App-IDs und Rohformen, aus `types.ts` herausgelöst
-// (R-11): `types.ts` beschreibt die Domänenformen, die Prüfungen liegen hier.
+// `types.ts` beschreibt die Domänenformen, die Prüfungen liegen hier.
 
 /** Prüft vor `parseSafeAppId`, ob eine App-ID nur Ziffern enthält. */
 export const NUMERIC_RE = /^\d+$/;
@@ -26,7 +26,7 @@ export const MAX_APP_ID = 4_294_967_295;
 /** Riesige Ziffernfolgen parsen jenseits der JS-Präzision (NAME_MAX erlaubt
  *  254 Ziffern → 1.8e254). solche strings liegen über MAX_APP_ID und werden
  *  schon von der Grenzprüfung abgewiesen; jeder wert ≤ MAX_APP_ID ist ohnehin
- *  ein sicherer Integer, ein eigener `isSafeInteger`-Guard wäre tot (K-14).
+ *  ein sicherer Integer, ein eigener `isSafeInteger`-Guard wäre tot.
  *  null = kein brauchbarer wert. */
 export function parseSafeAppId(str: string): number | null {
   if (!NUMERIC_RE.test(str)) return null;
@@ -57,7 +57,7 @@ export function validNonNegativeInteger(value: unknown): number | null {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
-/** prädikat-form von `validAppId` für `requireArrayOf` (N5a/5.15): die
+/** prädikat-form von `validAppId` für `requireArrayOf`: die
  *  bereichsgrenzen stehen nur in `validAppId`, hier wird nichts kopiert. */
 export function isValidAppId(value: unknown): value is number {
   return validAppId(value) !== null;

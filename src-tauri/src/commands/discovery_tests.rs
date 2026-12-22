@@ -213,7 +213,7 @@ fn fixed_system_compat_root_rejects_symlink_target() {
     assert!(build_fixed_system_compat_root(&raw).is_err());
 }
 
-/// S-11: `$HOME` sowie Vorfahren von `$HOME`, `$APPCACHE` oder `$APPCONFIG`
+/// `$HOME` sowie Vorfahren von `$HOME`, `$APPCACHE` oder `$APPCONFIG`
 /// dürfen in `build_environment_snapshot` nie als Steam-Library autorisiert
 /// werden.
 #[test]

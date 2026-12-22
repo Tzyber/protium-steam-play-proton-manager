@@ -1,4 +1,4 @@
-// Claim-Typen, Claim-Pfad und Rückweg der Lösch-Pipeline (Audit 3.11).
+// Claim-Typen, Claim-Pfad und Rückweg der Lösch-Pipeline.
 
 use std::ffi::OsStr;
 use std::ffi::OsString;
@@ -17,7 +17,7 @@ use crate::commands::fd::{
 };
 
 /// Ein Claim-Versuch endet mit EEXIST, wenn der Zufallsname kollidiert; vier
-/// Versuche deckeln die Schleife (r-11: die Zahl war ein magisches Literal).
+/// Versuche deckeln die Schleife (die Zahl war ein magisches Literal).
 const CLAIM_NAME_ATTEMPTS: u32 = 4;
 
 /// Ergebnis eines erfolgreichen Claims: gebundener Handle und privater Name im
@@ -113,7 +113,7 @@ pub(super) fn claim_delete_target(
 ///
 /// Der Rückweg gilt nur vor begonnener Mutation. Nach einem `remove_dir_all`
 /// ist das Ziel teilweise oder ganz weg; dann bleibt der Claim liegen und der
-/// Aufrufer meldet `write-may-have-applied` (Audit 5.1). Ein `NotFound` beim
+/// Aufrufer meldet `write-may-have-applied`. Ein `NotFound` beim
 /// Remove ist kein Erfolg: das Kind kann mitten im Abbau verschwunden sein oder
 /// eine zweite Instanz hat den Claim zurückbenannt.
 ///
@@ -183,8 +183,7 @@ impl Drop for ClaimRestoreGuard<'_> {
 /// Nach dem Claim: ein Fehlschlag VOR der destruktiven Mutation ist nur dann
 /// harmlos, wenn der Originalname wieder steht. Gelingt der Rückweg nicht,
 /// bleibt der Claim liegen; dann ist der Zustand unsicher und darf nicht als
-/// der ursprüngliche Fehler (etwa „unlesbar, nichts passiert") zurückgehen
-/// (Audit 5.1).
+/// der ursprüngliche Fehler (etwa „unlesbar, nichts passiert") zurückgehen.
 pub(super) fn restore_or_write_uncertain(
     restore: &mut ClaimRestoreGuard<'_>,
     error: errcode::AppError,
@@ -267,7 +266,7 @@ impl DeleteSubdirError {
     }
 }
 
-/// S-05 Vorprüfung vor der ersten Mutation: stellt sicher, dass alle Einträge
+/// Vorprüfung vor der ersten Mutation: stellt sicher, dass alle Einträge
 /// im geclaimten Baum auf demselben Dateisystem (`st_dev`) wie `handle` liegen,
 /// damit ein Bind-Mount vor dem ersten `unlink` fail-closed zurückgerollt wird.
 pub(super) fn verify_claimed_tree_no_crossdev(handle: &fs::File) -> Result<(), errcode::AppError> {
@@ -390,7 +389,7 @@ fn empty_dir_no_crossdev_inner(
     Ok(())
 }
 
-/// S-05: Löscht den geclaimten Baum über offene Verzeichnisdeskriptoren ohne
+/// Löscht den geclaimten Baum über offene Verzeichnisdeskriptoren ohne
 /// `std::fs::remove_dir_all` und bricht bei fremdem `st_dev` ab.
 pub(super) fn remove_claimed_tree_linux(
     claimed: &ClaimedDeleteTarget,

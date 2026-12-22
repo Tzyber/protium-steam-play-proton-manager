@@ -2,8 +2,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// P10a/FR-2: die UI spricht nur über die Composition-Root mit dem Adapter.
-// Auflösung über den dateistandort statt über das arbeitsverzeichnis (T-11).
+// die UI spricht nur über die Composition-Root mit dem Adapter.
+// Auflösung über den dateistandort statt über das arbeitsverzeichnis.
 const repo = resolve(import.meta.dirname, "../..");
 const ADAPTER = "core/adapters/tauri";
 const COMPOSITION_ROOT = "src/ui/ports.ts";

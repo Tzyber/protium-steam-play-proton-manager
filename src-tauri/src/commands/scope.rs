@@ -17,13 +17,13 @@ pub(crate) const MAX_VDF_READ_BYTES: u64 = 16 * 1024 * 1024;
 pub(crate) const MAX_ENVIRONMENT_READ_BYTES: u64 = MAX_VDF_READ_BYTES;
 
 /// feste, backendkanonische Ausnahmen für read-only-Distro-Protonen.
-/// Beliebige Custom-Tool-Wurzeln bleiben ausgeschlossen (G-1.11).
+/// Beliebige Custom-Tool-Wurzeln bleiben ausgeschlossen.
 pub(crate) const SYSTEM_COMPAT_DIRS: [&str; 2] = [
     "/usr/share/steam/compatibilitytools.d",
     "/usr/local/share/steam/compatibilitytools.d",
 ];
 
-/// Die eine Ziffernregel des Backends (2.8/2.10): nicht leer und alle Bytes
+/// Die eine Ziffernregel des Backends: nicht leer und alle Bytes
 /// ASCII-Ziffern. Der Leerstring ist falsch; `all()` allein liesse ihn durch.
 pub(crate) fn is_ascii_digits(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|byte| byte.is_ascii_digit())
@@ -31,7 +31,7 @@ pub(crate) fn is_ascii_digits(s: &str) -> bool {
 
 /// Discovery-Fehler einer gelisteten Library. `path-missing` ist belegte
 /// abwesenheit, `scope-failed`/`read-failed` sind struktur- oder zugriffsschäden
-/// (INV-2: nur der erste fall darf still übersprungen werden).
+/// (nur der erste fall darf still übersprungen werden).
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LibraryUnavailable {
@@ -66,15 +66,15 @@ pub(crate) struct EnvironmentSnapshot {
     pub(crate) app_config_dir: PathBuf,
 }
 
-/// S-03: Welche Inhalte die Webview lesen darf. Nur die Dateien, die
-/// `paths.ts` baut (INV-4); Login-Tokens (`local.vdf`, `ssfn*`), CEF-Cookies
+/// Welche Inhalte die Webview lesen darf. Nur die Dateien, die
+/// `paths.ts` baut; Login-Tokens (`local.vdf`, `ssfn*`), CEF-Cookies
 /// und Logs unter dem Steam-Root bleiben unlesbar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ContentRead {
     Full,
     /// `config.vdf` trägt neben `CompatToolMapping` auch `ConnectCache`.
     CompatToolMappingOnly,
-    /// `loginusers.vdf` trägt Login-Namen; das Frontend braucht nur IDs und `MostRecent` (S-14.1).
+    /// `loginusers.vdf` trägt Login-Namen; das Frontend braucht nur IDs und `MostRecent`.
     LoginUsersMostRecentOnly,
 }
 
@@ -122,7 +122,7 @@ impl EnvironmentSnapshot {
     }
 
     fn to_info(&self) -> EnvironmentInfo {
-        // F-05: die beiden app-wurzeln bleiben snapshot-felder fuer app_roots()
+        // die beiden app-wurzeln bleiben snapshot-felder fuer app_roots()
         // und die App-Ausnahme in authorizes; die App-Commands bauen ihre Pfade
         // ueber app.path(), nicht daraus. Sie liegen nicht im drahtvertrag.
         EnvironmentInfo {
@@ -143,9 +143,9 @@ impl EnvironmentSnapshot {
         }
     }
 
-    /// Environment-Wurzeln (FR-1): Steam-Root, Libraries und die festen
+    /// Environment-Wurzeln: Steam-Root, Libraries und die festen
     /// Distro-Tool-Verzeichnisse. `$APPCACHE`/`$APPCONFIG` gehoeren nicht dazu;
-    /// sie tragen Backups voller `config.vdf`-Kopien und Login-Tokens (6.2/1.14).
+    /// sie tragen Backups voller `config.vdf`-Kopien und Login-Tokens.
     fn roots(&self) -> impl Iterator<Item = &Path> {
         std::iter::once(self.steam_root.as_path())
             .chain(self.libraries.iter().map(PathBuf::as_path))
@@ -269,7 +269,7 @@ impl EnvironmentState {
     ) -> Result<AuthorizedPath, errcode::AppError> {
         sanitize_path(raw, label)?;
         let raw_path = Path::new(raw);
-        // S-09: vor jedem stat/lstat lexikalisch pruefen, sonst leakt der
+        // vor jedem stat/lstat lexikalisch pruefen, sonst leakt der
         // Fehlercode Existenz oder Symlink-Typ beliebiger fremder Pfade.
         if !is_safe_path(raw) || !snapshot.authorizes(raw_path) {
             return Err(errcode::AppError::with_detail(
@@ -337,7 +337,7 @@ impl EnvironmentState {
 
     /// Autorisiert unter geklontem Snapshot, gibt den Mutex vor dem potenziell
     /// langen IO-Walk (`operation`) sofort frei und prüft nach Abschluss die
-    /// Snapshot-Generation (S-10).
+    /// Snapshot-Generation.
     fn run_unlocked_with_snapshot<P, T, Auth, Op>(
         &self,
         authorize: Auth,
@@ -502,8 +502,8 @@ impl EnvironmentState {
 
     /// Der aktuelle Snapshot muss Root und Tool-Ordner noch autorisieren, dann
     /// läuft `operation` unter demselben Mutex. Aufrufer übergeben nur den
-    /// Vorab-Check und den finalen Installations-Rename, nie die Extraktion
-    /// (A-10): so landet kein Rename in einem Root, den ein paralleles `replace`
+    /// Vorab-Check und den finalen Installations-Rename, nie die Extraktion:
+    /// so landet kein Rename in einem Root, den ein paralleles `replace`
     /// gerade ablöst. Pfade statt Generation: jeder Rescan erhöht die
     /// Generation, und ein Rescan ohne Root-Wechsel darf eine laufende
     /// Installation nicht abbrechen.
@@ -565,7 +565,7 @@ impl EnvironmentState {
     }
 
     pub(crate) fn environment_exists(&self, raw: &str) -> Result<bool, errcode::AppError> {
-        // r-16: die existenzangabe stammt aus der autorisierungs-stat; ein
+        // die existenzangabe stammt aus der autorisierungs-stat; ein
         // zweites stat des roheingabepfads würde genau das fenster wieder
         // öffnen, das die autorisierung schließt
         self.with_authorized_path(raw, "exists", true, |authorized| Ok(authorized.exists))
@@ -637,7 +637,7 @@ fn require_snapshot(
 ///
 /// Abgebrochen wird, sobald eine Komponente fehlt oder nicht durchquerbar ist
 /// (`NotFound`/`NotADirectory`): tiefer liegende Komponenten gibt es dann nicht,
-/// und den echten Grund meldet das Anlegen (F-04: `prepare_app_dir`).
+/// und den echten Grund meldet das Anlegen (`prepare_app_dir`).
 pub(super) fn reject_symlink_components(
     path: &Path,
     include_leaf: bool,
@@ -662,8 +662,8 @@ pub(super) fn reject_symlink_components(
             Ok(_) => {}
             // Ein fehlender Pfad und ein Nicht-Verzeichnis als Vorfahr koennen
             // kein Symlink sein; tiefer liegende Komponenten existieren dann
-            // nicht. Den echten Grund meldet das Anlegen (F-04:
-            // `prepare_app_dir`): `unavailable`, nicht die io-regel
+            // nicht. Den echten Grund meldet das Anlegen
+            // (`prepare_app_dir`): `unavailable`, nicht die io-regel
             // `unreadable`/`not-found`.
             Err(error)
                 if matches!(
@@ -696,7 +696,7 @@ impl LibraryUnavailableReason {
 /// Legt App-Verzeichnisse mit `0700` an; fehlende Elternverzeichnisse
 /// erhalten ebenfalls `0700`. Der Default-Modus (`create_dir_all`) folgt dem
 /// umask und gibt einem zweiten lokalen Account Einblick in Logs, Backups und
-/// Cache-Metadaten (audit 2026-10-20, 6.1).
+/// Cache-Metadaten.
 pub(crate) fn create_private_dir_all(path: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;
     fs::DirBuilder::new()
@@ -705,7 +705,7 @@ pub(crate) fn create_private_dir_all(path: &Path) -> std::io::Result<()> {
         .create(path)
 }
 
-/// FR-1/R9: die einzige Stelle, die den privaten Modus berechnet. Gruppen- und
+/// die einzige Stelle, die den privaten Modus berechnet. Gruppen- und
 /// Andere-Rechte sowie Spezialbits (setuid, setgid, sticky) fallen weg;
 /// Besitzerrechte werden nie geweitet (`0o500` bleibt `0o500`, `0o700` bleibt
 /// `0o700`). Reine Funktion ohne I/O, damit Deskriptorweg, Pfad-Fallback und der
@@ -739,7 +739,7 @@ fn restrict_dir_to_owner_by_path(path: &Path) {
 ///
 /// Der Linux-Deskriptorweg beseitigt zwei Dinge: das Folgen eines Blatt-Symlinks
 /// (das `chmod` traefe sonst das Ziel dahinter) und das Fenster zwischen `lstat`
-/// und `chmod` am Blatt selbst (R3).
+/// und `chmod` am Blatt selbst.
 ///
 /// Was er NICHT beseitigt: die Elternkomponenten werden in BEIDEN Zweigen
 /// pfadbasiert aufgeloest, dort bleibt das TOCTOU-Restfenster. Wird ein
@@ -785,7 +785,7 @@ pub(crate) fn ensure_private_dir(path: &Path) -> std::io::Result<()> {
 /// Pfad muss echt unterhalb des uebergebenen `app_root` liegen; der Root selbst
 /// wird abgelehnt. Die Zugehoerigkeitspruefung ist noetig, weil das Verengen
 /// sonst auch ein fremdes Verzeichnis (`/home`, `/tmp/...`, als root
-/// systemweit) träfe (R2).
+/// systemweit) träfe.
 ///
 /// `app_root` selbst laeuft nicht separat durch `reject_symlink_components`
 /// (nur `is_safe_path` nach der Kanonisierung): liegt `path` bereits auf dem
@@ -801,7 +801,7 @@ pub(crate) fn ensure_private_dir(path: &Path) -> std::io::Result<()> {
 /// `NotADirectory`) bricht `reject_symlink_components` die Komponentenpruefung
 /// ab; der Abbruch endet jetzt beim Anlegen als `unavailable` statt vorher als
 /// `unreadable` aus der Komponentenpruefung. Diese Vertragsaenderung ist bewusst
-/// und mit dem F-04-Test gepinnt.
+/// und per Test gepinnt.
 pub(crate) fn prepare_app_dir(
     path: &Path,
     app_root: &Path,
@@ -870,10 +870,10 @@ pub(crate) fn prepare_app_dir(
             format!("{label}: outside app root: {path:?}"),
         ));
     }
-    // F-04: ein fehlgeschlagenes anlegen ist kein lesevorgang; `code_for_io`
+    // ein fehlgeschlagenes anlegen ist kein lesevorgang; `code_for_io`
     // (not-found/unreadable) beschreibt hier die falsche ursache (rechte/ro).
     //
-    // Restrisiko "R11-TOCTOU": im Wettlauf (Komponente zwischen Pruefung und
+    // Restrisiko TOCTOU: im Wettlauf (Komponente zwischen Pruefung und
     // mkdir/chmod ausgetauscht) kann hier ein Pfad ausserhalb des Roots
     // entstehen. Ebenso kann ein Elternpfad zwischen der zweiten
     // Descendant-Pruefung und dem chmod getauscht werden; dann verengt
@@ -943,7 +943,7 @@ pub async fn discover_steam_environment(
         )
     })?;
     // discovery macht blocking io (canonicalize, libraryfolders, app-dirs):
-    // spawn_blocking, sonst friert der main-thread beim start ein (C1-muster).
+    // spawn_blocking, sonst friert der main-thread beim start ein.
     // replace und current nehmen denselben std-Mutex und laufen deshalb
     // ebenfalls im blocking-pool, nicht auf einem Tokio-Worker.
     // Der Snapshot-Aufbau lebt in `discovery`; den Pfad nennt der Aufruf, es
@@ -961,7 +961,7 @@ pub async fn discover_steam_environment(
     .await
 }
 
-/// der einzige trennschnitt am letzten "/steamapps/" (FR-3): library davor,
+/// der einzige trennschnitt am letzten "/steamapps/": library davor,
 /// alles dahinter. `rfind` ist sicher, weil das folgende muster-check die echte
 /// anwendung garantiert.
 pub(super) fn split_after_steamapps(canon_str: &str) -> Result<(&str, &str), errcode::AppError> {
@@ -987,7 +987,7 @@ pub(super) fn suffix_after_steamapps(canon_str: &str) -> Result<&str, errcode::A
 /// bleibt an den stellen (orphan: '/', trash: '_' nach marker/timestamp-parse,
 /// unterschiedliche fehlermeldungen). die appId-regel (ascii-digits, nicht
 /// leer) haelt allein `parse_app_id`; ein vorgelagerter guard waere dieselbe
-/// bedingung mit demselben text ein zweites mal (2.9).
+/// bedingung mit demselben text ein zweites mal.
 pub(super) fn parse_compat_id<'a>(
     pair: (&'a str, &'a str),
 ) -> Result<(&'a str, &'a str), errcode::AppError> {

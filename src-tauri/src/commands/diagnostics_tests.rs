@@ -18,7 +18,7 @@ fn test_append_log_entry() {
     let _ = fs::remove_dir_all(&root);
 }
 
-/// Audit 2026-10-20, 6.1: Logdatei 0600, Logverzeichnis 0700; Bestand wird
+/// Logdatei 0600, Logverzeichnis 0700; Bestand wird
 /// beim Append nachgezogen.
 #[cfg(unix)]
 #[test]
@@ -50,7 +50,7 @@ fn logdatei_und_verzeichnis_sind_privat() {
     let _ = fs::remove_dir_all(&root);
 }
 
-/// FR-2/R9: der log-helfer nutzt dieselbe modusregel. Geprueft wird direkt am
+/// der log-helfer nutzt dieselbe modusregel. Geprueft wird direkt am
 /// offenen Append-Handle: die setuid-Integration (04600/04644) deckt den
 /// Helfer nicht ab, weil der Kernel setuid beim Schreiben loescht.
 #[cfg(unix)]
@@ -73,7 +73,7 @@ fn restrict_log_file_to_owner_entfernt_spezialbits() {
     let _ = fs::remove_dir_all(&root);
 }
 
-/// FR-2/R9: die Integration zieht einen Bestand mit Spezialbits auf `0600`.
+/// die Integration zieht einen Bestand mit Spezialbits auf `0600`.
 #[cfg(unix)]
 #[test]
 fn logdatei_verliert_spezialbits_beim_append() {
@@ -116,7 +116,7 @@ fn logdatei_mit_setuid_ist_nach_append_privat() {
     }
 }
 
-/// R10-Pin: `write_log_line` legt `log_dir` ueber `ensure_private_dir` an; eine
+/// `write_log_line` legt `log_dir` ueber `ensure_private_dir` an; eine
 /// Datei als `log_dir` scheitert deshalb beim Anlegen als `unavailable`.
 #[test]
 fn append_mit_datei_als_log_dir_ist_unavailable() {
@@ -130,7 +130,7 @@ fn append_mit_datei_als_log_dir_ist_unavailable() {
     let _ = fs::remove_dir_all(&root);
 }
 
-/// R10-Pin: `read_log_tail_from_dir` legt nichts an. Eine Datei als `log_dir`
+/// `read_log_tail_from_dir` legt nichts an. Eine Datei als `log_dir`
 /// bleibt deshalb `unreadable` (ENOTDIR beim stat), nicht `unavailable`.
 #[test]
 fn log_tail_mit_datei_als_log_dir_ist_unreadable() {
@@ -469,7 +469,7 @@ fn unbekanntes_level_wird_info_und_nachricht_gekuerzt() {
     let _ = fs::remove_dir_all(&root);
 }
 
-/// S-13: Alle C0-/DEL-/C1-Steuerzeichen werden einheitlich durch `' '` ersetzt,
+/// Alle C0-/DEL-/C1-Steuerzeichen werden einheitlich durch `' '` ersetzt,
 /// damit Log-Injection (CR/ANSI/NEL) unterbleibt und `MAX_LOG_MESSAGE_CHARS` gilt.
 #[test]
 fn clean_log_message_ersetzt_alle_steuerzeichen_und_haelt_limit() {
@@ -488,7 +488,7 @@ fn clean_log_message_ersetzt_alle_steuerzeichen_und_haelt_limit() {
     );
 }
 
-/// S-13: Externe Library-Wurzeln werden an Segmentgrenzen zu `<library>`
+/// Externe Library-Wurzeln werden an Segmentgrenzen zu `<library>`
 /// maskiert (längster Präfix zuerst); `$HOME`-Libraries bleiben `~/...`.
 #[test]
 fn redact_log_text_maskiert_externe_library_wurzeln_an_segmentgrenzen() {
@@ -550,7 +550,7 @@ fn redact_log_text_maskiert_externe_library_wurzeln_an_segmentgrenzen() {
     assert!(!media_without_user.contains("alice"));
 }
 
-/// S-13: Integrationstest für `append_log_entry_with_roots` belegt einzeiligen
+/// Integrationstest für `append_log_entry_with_roots` belegt einzeiligen
 /// Log-Eintrag ohne CR/ESC und ohne externen Library-Pfad.
 #[test]
 fn append_log_entry_with_roots_schreibt_einzeilig_und_ohne_externe_library() {

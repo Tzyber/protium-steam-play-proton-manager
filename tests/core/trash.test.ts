@@ -79,7 +79,7 @@ describe("findTrashEntries", () => {
 
     expect(r.entries).toHaveLength(0);
     expect(r.unreadable).toEqual(["/lib"]);
-    // V1: die statuszeile traegt den kanonischen code, nicht den rohtext
+    // die statuszeile traegt den kanonischen code, nicht den rohtext
     expect(r.libraries[0]?.error).toBe("unreadable");
   });
 

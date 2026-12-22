@@ -307,7 +307,7 @@ fn dir_size_begrenzt_die_walk_tiefe_fail_closed() {
     );
 }
 
-/// 6.8: der walk zählt jeden eintrag (datei, verzeichnis, symlink) und bricht
+/// der walk zählt jeden eintrag (datei, verzeichnis, symlink) und bricht
 /// am cap ab. Der kleine cap ersetzt 100 000 fixture-einträge; die produktion
 /// nutzt `limits::MAX_ENTRIES`.
 #[test]
@@ -340,7 +340,7 @@ fn dir_size_bricht_am_eintrags_cap_ab() {
     assert!(detail.contains("walk entries"), "{capped:?}");
 }
 
-/// 6.8: der kleine cap der tests ist kein produktionsstand. Die produktion
+/// der kleine cap der tests ist kein produktionsstand. Die produktion
 /// reicht `MAX_ENTRIES` an den walk durch; ein `usize::MAX` an dieser stelle
 /// macht jeden eintrags-cap wirkungslos und bricht den pin.
 #[test]

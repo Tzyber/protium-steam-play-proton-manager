@@ -1,5 +1,5 @@
-// T-08: die mock-preamble muss vor jedem src-/store-import geladen werden.
-// biome-ignore assist/source/organizeImports: mock-registrierung muss vor den modul-importen laufen (T-08)
+// die mock-preamble muss vor jedem src-/store-import geladen werden.
+// biome-ignore assist/source/organizeImports: mock-registrierung muss vor den modul-importen laufen
 import {
   fakeScanResult,
   listenerCalls,

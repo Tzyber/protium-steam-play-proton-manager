@@ -42,7 +42,7 @@ describe("formatError (B1)", () => {
     expect(formatError("not-an-orphan")).toContain("Not an orphaned entry");
   });
 
-  // P8: ein nicht prüfbarer Steam-Status ist eine Sperre, kein unklarer
+  // ein nicht prüfbarer Steam-Status ist eine Sperre, kein unklarer
   // einzelfall. Der Text muss die Reichweite nennen (Schreiben/Löschen) und
   // die einzige ausnahme (Papierkorb), sonst rätselt die oberfläche.
   it("zeigt den nicht prüfbaren Steam-Status als Sperre (P8)", () => {
@@ -89,7 +89,7 @@ describe("formatError (B1)", () => {
     expect(formatDetail("/etc/passwd ist kaputt")).toBeUndefined();
   });
 
-  // 5.6: bei `incomplete` ist das detail die handlungsanweisung
+  // bei `incomplete` ist das detail die handlungsanweisung
   // (Extraktionsreste, Pfadliste). Es bleibt in der klammer und wird nicht
   // verworfen; andere klassen halten rohtext weiter draußen.
   it("zeigt bei incomplete die Detailklammer", () => {
@@ -121,7 +121,7 @@ describe("formatError (B1)", () => {
     ["unreadable", "unreadable: cannot read /etc/passwd", "errors.kinds.unreadable"],
     ["not-found", "not-found: /home/dominik/secret", "errors.codes.notFound"],
     // spezifische codes der klasse incomplete tragen diagnostik, keine
-    // handlungsanweisung; ihr detail bleibt draußen (Q-03).
+    // handlungsanweisung; ihr detail bleibt draußen.
     ["size-invalid", "size-invalid: /home/dominik/secret", "errors.codes.sizeInvalid"],
     [
       "manifest-invalid-appid",
@@ -147,7 +147,7 @@ describe("formatError (B1)", () => {
     expect(formatError(incomplete)).toBe("unvollständig");
   });
 
-  // N-3: die absichtsfehler der stores (configStore, protonStore) tragen eigene
+  // die absichtsfehler der stores (configStore, protonStore) tragen eigene
   // codes. ohne code-mapping fielen sie auf "unbekannt" zurück und die ursache
   // war nirgends sichtbar.
   it("zeigt die absichtsfehler der stores mit ihrem gepflegten text", () => {

@@ -1,4 +1,4 @@
-// T-09/N-1: gemeinsame komponenten-stubs der game-detail-drawer-tests.
+// gemeinsame komponenten-stubs der game-detail-drawer-tests.
 // preamble und integrationstest trugen je eigene stubs, inhaltlich divergent
 // (SelectBox: klickliste mit modelValue gegen statisches <select>); ein umbau
 // eines stubs ließ einen der beiden teststränge still scheitern. hier steht

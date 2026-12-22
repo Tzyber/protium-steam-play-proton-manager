@@ -5,7 +5,7 @@ export type ViewId = "library" | "proton" | "cleanup" | "history";
 export type ProtonTabId = "installed" | "releases" | "builtin";
 export type NotificationKind = "error" | "success";
 
-// Timer-handle lebt bewusst außerhalb des reaktiven Zustands (U-16): ein
+// Timer-handle lebt bewusst außerhalb des reaktiven Zustands: ein
 // Timer-Objekt gehört nicht in den Snapshot, und nur eine Stelle schreibt ihn.
 let notificationTimer: ReturnType<typeof setTimeout> | null = null;
 let nextNotificationId = 0;

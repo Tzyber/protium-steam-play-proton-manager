@@ -513,7 +513,7 @@ fn handle_extractor_toctou_vor_rename_meldet_tool_exists_und_schont_sentinel() {
 
 #[test]
 fn installations_rename_synchronisiert_das_zielverzeichnis() {
-    // r-08: der installations-rename braucht nach der mutation ein
+    // der installations-rename braucht nach der mutation ein
     // verzeichnis-fsync auf dem ziel-dirent. der fsync-fehlerpfad ist ohne
     // injektionshaken nicht testbar (prüflücke); dieser statische beleg
     // fällt beim verlust des syncs auf.
@@ -535,7 +535,7 @@ fn first_pass(source: &Path, tag: &str, cap: u64) -> Result<(), errcode::AppErro
     validate_archive_entries(&mut handle, tag, cap, MAX_ENTRIES, &no_cancel).map(|_total| ())
 }
 
-/// 6.9: die freier-platz-regel ist rein und braucht keinen syscall. Genau so
+/// die freier-platz-regel ist rein und braucht keinen syscall. Genau so
 /// viel platz bleibt erlaubt, ein byte weniger bricht mit `size-limit-exceeded`.
 #[test]
 fn freier_platz_vergleich_lehnt_zu_wenig_platz_ab() {
@@ -547,7 +547,7 @@ fn freier_platz_vergleich_lehnt_zu_wenig_platz_ab() {
     assert!(error.detail.contains("insufficient free space"), "{error}");
 }
 
-/// 6.9: geprüft wird nach der größenvalidierung (der bedarf ist die validierte
+/// geprüft wird nach der größenvalidierung (der bedarf ist die validierte
 /// summe) und vor dem mutierenden zweiten durchgang. Der `statvfs`-syscall
 /// selbst hängt am echten dateisystem und ist hier nicht injizierbar.
 #[test]
@@ -618,7 +618,7 @@ fn tampered_archive(
     FixturePath::new(dir, source)
 }
 
-/// A-02: das ziel eines tar-`Link` ist archivwurzel-relativ. Mit
+/// das ziel eines tar-`Link` ist archivwurzel-relativ. Mit
 /// `path.parent()` als basis galt `../../etc/passwd` aus einem tiefen
 /// link-pfad als „innerhalb" (tiefe 2 − 2 + 2 = 2 > 0); die vorfilterung war
 /// für hardlinks damit wirkungslos.
@@ -641,7 +641,7 @@ fn erster_durchgang_lehnt_hardlink_ausbruch_ab() {
     assert!(error.has_code(errcode::INCOMPLETE), "{error}");
 }
 
-/// Gegenprobe zu A-02: ein hardlink auf ein ziel innerhalb des archivs
+/// Gegenprobe: ein hardlink auf ein ziel innerhalb des archivs
 /// bleibt erlaubt, auch aus einem unterordner.
 #[test]
 fn erster_durchgang_erlaubt_hardlink_auf_archivinternes_ziel() {
@@ -667,7 +667,7 @@ fn erster_durchgang_erlaubt_hardlink_auf_archivinternes_ziel() {
     assert!(result.is_ok(), "{result:?}");
 }
 
-/// a-p1-1-rest: leere einträge zählen gegen das eintrags-cap. genau an der
+/// leere einträge zählen gegen das eintrags-cap. genau an der
 /// grenze installiert, ein eintrag darüber bricht im ersten durchgang ab,
 /// ohne ziel und ohne temp-rest.
 #[test]
@@ -713,7 +713,7 @@ fn eintrags_cap_stoppt_leere_eintraege_vor_dem_entpacken() {
     }
 }
 
-/// A-13: der cap gilt für die summe der angesagten größen. Genau an der
+/// der cap gilt für die summe der angesagten größen. Genau an der
 /// grenze bleibt erlaubt, ein byte darüber nicht.
 #[test]
 fn erster_durchgang_haelt_den_groessen_cap_exakt_ein() {
@@ -747,7 +747,7 @@ fn patch_name(raw: &mut [u8], name: &[u8]) {
     raw[name.len()] = 0;
 }
 
-/// A-13: ein pfad außerhalb der wurzel wird abgewiesen, bevor irgendetwas
+/// ein pfad außerhalb der wurzel wird abgewiesen, bevor irgendetwas
 /// geschrieben wird (erste schranke gegen zip-slip). Der name ist
 /// verschachtelt (`<tag>/../escape`), damit genau die `ParentDir`-klausel in
 /// `archive_entry_path` geprüft wird und nicht schon die wurzelprüfung
@@ -773,7 +773,7 @@ fn erster_durchgang_lehnt_pfad_ausserhalb_der_wurzel_ab() {
     assert!(error.has_code(errcode::INCOMPLETE), "{error}");
 }
 
-/// A-13: ein symlink, dessen ziel aus dem archiv herauszeigt, wird
+/// ein symlink, dessen ziel aus dem archiv herauszeigt, wird
 /// abgewiesen (ziel relativ zum verzeichnis des links).
 #[test]
 fn erster_durchgang_lehnt_symlink_ausbruch_ab() {
@@ -794,7 +794,7 @@ fn erster_durchgang_lehnt_symlink_ausbruch_ab() {
     assert!(error.has_code(errcode::INCOMPLETE), "{error}");
 }
 
-/// Producer 8 (A-04): ein link-eintrag ohne ziel wird mit `incomplete`
+/// ein link-eintrag ohne ziel wird mit `incomplete`
 /// abgewiesen, nicht mit einer rohmeldung.
 #[test]
 fn erster_durchgang_meldet_leeres_linkziel_mit_code() {
@@ -837,7 +837,7 @@ fn with_entry<R>(
     run(&entry)
 }
 
-/// A-02/A-04: `link_target` liefert das ziel eines link-eintrags und meldet
+/// `link_target` liefert das ziel eines link-eintrags und meldet
 /// ein fehlendes ziel mit `incomplete` statt mit einem rohfehler.
 #[test]
 fn link_target_liefert_ziel_und_meldet_fehlendes_ziel() {
@@ -964,7 +964,7 @@ fn validate_entry_type_prueft_art_modus_und_link() {
     assert!(error.detail.contains("unsupported entry type"), "{error}");
 }
 
-/// A-04/8, pin: ein kaputter eintragskopf wird als codiertes `unreadable`
+/// pin: ein kaputter eintragskopf wird als codiertes `unreadable`
 /// gemeldet. Gemessen kommt der fehler aus dem iterator
 /// (`read archive entry: numeric field was not a number …`), weil die
 /// `tar`-kiste das größenfeld schon beim header-lesen prüft. Die prüfsumme
@@ -1027,7 +1027,7 @@ fn assert_payload_header_zero_pax_4096(source: &Path) {
     assert!(saw_payload, "fixture ohne payload.bin");
 }
 
-/// A-P1-1: der cap sieht die pax-größe. verzeichnisgröße 0, datei 4096.
+/// der cap sieht die pax-größe. verzeichnisgröße 0, datei 4096.
 #[test]
 fn erster_durchgang_zaehlt_pax_groesse_gegen_den_cap() {
     let (source, _destination) = pax_size_archive("pax-size-first");
@@ -1040,7 +1040,7 @@ fn erster_durchgang_zaehlt_pax_groesse_gegen_den_cap() {
     assert!(allowed.is_ok(), "{allowed:?}");
 }
 
-/// A-P1-1: der zweite durchgang zählt vor `unpack_in`. über dem cap kommt
+/// der zweite durchgang zählt vor `unpack_in`. über dem cap kommt
 /// `size-limit-exceeded`, nicht ein kurzer read, und die datei bleibt weg.
 #[test]
 fn zweiter_durchgang_lehnt_pax_groesse_vor_dem_entpacken_ab() {
@@ -1086,7 +1086,7 @@ fn assert_no_extract_leftovers(destination: &Path) {
     assert!(leftovers.is_empty(), "temp-rest muss weg sein");
 }
 
-/// a-08: `set_mask(0o022)` zieht gruppen- und weltschreibrechte ab.
+/// `set_mask(0o022)` zieht gruppen- und weltschreibrechte ab.
 /// 0o777 wird 0o755, das verzeichnis mit 0o755 bleibt installierbar.
 #[test]
 fn entpacken_maskiert_weltschreibbares_binary() {
@@ -1128,7 +1128,7 @@ fn entpacken_maskiert_weltschreibbares_binary() {
     );
 }
 
-/// a-08: verzeichnis ohne u+rwx wird im ersten durchgang abgewiesen.
+/// verzeichnis ohne u+rwx wird im ersten durchgang abgewiesen.
 /// nichts wird entpackt, kein `.protium-extract-*`-rest.
 #[test]
 fn erster_durchgang_lehnt_verzeichnis_ohne_0700_ab() {
@@ -1166,7 +1166,7 @@ fn erster_durchgang_lehnt_verzeichnis_ohne_0700_ab() {
     assert_no_extract_leftovers(&destination);
 }
 
-/// Gegenprobe zu a-09: interne links, wie echte builds sie tragen
+/// Gegenprobe: interne links, wie echte builds sie tragen
 /// (datei-link, verzeichnis-link, `../x` im baum, `.`), installieren.
 #[test]
 fn entpacken_installiert_legitime_interne_symlinks() {
@@ -1231,7 +1231,7 @@ fn entpacken_installiert_legitime_interne_symlinks() {
     assert_no_extract_leftovers(&destination);
 }
 
-/// a-09: `a/l -> ..`, `m -> a/l/..` bleibt lexikalisch im baum und zeigt
+/// `a/l -> ..`, `m -> a/l/..` bleibt lexikalisch im baum und zeigt
 /// aufgelöst auf das temp-verzeichnis über `<temp>/<tag>`.
 #[test]
 fn entpacken_lehnt_symlink_kette_aus_dem_baum_ab() {
@@ -1291,7 +1291,7 @@ fn entpacken_lehnt_symlink_kette_aus_dem_baum_ab() {
     assert_no_extract_leftovers(&destination);
 }
 
-/// a-09: ein dangling symlink bleibt lexikalisch im baum, lässt sich aber
+/// ein dangling symlink bleibt lexikalisch im baum, lässt sich aber
 /// nicht auflösen; derselbe code wie beim ausbruch, kein temp-rest.
 #[test]
 fn entpacken_lehnt_dangling_symlink_ab() {

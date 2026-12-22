@@ -109,7 +109,7 @@ describe("App modal background", () => {
   });
 
   it("setzt inert auf die gesamte shell, wenn ein modal aktiv ist", () => {
-    // V2: die sperre wird aus dem zustand abgeleitet, nicht vorab gesetzt.
+    // die sperre wird aus dem zustand abgeleitet, nicht vorab gesetzt.
     // Der Drawer zählt nur, wenn seine Auswahl im Scan auflösbar ist.
     const ui = useUiStore();
     const scan = useScanStore();
@@ -172,7 +172,7 @@ describe("App modal background", () => {
   });
 
   it("verschachtelte dialoge halten die sperre, bis der letzte schliesst (V2)", async () => {
-    // V2: drawer offen + erklär-panel offen. Schliesst das panel, bleibt der
+    // drawer offen + erklär-panel offen. Schliesst das panel, bleibt der
     // hintergrund inert, solange der drawer offen ist.
     mountApp();
     await nextTick();

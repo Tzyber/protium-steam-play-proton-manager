@@ -6,7 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 // ---- sicherheits-validierungen (webview-IPC-grenze) ----
 
 pub(super) fn sanitize_path(p: &str, label: &str) -> Result<(), errcode::AppError> {
-    // r-03: beide ablehnungen sind ort-ablehnungen der IPC-grenze und tragen
+    // beide ablehnungen sind ort-ablehnungen der IPC-grenze und tragen
     // deshalb denselben code wie die uebrigen pfad-prüfungen (blocked-location);
     // das label bleibt im detail.
     if !p.starts_with('/') {
@@ -42,7 +42,7 @@ pub(super) fn is_safe_path(canonical: &str) -> bool {
 /// der symlink_metadata-guard läuft auf dem roh-input VOR canonicalize
 /// canonicalize folgt symlinks, ein guard auf dem gefolgten pfad wäre tot.
 pub(super) fn canonicalize_no_symlink(path: &str) -> Result<PathBuf, errcode::AppError> {
-    // n-01/n-02: io-restfehler tragen die io-regel als code, die
+    // io-restfehler tragen die io-regel als code, die
     // symlink-ablehnung den kanonischen code statt eines rohtextes.
     // Trailing '/' oder Punktsegmente ('.', '..') lassen lstat(path) über ein
     // Symlink-Blatt hinweggehen; std::path::Path::components normalisiert '/.' weg,
@@ -80,7 +80,7 @@ pub(super) fn canonicalize_nearest_ancestor(
     path: &Path,
     label: &str,
 ) -> Result<PathBuf, errcode::AppError> {
-    // n-01-muster: auch dieser pfad endet an der UI-grenze, ein rohtext würde
+    // auch dieser pfad endet an der UI-grenze, ein rohtext würde
     // dort als "unbekannt" erscheinen. ein fehlender vorfahre ist ein
     // nicht verfügbarer ort, kein not-found des ziels.
     let ancestor = next_existing_ancestor(path).ok_or_else(|| {
@@ -115,7 +115,7 @@ pub(super) fn unix_seconds(now: SystemTime) -> Result<u64, errcode::AppError> {
         })
 }
 
-/// Existenzprüfung ohne Symlink-Verfolgung (INV-2): nur ein belegtes NotFound
+/// Existenzprüfung ohne Symlink-Verfolgung: nur ein belegtes NotFound
 /// heisst "nicht vorhanden", jeder andere io-fehler ist ein fehler und keine
 /// abwesenheit. Ein toter Symlink zählt als vorhanden, weil der rename ihn
 /// verdrängen würde.
@@ -189,7 +189,7 @@ mod tests {
 
     // ---- sicherheits-validierung ----
 
-    /// Regression zu n-01/n-02: beide ablehnungen von `canonicalize_no_symlink`
+    /// Regression: beide ablehnungen von `canonicalize_no_symlink`
     /// tragen ihren code am leitfeld, kein rohtext mehr.
     #[cfg(unix)]
     #[test]
@@ -211,7 +211,7 @@ mod tests {
         );
     }
 
-    /// 1.11: der fehlende vorfahre trägt `unavailable` am leitfeld, damit die
+    /// der fehlende vorfahre trägt `unavailable` am leitfeld, damit die
     /// oberfläche den grund kategorisiert statt einen rohtext zu zeigen.
     /// Der fall braucht einen relativen pfad: bei absoluten existiert `/`
     /// immer und ist damit der nächste vorhandene vorfahre.
@@ -254,7 +254,7 @@ mod tests {
         );
     }
 
-    /// FR-1: ein rückwärts laufender uhrwert ist ein fehler, keine 0. Mit 0
+    /// Ein rückwärts laufender uhrwert ist ein fehler, keine 0. Mit 0
     /// stünde jede log-zeile auf dem 1.1.1970.
     #[test]
     fn unix_seconds_vor_der_epoche_meldet_unavailable() {
@@ -300,7 +300,7 @@ mod tests {
         assert!(sanitize_path("/run/media/user/SteamLibrary", "test").is_ok());
     }
 
-    /// FR-2-grenzen: nur `b` selbst und `b` + `/` sperren. `/etcfoo` ist ein
+    /// Grenzen: nur `b` selbst und `b` + `/` sperren. `/etcfoo` ist ein
     /// anderer ort als `/etc` und bleibt deshalb erlaubt; ein präfix-vergleich
     /// ohne trenner würde es fälschlich sperren.
     #[test]
@@ -327,9 +327,9 @@ mod tests {
                 .any(|verboten| body.contains(verboten))
     }
 
-    /// FR-2: der blocklist-vergleich vergleicht ohne allokation. Ein
-    /// `format!("{b}/")` pro eintrag und aufruf (Befund 3.20) prüft dasselbe,
-    /// allokiert aber bei jedem `is_safe_path` (es steht vor jedem write-gate).
+    /// Der blocklist-vergleich vergleicht ohne allokation. Ein
+    /// zusammengesetzter präfix pro eintrag und aufruf prüft dasselbe und
+    /// allokiert bei jedem `is_safe_path` (es steht vor jedem write-gate).
     #[test]
     fn safe_path_vergleicht_ohne_allokation() {
         let production = crate::commands::test_util::production_source(include_str!("path.rs"));
@@ -339,7 +339,7 @@ mod tests {
         );
         assert!(vergleicht_ohne_allokation(body), "is_safe_path: {body}");
 
-        // gegenprobe: der befund 3.20 (`format!` pro eintrag) muss auffallen.
+        // gegenprobe: der zusammengesetzte präfix pro eintrag muss auffallen.
         assert!(!vergleicht_ohne_allokation(
             "blocked.iter().any(|b| canonical == format!(\"{b}/\") || canonical == *b)"
         ));

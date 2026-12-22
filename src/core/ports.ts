@@ -158,7 +158,7 @@ export interface System {
   ): Promise<WriteResult>;
   /** listet <library>/steamapps/.protium-trash über den aktuellen Backend-Snapshot. */
   listTrashEntries(library: string): Promise<TrashListing>;
-  /** stellt ein compatdata-Prefix atomar aus `.protium-trash` wieder her (F5). */
+  /** stellt ein compatdata-Prefix atomar aus `.protium-trash` wieder her. */
   restoreTrashEntry(library: string, entryName: string): Promise<RestoreTrashResult>;
   /** url im system-browser öffnen; erlaubte schemata prüft das backend. */
   openExternal(url: string): Promise<void>;
@@ -170,7 +170,7 @@ export interface System {
   /** Prueft Standard-Spielstandordner in verwaisten Prefixen ohne Dateinamen. */
   inspectOrphanSaves(entries: OrphanSaveRequest[]): Promise<OrphanSaveHint[]>;
   listConfigBackups(): Promise<ConfigBackupEntry[]>;
-  /** Liest die Werte eines Backups typisiert (INV-T): nur Compat-Zuordnungen
+  /** Liest die Werte eines Backups typisiert: nur Compat-Zuordnungen
    *  bzw. Startoptionen; Tokens und Rohdaten bleiben im Backend. */
   readConfigBackupValues(fileName: string): Promise<ConfigBackupValues>;
   openBackupsFolder(): Promise<void>;
@@ -189,14 +189,14 @@ export interface PrepareDeleteRequest {
 }
 
 /** feldtyp von `PendingDeleteInfo.consequences`; kein fremdimport, deshalb nicht
- *  exportiert (K-13). */
+ *  exportiert. */
 interface DeleteConsequence {
   path: string;
   action: "trash" | "permanentDelete";
   description: string;
   affectedAppIds?: number[];
   affectsGlobalDefault?: boolean;
-  /** FR-8: betroffene apps sind unbekannt (tool-VDF war nicht lesbar); legacy
+  /** betroffene apps sind unbekannt (tool-VDF war nicht lesbar); legacy
    *  payloads ohne das feld gelten als `false`. */
   impactUnknown?: boolean;
 }
@@ -263,7 +263,7 @@ export interface Cache {
   set(key: string, value: string): Promise<void>;
 }
 
-/** persistente app-einstellungen als opaker string; das schema liegt in der UI (INV-5). */
+/** persistente app-einstellungen als opaker string; das schema liegt in der UI. */
 export interface Settings {
   load(): Promise<string | null>;
   save(value: string): Promise<void>;

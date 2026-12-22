@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref, shallowRef, watch } from "vue";
 import { formatError } from "../formatError";
 import { compatOptions as buildCompatOptions } from "../gameConfig";
 import { t } from "../i18n";
@@ -15,10 +15,13 @@ const confirm = useConfirmStore();
 const ui = useUiStore();
 const config = useConfigStore();
 
-// F3 Teil 2: globaler Proton-Standard (CompatToolMapping["0"]).
+// globaler Proton-Standard (CompatToolMapping["0"]).
 const defaultSelection = ref("__default__");
 const defaultSaving = ref(false);
-const defaultError = ref<string | null>(null);
+const defaultErrorSource = shallowRef<{ error: unknown } | null>(null);
+const defaultError = computed(() =>
+  defaultErrorSource.value ? formatError(defaultErrorSource.value.error) : null,
+);
 
 const currentDefault = computed(() => scan.result?.defaultCompatTool ?? null);
 const defaultOptions = computed(() => {
@@ -47,7 +50,7 @@ async function saveDefault() {
   const reservation = confirm.reserve();
   if (reservation === null) return;
   const next = defaultSelection.value === "__default__" ? null : defaultSelection.value;
-  defaultError.value = null;
+  defaultErrorSource.value = null;
   const accepted = confirm.ask(
     {
       title: t("proton.defaultConfirmTitle"),
@@ -63,7 +66,7 @@ async function saveDefault() {
           await config.saveGlobalDefaultCompatTool(next);
           ui.showNotification(t("proton.defaultSaved"), "success");
         } catch (e: unknown) {
-          defaultError.value = formatError(e);
+          defaultErrorSource.value = { error: e };
         } finally {
           defaultSaving.value = false;
         }

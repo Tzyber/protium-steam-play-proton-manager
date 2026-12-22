@@ -22,7 +22,7 @@ use crate::commands::write_gate::{
     ExpectedConfigTarget, MAX_CONFIG_VDF_BYTES,
 };
 
-/// Obergrenze für Bulk-Schreibvorgänge in einem Write-Gate-Lauf (F3).
+/// Obergrenze für Bulk-Schreibvorgänge in einem Write-Gate-Lauf.
 pub(super) const MAX_BULK_WRITE_ENTRIES: usize = 500;
 
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -43,7 +43,7 @@ pub struct LaunchOptionsBulkEntry {
 const STEAM_COMPAT_PRIORITY: &str = "250";
 
 /// Steam schreibt für den globalen Standard (`CompatToolMapping["0"]`) die
-/// Priority `"75"`; Spiel-Overrides tragen `"250"` (Auflage B-2).
+/// Priority `"75"`; Spiel-Overrides tragen `"250"`.
 const STEAM_GLOBAL_DEFAULT_PRIORITY: &str = "75";
 
 /// Gedeckelter Eingabewert des Write-Gate-IPC. Der Wert wird gepatcht,
@@ -58,7 +58,7 @@ pub enum WriteResult {
     Unchanged,
 }
 
-/// Der gemeinsame Prolog aller Steam-Schreibpfade (FR-1, F3, 1.9/6.3):
+/// Der gemeinsame Prolog aller Steam-Schreibpfade:
 /// Pfadprüfung, optionale Account-Prüfung, Batch-Cap/Leer-Check, App-IDs,
 /// Duplikatprüfung, Eingabegrößen, Prozess-Vorprüfung, Root-Bindung,
 /// Ziel-Kanonisierung und Write-Gate laufen in genau dieser Reihenfolge.
@@ -105,7 +105,7 @@ where
     } = request;
     sanitize_path(steam_root, "steam root")?;
     // Der Account-Check gilt nur für den Launch-Pfad; `None` heißt: dieser
-    // Pfad hat keinen Account (FR-1, Auflage A-2 / B-3).
+    // Pfad hat keinen Account.
     let expected_target = match account_id {
         Some(id) => {
             if !is_valid_account_id(id) {
@@ -157,8 +157,8 @@ where
     )
 }
 
-/// Schlüsselkette des Apps-Blocks in `localconfig.vdf`; Schreibpfad (FR-1)
-/// und Backup-Lesepfad (F2) teilen sie, damit beide denselben Ort meinen.
+/// Schlüsselkette des Apps-Blocks in `localconfig.vdf`; Schreibpfad
+/// und Backup-Lesepfad teilen sie, damit beide denselben Ort meinen.
 pub(super) const LOCALCONFIG_APPS_PATH: [&str; 5] =
     ["UserLocalConfigStore", "Software", "Valve", "Steam", "Apps"];
 
@@ -200,7 +200,7 @@ fn patch_launch_options_entries(
         if let Some(next) =
             patch_single_launch_options(&patched, entry.app_id, &entry.launch_options)?
         {
-            // F3: Größenlimit in jeder Iteration prüfen statt erst nach 500 Patches.
+            // Größenlimit in jeder Iteration prüfen statt erst nach 500 Patches.
             ensure_size(&next, MAX_CONFIG_VDF_BYTES, "patched config")?;
             patched = Cow::Owned(next);
         }
@@ -223,7 +223,7 @@ fn authorize_compat_tools<'a>(
     if unique_tools.is_empty() {
         return Ok(());
     }
-    // INV-7: die tool-autorität wird am schreibziel gebunden, nicht am
+    // die tool-autorität wird am schreibziel gebunden, nicht am
     // übergebenen root. ein präpariertes root mit eigenem
     // compatibilitytools.d und einem config-symlink aufs echte
     // verzeichnis würde sonst beliebige tool-namen autorisieren,
@@ -241,7 +241,7 @@ fn authorize_compat_tools<'a>(
     Ok(())
 }
 
-/// Auflage B-1: getrennte, getypte Ziele für App-Mapping und globalen Standard.
+/// Getrennte, getypte Ziele für App-Mapping und globalen Standard.
 /// `"0"` ist kein App-Ziel; der globale Pfad hat einen eigenen Konstruktor.
 #[derive(Debug, Clone, Copy)]
 enum CompatMappingTarget {
@@ -307,7 +307,7 @@ fn patch_compat_tool_entries(
     original: &str,
     entries: &[CompatToolBulkEntry],
 ) -> Result<Option<String>, errcode::AppError> {
-    // Auflage A-1: Alle eindeutigen Tools (ohne "default") vor dem ersten Patch
+    // Alle eindeutigen Tools (ohne "default") vor dem ersten Patch
     // und vor der No-op-Prüfung gegen das gebundene Ziel-Root autorisieren.
     authorize_compat_tools(
         target,
@@ -320,7 +320,7 @@ fn patch_compat_tool_entries(
             CompatMappingTarget::App(entry.app_id),
             entry.tool_name.as_deref(),
         )? {
-            // F3: Größenlimit in jeder Iteration prüfen statt erst nach 500 Patches.
+            // Größenlimit in jeder Iteration prüfen statt erst nach 500 Patches.
             ensure_size(&next, MAX_CONFIG_VDF_BYTES, "patched config")?;
             patched = Cow::Owned(next);
         }
@@ -444,7 +444,7 @@ where
     })
 }
 
-/// F3 Teil 2 (Auflagen B-1/B-2): schreibt oder entfernt ausschließlich den
+/// Schreibt oder entfernt ausschließlich den
 /// globalen Standard `CompatToolMapping["0"]` mit Priority `"75"`. App-Mappings
 /// und `scope::parse_app_id("0")` bleiben unberührt.
 pub(super) fn save_global_default_compat_tool_inner<F>(
@@ -487,7 +487,7 @@ where
 
 /// Meldung für eine fehlgeschlagene pfadbeschaffung der tauri-commands
 /// (home/app-cache). Der code `unavailable` ist der belegte präzedenzfall aus
-/// `open_backups_folder`; der rohe satz der runtime ist kein vertrag (A-04).
+/// `open_backups_folder`; der rohe satz der runtime ist kein vertrag.
 pub(super) fn path_resolution_error(
     label: &str,
     error: impl std::fmt::Display,

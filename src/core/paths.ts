@@ -38,7 +38,7 @@ export const paths = {
   loginusersVdf: (root: string) => join(root, "config", "loginusers.vdf"),
   compatToolsDir: (root: string) => join(root, "compatibilitytools.d"),
   /** Verzeichnis eines einzelnen tools in compatibilitytools.d. Die UI baut den
-   *  pfad nicht mehr selbst aus teilen (INV-4, K-04). */
+   *  pfad nicht mehr selbst aus teilen. */
   compatToolDir: (root: string, toolName: string) => join(root, "compatibilitytools.d", toolName),
   compatToolVdfIn: (baseDir: string, toolDir: string) =>
     join(baseDir, toolDir, "compatibilitytool.vdf"),
@@ -80,7 +80,7 @@ export const paths = {
   libraryCacheAppDir: (root: string, appId: number) =>
     join(root, "appcache", "librarycache", String(appId)),
   /** Cover-Kandidat im librarycache/{appId}/<hash>/; der hash-unterordner ist
-   *  der einzige variable Teil (K-04). */
+   *  der einzige variable Teil. */
   libraryCacheHeader: (cacheAppDir: string, hashDir: string) =>
     join(cacheAppDir, hashDir, LOCAL_HEADER_FILENAME),
 };
@@ -89,7 +89,7 @@ export const paths = {
 // spiegel zu SYSTEM_COMPAT_DIRS in src-tauri/src/commands/scope.rs
 // beide zusammen pflegen (drift = distro-protonen verschwinden aus der UI).
 // export nur für den spiegel-test (tests/security/mirrored-constants.test.ts)
-// und den pfad-test (tests/core/paths.test.ts; K-13).
+// und den pfad-test (tests/core/paths.test.ts).
 export const SYSTEM_COMPAT_DIRS = [
   "/usr/share/steam/compatibilitytools.d",
   "/usr/local/share/steam/compatibilitytools.d",

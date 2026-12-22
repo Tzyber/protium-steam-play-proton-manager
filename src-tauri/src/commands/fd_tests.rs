@@ -206,7 +206,7 @@ fn read_fd_bytes_meldet_einen_internen_overflow_als_size_limit() {
     fs::write(&path, b"abcd").unwrap();
 
     let mut file = fs::File::open(&path).unwrap();
-    // R-03 (Audit 2026-11-17): `max_bytes + 1` ueberlaeuft nur bei u64::MAX;
+    // `max_bytes + 1` ueberlaeuft nur bei u64::MAX;
     // produktionsaufrufer bleiben darunter, der zweig ist nur hier erreichbar.
     let error = read_fd_bytes(&mut file, "fixture", u64::MAX, &mut |_| {}).unwrap_err();
 

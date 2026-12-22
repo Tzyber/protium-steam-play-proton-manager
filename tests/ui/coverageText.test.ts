@@ -13,7 +13,7 @@ afterEach(() => setLocale("en"));
 const SKIP_REASONS: SkipReason[] = ["path-missing", "scope-failed", "read-failed", "unverified"];
 
 // Sentinel statt eines i18n-keys: `library.coverageUnknownWarning` war ein toter
-// key und wurde entfernt (U-07). Kein grund darf auf einen sammeltext fallen.
+// key und wurde entfernt. Kein grund darf auf einen sammeltext fallen.
 const UNKNOWN_SCAN_FACT = { de: "unbekannter scan-fakt", en: "unknown scan fact" } as const;
 
 // jeder grund einer gattung braucht einen eigenen text: fällt einer auf den
@@ -77,7 +77,7 @@ describe.each(["de", "en"] as const)("coverageText, warnungsgründe (%s)", (loca
   it.each(["missing", "unreadable"] as const)("übersetzt compat-config-grund %s", (reason) => {
     const text = formatWarning({ type: "compat-config", reason, detail: "blocked-location" });
     expect(text).not.toBe(UNKNOWN_SCAN_FACT[locale]);
-    // V1: nur ein bekannter code wird übersetzt angehängt
+    // nur ein bekannter code wird übersetzt angehängt
     expect(text).toContain(t("errors.codes.blockedLocation"));
   });
 

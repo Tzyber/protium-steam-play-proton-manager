@@ -2,7 +2,7 @@ import type { ProtiumErrorKind } from "./errors.js";
 import { skipReasonKind } from "./skipReason.js";
 import type { ScanResult } from "./types.js";
 
-/** Ein Eintrag des Pruefberichts fuer "warum ist das blockiert" (B2). */
+/** Ein Eintrag des Pruefberichts fuer "warum ist das blockiert". */
 interface BlockedReportItem {
   path: string;
   kind: ProtiumErrorKind;

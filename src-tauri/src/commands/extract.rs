@@ -10,7 +10,7 @@ use std::fs;
 use std::io::{Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 
-/// Freier-Platz-Regel (6.9): die validierten Entpack-Bytes müssen am Ziel frei
+/// Freier-Platz-Regel: die validierten Entpack-Bytes müssen am Ziel frei
 /// sein. Rein rechnerisch und damit ohne Syscall testbar; `free_bytes_at`
 /// liefert nur die Zahl. Gleich viel Platz bleibt erlaubt.
 fn check_unpack_fits(free_bytes: u64, needed_bytes: u64) -> Result<(), errcode::AppError> {
@@ -54,7 +54,7 @@ fn require_free_space(dest: &Path, needed_bytes: u64) -> Result<(), errcode::App
 }
 
 /// Bekommt den finalen Installations-Rename und führt ihn aus; der Aufrufer
-/// legt die Sperre darum (A-10).
+/// legt die Sperre darum.
 type RenameGuard<'a> = dyn FnMut(&mut dyn FnMut() -> Result<(), errcode::AppError>) -> Result<(), errcode::AppError>
     + 'a;
 
@@ -128,7 +128,7 @@ fn archive_entry_path<R: std::io::Read>(
 }
 
 /// prüft ein link-ziel gegen die archivwurzel. `base` ist die bezugsbasis des
-/// ziels und unterscheidet sich je eintragsart (A-02): das ziel eines
+/// ziels und unterscheidet sich je eintragsart: das ziel eines
 /// `Symlink` ist relativ zum verzeichnis des links, das eines tar-`Link`
 /// (hardlink) dagegen archivwurzel-relativ. mit `path.parent()` für beide war
 /// die vorfilterung für hardlinks wirkungslos.
@@ -181,8 +181,8 @@ fn link_target<R: std::io::Read>(
     Ok(target.into_owned())
 }
 
-/// Prüft die eintragsart eines archiv-eintrags: regular, verzeichnis-modus
-/// (a-08), link-ziel und die ablehnung fremder arten. Reihenfolge und codes
+/// Prüft die eintragsart eines archiv-eintrags: regular, verzeichnis-modus,
+/// link-ziel und die ablehnung fremder arten. Reihenfolge und codes
 /// sind die des ersten durchgangs.
 fn validate_entry_type<R: std::io::Read>(
     entry: &tar::Entry<'_, R>,
@@ -192,7 +192,7 @@ fn validate_entry_type<R: std::io::Read>(
     match entry_type {
         tar::EntryType::Regular => Ok(()),
         tar::EntryType::Directory => {
-            // a-08: modus kommt per chmod, nicht über die umask. fehlt
+            // modus kommt per chmod, nicht über die umask. fehlt
             // u+rwx (z. b. 0o500), scheitern entpacken und aufräumen und
             // der `.protium-extract-*`-rest blockiert die nächste
             // installation. abweisen, die rechte nicht anheben. ein
@@ -231,7 +231,7 @@ fn validate_entry_type<R: std::io::Read>(
     }
 }
 
-/// a-09: `link_target_stays_inside` ist lexikalisch und sieht die kette
+/// `link_target_stays_inside` ist lexikalisch und sieht die kette
 /// `a/l -> ..`, `m -> a/l/..` nicht. nach dem entpacken muss jedes aufgelöste
 /// ziel unter `root` (`<temp>/<tag>`) bleiben, sonst abbruch.
 fn ensure_extracted_symlinks_stay_inside(root: &Path) -> Result<(), errcode::AppError> {
@@ -313,7 +313,7 @@ pub(super) fn extract_blocking_with_tag(
     )
 }
 
-/// S-13: Obergrenze für PAX-/GNU-Metadaten-Payloads (`XHeader`, `XGlobalHeader`,
+/// Obergrenze für PAX-/GNU-Metadaten-Payloads (`XHeader`, `XGlobalHeader`,
 /// `GNULongName`, `GNULongLink`), bevor `tar-rs` sie unbeschränkt in den RAM lädt.
 const MAX_ARCHIVE_METADATA_BYTES: u64 = 64 * 1024;
 const TAR_BLOCK_BYTES: usize = 512;
@@ -426,7 +426,7 @@ enum StreamPhase {
     Eof,
 }
 
-/// S-13: Deckelt sowohl übergroße PAX-/GNU-Metadaten-Header (vor der
+/// Deckelt sowohl übergroße PAX-/GNU-Metadaten-Header (vor der
 /// RAM-Allokation durch `tar-rs`) als auch den gesamten dekomprimierten
 /// Tar-Strom (gegen Gzip-Zero-Block-Bomben) und lehnt `GNUSparse` sofort ab.
 struct BoundedTarStream<R> {
@@ -688,7 +688,7 @@ impl<R: std::io::Read> std::io::Read for BoundedTarStream<R> {
     }
 }
 
-/// Erster Archiv-Durchgang ohne Mutation (r-10): prüft genau einen
+/// Erster Archiv-Durchgang ohne Mutation: prüft genau einen
 /// Top-Level-Ordner mit dem erwarteten Tag, jede Eintragsart, die Eintragszahl
 /// und die entpackte Gesamtgröße. Derselbe Code wie zuvor, nur aus
 /// `extract_blocking_with_tag` herausgezogen; Fehler und deren Reihenfolge
@@ -946,7 +946,7 @@ fn unpack_bounded_archive_into(
     let decoder = GzDecoder::new(&mut *file);
     let bounded = BoundedTarStream::new(decoder, limits.max_unpack_bytes, limits.max_entries);
     let mut archive = Archive::new(bounded);
-    // a-08: explizites chmod (`mode & 0o777`) umgeht die prozess-umask.
+    // explizites chmod (`mode & 0o777`) umgeht die prozess-umask.
     // 0o022 nimmt gruppen- und weltschreibrechte, ein 0o777-binary wird 0o755.
     archive.set_mask(0o022);
     let mut total = 0u64;
@@ -1030,7 +1030,7 @@ fn install_extracted_tool(
             )
         })
     })?;
-    // r-08: ohne verzeichnis-fsync kann die tool-installation nach absturz
+    // ohne verzeichnis-fsync kann die tool-installation nach absturz
     // driftig sichtbar sein. quell- und zielendpunkt des renames liegen
     // beide in dest_dir_file, ein sync deckt den neuen dirent ab; ein
     // zusätzlicher sync des temp-verzeichnisses hätte keine wirkung, weil

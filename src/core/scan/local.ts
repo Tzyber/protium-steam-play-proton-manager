@@ -12,7 +12,7 @@ export async function scanLocal(
 ): Promise<Omit<ScanResult, "steamRoot">> {
   const { fs, system } = ports;
   const { steamRoot } = environment;
-  // INV-7: alle pfade dieses scans hängen an der wurzel; ein snapshot ohne
+  // alle pfade dieses scans hängen an der wurzel; ein snapshot ohne
   // aktuelle wurzel darf nicht in einen lesepfad münden. die prüfung liegt
   // hier, weil dieser einstieg der einzige produktive ist.
   if (
@@ -57,7 +57,7 @@ export async function scanLocal(
   );
   // ein erst beim per-spiel-read sichtbarer strukturschaden der localconfig
   // degradiert den status scan-weit; die warnung entsteht genau einmal hier,
-  // damit sie nicht pro spiel wiederholt wird (INV-2).
+  // damit sie nicht pro spiel wiederholt wird.
   const localConfigDegraded = gamesResult.localConfigDegraded;
   const launchWarnings: ScanWarning[] =
     localConfigDegraded === null

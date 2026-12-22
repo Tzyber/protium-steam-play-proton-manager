@@ -51,7 +51,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
-      # 7.17: das metainfo wird im Release bereits validiert; hier fällt ein
+      # das metainfo wird im Release bereits validiert; hier fällt ein
       # fehler im PR auf statt erst beim tag.
       - run: |
           sudo apt-get update
@@ -128,7 +128,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # P18/FR-1: fester Toolchain wie in rust-toolchain.toml, kein stable.
+      # fester Toolchain wie in rust-toolchain.toml, kein stable.
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable=v1
         with:
           toolchain: 1.95.0
@@ -161,7 +161,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # P18/FR-1: fester Toolchain wie in rust-toolchain.toml, kein stable.
+      # fester Toolchain wie in rust-toolchain.toml, kein stable.
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable=v1
         with:
           toolchain: 1.95.0
@@ -176,7 +176,7 @@ jobs:
           workspaces: src-tauri
           shared-key: ci-audit
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-audit
       # cargo-audit hat keine --config-flag; die config wird an

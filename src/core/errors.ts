@@ -1,4 +1,4 @@
-// Kanonische Fehlersemantik fuer Protium (Glossar G, Roadmap Welle B, B1)
+// Kanonische Fehlersemantik fuer Protium.
 
 export type ProtiumErrorKind =
   "unavailable" | "unreadable" | "incomplete" | "not-found" | "unknown" | "blocked";
@@ -20,7 +20,7 @@ export class ProtiumError extends Error {
 export class SteamRunningError extends ProtiumError {
   // Der Anzeigetext liegt in der i18n-Ebene (`errors.codes.steamRunning`);
   // `formatError` übersetzt allein anhand des Codes. Die Meldung trägt deshalb
-  // nur den Code, damit im Kern kein Endnutzertext doppelt geführt wird (K-09).
+  // nur den Code, damit im Kern kein Endnutzertext doppelt geführt wird.
   constructor(detail?: string) {
     super("blocked", "steam-running", "steam-running", detail);
     this.name = "SteamRunningError";

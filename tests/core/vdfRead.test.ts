@@ -36,7 +36,7 @@ const LOCALCONFIG = `"UserLocalConfigStore"
 `;
 
 const LAUNCH_620 = ["UserLocalConfigStore", "Software", "Valve", "Steam", "Apps", "620"];
-// Der pfad haengt am dateistandort, nicht am arbeitsverzeichnis (T-11).
+// Der pfad haengt am dateistandort, nicht am arbeitsverzeichnis.
 const GOLDEN = readFileSync(
   resolve(import.meta.dirname, "../fixtures/text-vdf-golden.vdf"),
   "utf8",
@@ -243,7 +243,7 @@ describe("VDF-parser-fehler", () => {
   });
 
   it("meldet ein überschrittenes token-cap als vdf-limit", () => {
-    // P12a: der cap bricht als unreadable/vdf-limit ab und nicht als
+    // der cap bricht als unreadable/vdf-limit ab und nicht als
     // VdfPatchError; der code ist der vertrag zur oberfläche.
     const text = `"Root"\n{\n\t"Key"\t\t"value"\n}\n${"{}".repeat(128)}`;
     let caught: unknown;
@@ -257,7 +257,7 @@ describe("VDF-parser-fehler", () => {
   });
 
   it("nennt token- und tiefen-cap im detail", () => {
-    // P12a: beide caps brechen mit demselben code ab; unterscheidbar sind sie
+    // beide caps brechen mit demselben code ab; unterscheidbar sind sie
     // nur über das detail. ohne diesen pin bliebe eine vertauschung der beiden
     // meldungen unsichtbar.
     const detailOf = (text: string): unknown => {
@@ -426,7 +426,7 @@ describe("first-wins, rohstrings und prototyp-sicherheit", () => {
   });
 
   // Unter Stryker laufen die tests mit coverage-instrumentation je zeichen (~1.17s > 1s).
-  // Der deterministische S-01-test oben bleibt aktiv; die wanduhr-messung läuft regulär.
+  // Der deterministische test oben bleibt aktiv; die wanduhr-messung läuft regulär.
   const underMutation = process.env.STRYKER_MUTATOR_WORKER !== undefined;
 
   it.skipIf(underMutation)("bricht bei großen offenen werten linear ab (S-01)", () => {

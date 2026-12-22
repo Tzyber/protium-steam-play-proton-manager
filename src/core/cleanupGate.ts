@@ -1,4 +1,4 @@
-// Reine Cleanup-Gate- und Sperrlogik ohne UI-/Store-Abhängigkeit (INV-5).
+// Reine Cleanup-Gate- und Sperrlogik ohne UI-/Store-Abhängigkeit.
 // Prüft Scan-Vertragsintegrität, Blockierpfade, Installationsabgleich und
 // bereichsgenaue Sperrgründe für Anzeige und Löschpfad.
 
@@ -16,7 +16,7 @@ export type OrphanBlockReason =
   | { kind: "scan-error" };
 
 /** fail-closed-prüfung des scan-vertrags und die Blockier-Pfade des Snapshots
- *  in einer regel (N5a/5.14): scan- und löschpfad dürfen nicht zwei fassungen
+ *  in einer regel: scan- und löschpfad dürfen nicht zwei fassungen
  *  derselben bedingung führen. `null` = vertrag verletzt (etwa ein fehlendes
  *  oder fremdes feld), sonst die pfade, die einen lauf sperren. */
 export function scanBlockers(result: ScanResult): string[] | null {
@@ -53,7 +53,7 @@ export function collectInstalledAppIds(
 }
 
 /** Sperrt das Cleanup aus einem der belegten Gründe? `blockedBySkipped` und
- *  `pathMissingLibs` sind die fail-closed-Fälle aus der Discovery (INV-2).
+ *  `pathMissingLibs` sind die fail-closed-Fälle aus der Discovery.
  *  Die unlesbaren Orphan-Basisverzeichnisse stehen absichtlich NICHT hier,
  *  sondern in `hasUnreadableOrphanType`: ein unlesbares compatdata ist von
  *  einem unlesbaren shadercache sicher zu trennen, sonst sperrt ein Bereich den
@@ -97,7 +97,7 @@ export interface CleanupBlockedFlags {
  *  Papierkorbs: gleiche Terme wie `trash`, aber ohne `trashUnknown`. Ein
  *  unbekannter Eintrag ist nur nicht angeboten; er belegt keinen
  *  unvollständigen Scan und darf das Löschen der erkannten Einträge nicht
- *  verhindern (FR-4). */
+ *  verhindern. */
 export function cleanupBlockedFlags(facts: {
   orphanScanError: string | null;
   blockedBySkipped: boolean;
@@ -139,7 +139,7 @@ export function cleanupBlockedFlags(facts: {
 }
 
 /** Wählt bei gesperrten Orphan-Bereichen den konkretesten Beleg in fester
- *  Reihenfolge (M1): typ-genaues unlesbares Verzeichnis, unlesbarer Claim-Parent,
+ *  Reihenfolge: typ-genaues unlesbares Verzeichnis, unlesbarer Claim-Parent,
  *  liegender Claim-Rest desselben Typs, oder Scan-Fehler. */
 export function resolveOrphanBlockReason(
   state: {
@@ -191,7 +191,7 @@ export function mergeOrphanUnreadable(
 /** Generations-guard eines cleanup-Laufs: eigene Generation, Generation des
  *  Library-Scans und ein Scan-Stand, in dem ein Ergebnis gilt. Eine neue eigene
  *  Generation oder ein Library-Rescan macht den Lauf ungültig, seine Antwort
- *  darf nichts mehr eintragen (INV-2); genau deshalb bleibt der Vergleich streng
+ *  darf nichts mehr eintragen; genau deshalb bleibt der Vergleich streng
  *  und wird nicht gelockert. */
 function isCurrentForScan(guard: {
   generation: number;
@@ -208,7 +208,7 @@ function isCurrentForScan(guard: {
 
 /** Quell-Generation sofort festhalten, eigene Generation erst in `isCurrent`
  *  lesen. Ein Library-Rescan oder ein neuer eigener Lauf dazwischen macht die
- *  Antwort ungültig (INV-2). Ein laufender Scan liefert kein Ergebnis. */
+ *  Antwort ungültig. Ein laufender Scan liefert kein Ergebnis. */
 export function cleanupTurn<T>(
   scan: { status: string; result: T | null; scanGeneration: number },
   generation: number,

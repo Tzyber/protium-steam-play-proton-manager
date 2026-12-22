@@ -1,4 +1,4 @@
-// Listener-Lebenszyklus des proton-Stores (R-02): aus `protonStore.ts`
+// Listener-Lebenszyklus des proton-Stores: aus `protonStore.ts`
 // herausgelöst. `inflightInit` bleibt nach der Store-Instanz geschlüsselt,
 // damit parallele `init()`-Aufrufe pro Instanz eine Registrierung teilen.
 

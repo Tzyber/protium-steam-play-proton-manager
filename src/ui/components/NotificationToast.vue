@@ -13,10 +13,10 @@ const copyState = ref<CopyState>("idle");
 const COPY_CONFIRM_MS = 2000;
 // nur "copied" läuft über COPY_CONFIRM_MS ab. "failed" hat bewusst keinen
 // timer und bleibt bis zur nächsten meldung oder einem erfolgreichen kopieren
-// stehen, damit ein fehlschlag nicht unbemerkt verschwindet (U-14).
+// stehen, damit ein fehlschlag nicht unbemerkt verschwindet.
 let copiedTimer: ReturnType<typeof setTimeout> | null = null;
 // ein laufender clipboard-write darf nach dem unmount keinen timer mehr
-// anlegen: den räumte niemand mehr ab (audit 4.3).
+// anlegen: den räumte niemand mehr ab.
 let unmounted = false;
 
 function clearCopiedTimer() {
@@ -62,7 +62,7 @@ watch(
 );
 
 // der timer hängt an dieser komponente: ohne aufräumen feuert er nach dem
-// unmount weiter und hält den scope am leben (audit 4.3).
+// unmount weiter und hält den scope am leben.
 onBeforeUnmount(() => {
   unmounted = true;
   clearCopiedTimer();
@@ -79,13 +79,13 @@ onBeforeUnmount(() => {
         >
           <span class="note-icon" aria-hidden="true">{{ ui.notification.kind === "success" ? "✓" : "⚠" }}</span>
           <!-- die live-rolle sitzt am text: die knöpfe daneben sind bedienung,
-               keine meldung (FR-3, audit 4.18). -->
+               keine meldung. -->
           <span
             class="note-msg"
             :role="ui.notification.kind === 'success' ? 'status' : 'alert'"
           >{{ ui.notification.message }}</span>
           <!-- der knopf kopiert weiterhin: sein name bleibt die aktion, nicht
-               der fehlertext. der fehlschlag lebt in der live-region (U-14). -->
+               der fehlertext. der fehlschlag lebt in der live-region. -->
           <button
             v-if="ui.notification.kind === 'error'"
             class="note-copy"

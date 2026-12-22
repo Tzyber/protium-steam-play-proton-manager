@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// Auflösung über den dateistandort statt über das arbeitsverzeichnis (T-11).
+// Auflösung über den dateistandort statt über das arbeitsverzeichnis.
 const root = resolve(import.meta.dirname, "../..");
 
 interface IpcPin {

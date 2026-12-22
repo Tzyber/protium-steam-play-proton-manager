@@ -47,7 +47,7 @@ function openLogs() {
   return openFolder(() => ports.system.openLogsFolder());
 }
 
-/** F2: pro Stand ein Dialog; `v-if` mountet ihn je Öffnung frisch. */
+/** pro Stand ein Dialog; `v-if` mountet ihn je Öffnung frisch. */
 const restoreEntry = ref<ConfigBackupEntry | null>(null);
 
 function openRestore(entry: ConfigBackupEntry) {

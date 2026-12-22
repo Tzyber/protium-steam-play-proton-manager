@@ -118,7 +118,7 @@ describe("readAllShortcutAppIds", () => {
     expect(result.status).toBe("unreadable");
     if (result.status === "unreadable") {
       expect(result.paths).toEqual([]);
-      // V1: der detailwert ist ein kanonischer code, kein roher backendsatz
+      // der detailwert ist ein kanonischer code, kein roher backendsatz
       expect(result.detail).toBe("unknown");
       expect(result.detail).not.toContain("permission denied");
     }
@@ -139,7 +139,7 @@ describe("readAllShortcutAppIds", () => {
     expect(result.detail).toBe("unreadable");
   });
 
-  // 4.12: der account-readDir-fehler lief bisher in ein nacktes `catch {}`,
+  // der account-readDir-fehler lief bisher in ein nacktes `catch {}`,
   // das detail des ergebnisses blieb leer. der code muss mit.
   it("account-readDir mit codiertem fehler → detail ist der code", async () => {
     const { root, userId } = await buildFakeSteam();

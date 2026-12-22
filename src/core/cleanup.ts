@@ -38,7 +38,7 @@ function typeDir(library: string, type: OrphanType): string {
   return type === "compatdata" ? paths.compatdataDir(library) : paths.shadercacheDir(library);
 }
 
-/** Belegte Abwesenheit eines Verzeichnisses (INV-2): nur dann darf ein
+/** Belegte Abwesenheit eines Verzeichnisses: nur dann darf ein
  *  Lesefehler als "nichts gefunden" gelten. Zwei Quellen zählen, weil
  *  `nodeFs()` rohe Node-Fehler ohne Codepräfix wirft: der kanonische
  *  `not-found`-Code und ein `exists`, das den Pfad explizit als fehlend
@@ -56,7 +56,7 @@ async function isConfirmedAbsence(dir: string, fs: FileSystem, error: unknown): 
 /** Ein vorhandenes, aber nicht lesbares Basisverzeichnis eines Orphan-Bereichs.
  *  Typ-genau, weil ein unlesbares compatdata nur die Prefix-Löschung sperrt und
  *  ein unlesbares shadercache nur die Shader-Löschung: der Typ ist die einzige
- *  Information, die diese Grenze zieht (INV-2, fail-closed je Bereich). */
+ *  Information, die diese Grenze zieht (fail-closed je Bereich). */
 export interface OrphanUnreadable {
   path: string;
   type: OrphanType;
@@ -72,13 +72,13 @@ interface CompatEntry {
 /** Gemeinsamer Iterator über die compat-einträge aller libraries. Alle
  *  Ausschlussfilter (kein Ordner, Symlink, Claim-Rest, nicht-numerischer Name)
  *  liegen hier genau einmal; `accept` entscheidet je appId. findOrphans und
- *  findSteamOwnedPrefixes teilen den Iterator, damit ihre Filter nicht driften
- *  (K-05). Reihenfolge: library-major, danach die übergebene Typ-Reihenfolge.
+ *  findSteamOwnedPrefixes teilen den Iterator, damit ihre Filter nicht driften.
+ *  Reihenfolge: library-major, danach die übergebene Typ-Reihenfolge.
  *
  *  Vorhandene, aber nicht lesbare Verzeichnisse landen typ-genau in
  *  `unreadable`. Fehlende Verzeichnisse sind der Normalfall (eine library ohne
  *  compatdata) und gelten nur dann als leer, wenn ihre Abwesenheit belegt ist;
- *  ein Lesefehler wird nie verschluckt und nie geworfen (INV-2). */
+ *  ein Lesefehler wird nie verschluckt und nie geworfen. */
 async function forEachCompatEntry(
   libraries: readonly string[],
   types: readonly OrphanType[],
@@ -113,8 +113,7 @@ async function forEachCompatEntry(
 }
 
 /** Ergebnis des Orphan-Scans. Fehlende Verzeichnisse sind normal; nur
- *  vorhandene, aber nicht lesbare Orte stehen typ-genau in `unreadable`
- *  (INV-2). */
+ *  vorhandene, aber nicht lesbare Orte stehen typ-genau in `unreadable`. */
 interface OrphanScanResult {
   orphans: OrphanEntry[];
   unreadable: OrphanUnreadable[];
@@ -179,7 +178,7 @@ export function classifyOrphans(
 
 /** Prefix eines Steam-eigenen Pakets (Proton-Builtin oder Runtime), das der
  *  Cleanup nicht anbietet. Wird nur gemeldet, damit belegter Platz nicht
- *  unsichtbar wird (INV-2: melden, nicht anbieten). */
+ *  unsichtbar wird (melden, nicht anbieten). */
 export interface SteamOwnedPrefix {
   path: string;
   library: string;
@@ -244,7 +243,7 @@ export async function findSteamOwnedPrefixes(
  *
  * WARUM getrennt von findOrphans: ein Claim-Rest hat keine App-ID und ist kein
  * Löschkandidat, `inspect_deletion_target` im Backend lehnt nicht-numerische
- * Ziele ab. Er wird deshalb nur gemeldet, nicht angeboten (INV-2: lieber
+ * Ziele ab. Er wird deshalb nur gemeldet, nicht angeboten (lieber
  * sichtbar unbekannt als lautlos weg).
  */
 export async function findIncompleteDeletions(
@@ -266,7 +265,7 @@ export async function findIncompleteDeletions(
     } catch (error) {
       // Ein fehlender Parent ist der Normalfall. Bei einem echten Lesefehler
       // muss der Store ihn sichtbar halten, sonst wird ein unbekannter Claim
-      // als leerer Scan dargestellt (INV-2).
+      // als leerer Scan dargestellt.
       if (await isConfirmedAbsence(dir, fs, error)) return;
       unreadable.add(dir);
       return;

@@ -1,4 +1,4 @@
-/// r-05: die manifest-Lesekette (AppID inkl. „AppId“-Fallback) existiert nur
+/// die manifest-Lesekette (AppID inkl. „AppId“-Fallback) existiert nur
 /// noch einmal im gemeinsamen reader; delete_usage ruft sie nur auf. Der
 /// appmanifest-Cap lebt ausschließlich im reader. Produktionsquellen, keine
 /// Testtexte (Testmodule sind ausgelagert).

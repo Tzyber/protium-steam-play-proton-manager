@@ -37,9 +37,9 @@ const unreadableOrphanDirs = computed(() => {
 });
 
 /** Ohne Papierkorb-Liste gibt es keine Aktionsleiste, an der der Sperrgrund
- *  sichtbar wäre; dann steht er hier, sonst bliebe die Löschsperre unsichtbar
- *  (FR-4). Bewusst eine Funktion und kein computed: der Text wird bei jedem
- *  render neu übersetzt (FR-1), übersetzt wird nur in `cleanupHelpers`. */
+ *  sichtbar wäre; dann steht er hier, sonst bliebe die Löschsperre unsichtbar.
+ *  Bewusst eine Funktion und kein computed: der Text wird bei jedem
+ *  render neu übersetzt, übersetzt wird nur in `cleanupHelpers`. */
 const trashBlockedNotice = () =>
   cleanup.trash.length === 0 ? trashDeleteBlockedText(cleanup.trashDeleteBlocked) : null;
 </script>

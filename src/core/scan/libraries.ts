@@ -21,7 +21,7 @@ export function readLibraryList(environment: EnvironmentSnapshot): {
     // discovery-einträge erzeugen genau eine warnung. die steam-wurzel ist die
     // ausnahme: auf ihr steht der sentinel eines unbekannten snapshots, der den
     // ganzen scan meint — der read-filter darf ihn nicht verschlucken, sonst
-    // meldet die coverage wieder „vollständig" (INV-2).
+    // meldet die coverage wieder „vollständig".
     if (seen.has(unavailable.path)) continue;
     if (unavailable.path !== environment.steamRoot && read.has(unavailable.path)) continue;
     seen.add(unavailable.path);

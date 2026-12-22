@@ -1,4 +1,4 @@
-// biome-ignore assist/source/organizeImports: mock-registrierung muss vor dem store-import laufen (T-01)
+// biome-ignore assist/source/organizeImports: mock-registrierung muss vor dem store-import laufen
 import {
   fakeScan,
   fakeTrashEntry,
@@ -224,5 +224,55 @@ describe("cleanupStore papierkorb-restore (F5)", () => {
 
     expect(confirm.pending).toBeNull();
     expect(mockRestoreTrashEntry).not.toHaveBeenCalled();
+  });
+
+  it("übersetzt target-already-exists bei sprachwechsel (de -> en) in trashError und error", async () => {
+    useScanStore().result = fakeScan();
+    const store = useCleanupStore();
+    const entry = fakeTrashEntry({ appId: 620, name: "compatdata_620_1700000000123" });
+    store.trash = [entry];
+    mockRestoreTrashEntry.mockRejectedValueOnce({
+      code: "target-already-exists",
+      detail: "/home/u/.steam/steamapps/compatdata/620",
+    });
+
+    await store.restoreTrashEntry(entry);
+    await useConfirmStore().confirm();
+
+    const german = store.trashError;
+    expect(german).toBe(`${entry.name}: ${formatError("target-already-exists")}`);
+    expect(store.error).toBe(german);
+
+    setLocale("en");
+    expect(store.trashError).toBe(`${entry.name}: ${formatError("target-already-exists")}`);
+    expect(store.trashError).toContain("Target prefix already exists.");
+    expect(store.error).toBe(store.trashError);
+    expect(store.trashError).not.toBe(german);
+  });
+
+  it("übersetzt write-may-have-applied bei sprachwechsel (de -> en) in trashError und error", async () => {
+    useScanStore().result = fakeScan();
+    const store = useCleanupStore();
+    const entry = fakeTrashEntry({ appId: 620, name: "compatdata_620_1700000000123" });
+    store.trash = [entry];
+    seedTrashEntries([]);
+    mockRestoreTrashEntry.mockRejectedValueOnce({
+      code: "write-may-have-applied",
+      detail: "sync failed",
+    });
+
+    await store.restoreTrashEntry(entry);
+    await useConfirmStore().confirm();
+
+    const german = store.trashError;
+    expect(german).toContain(formatError("write-may-have-applied"));
+    expect(german).toContain(entry.name);
+    expect(store.error).toBe(german);
+
+    setLocale("en");
+    expect(store.trashError).toContain("The change may have been applied");
+    expect(store.trashError).toContain(formatError("write-may-have-applied"));
+    expect(store.error).toBe(store.trashError);
+    expect(store.trashError).not.toBe(german);
   });
 });

@@ -25,7 +25,7 @@ interface Entry {
 // bzw. blockkommentar als fehler, statt wie manifest/vdf roh abzubrechen. ein
 // überschrittenes token-/tiefen-cap bricht mit dem kanonischen code ab;
 // die meldung trägt wie bei `SteamRunningError` nur den code, das detail die
-// diagnostik (K-09).
+// diagnostik.
 function tokenize(text: string): VdfToken[] {
   const { tokens, unterminated, limitExceeded } = tokenizeVdf(text);
   if (limitExceeded !== undefined) {
@@ -63,7 +63,7 @@ function scanEntries(tokens: readonly VdfToken[], from: number, to: number): Ent
     }
     // marker zwischen key und wert werden ausgelassen: der marker zählt nie als
     // wert. `key [cond] value` paart damit key→value, `key [cond]` ohne echten
-    // wert bleibt strukturbruch wie `key` allein (N-01). steam schreibt marker
+    // wert bleibt strukturbruch wie `key` allein. steam schreibt marker
     // nach dem wert, die fälle sind degeneriert.
     let valueIdx = i + 1;
     while (valueIdx < to && tokenAt(tokens, valueIdx).kind === "conditional") valueIdx++;
@@ -194,7 +194,7 @@ export function isBlock(text: string, path: readonly string[]): boolean {
  *  damit der scan wie bisher degradiert. ein strukturbruch außerhalb der
  *  kind-blöcke (pfadnavigation oder kind-ebene selbst) wirft dagegen, weil
  *  dort kein einzelner block zum überspringen bleibt; den wirf fängt der
- *  aufrufer und degradiert dort (INV-2, N-8). */
+ *  aufrufer und degradiert dort. */
 export function getVdfChildFieldValues(
   text: string,
   path: readonly string[],

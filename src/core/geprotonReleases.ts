@@ -1,4 +1,4 @@
-// Release-Parsing der GE-GitHub-daten, aus `geproton.ts` herausgelöst (R-12):
+// Release-Parsing der GE-GitHub-daten, aus `geproton.ts` herausgelöst:
 // aus der API-antwort entstehen nur releases mit verifizierbarer asset-route.
 
 import { isLegacyInstallName, releaseVersion } from "./geprotonNames.js";
@@ -10,8 +10,8 @@ const MAX_NOTES = 280;
 interface GeAsset {
   name: string;
   url: string;
-  /** größe aus dem GitHub-asset; undefined heißt unbekannt, nie still 0 (K-11,
-   *  gleiche regel wie `CompatTool.sizeBytes` in types.ts). */
+  /** größe aus dem GitHub-asset; undefined heißt unbekannt, nie still 0
+   *  (gleiche regel wie `CompatTool.sizeBytes` in types.ts). */
   size?: number;
 }
 
@@ -57,7 +57,7 @@ function isAllowedTarballName(tag: string, assetName: string, targetArch: Target
   return targetArch === "x86_64" && isLegacyInstallName(tag) && assetName === `${tag}.tar.gz`;
 }
 
-// export nur für den test (tests/core/geproton.test.ts; K-13).
+// export nur für den test (tests/core/geproton.test.ts).
 export function parseReleases(json: string, targetArch: TargetArch): GeRelease[] {
   const raw: unknown = JSON.parse(json);
   if (!Array.isArray(raw)) return [];

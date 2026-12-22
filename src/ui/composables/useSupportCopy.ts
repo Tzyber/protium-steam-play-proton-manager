@@ -32,7 +32,7 @@ interface CleanupSource {
   prefixUnavailable: boolean;
   shaderUnavailable: boolean;
   trashUnavailable: boolean;
-  /** status der cleanup-prüfung für den support-bericht (INV-2). */
+  /** status der cleanup-prüfung für den support-bericht. */
   coverageState: CleanupCoverageState;
   incompleteDeletions: readonly unknown[];
   incompleteDeletionsUnreadable: readonly unknown[];

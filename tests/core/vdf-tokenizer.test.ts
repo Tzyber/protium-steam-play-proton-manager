@@ -5,7 +5,7 @@ import { parseManifest } from "../../src/core/manifest.js";
 import { getVdfValue } from "../../src/core/vdfRead.js";
 import { tokenizeVdf } from "../../src/core/vdfTokenizer.js";
 
-// K-02: vdfRead und manifest teilen sich einen tokenizer. diese tests
+// vdfRead und manifest teilen sich einen tokenizer. diese tests
 // belegen die token-grenzen für die zuvor drift-anfälligen randfälle und dass
 // beide leser dieselbe eingabe über dieselben grenzen lesen.
 const kinds = (text: string): string[] => tokenizeVdf(text).tokens.map((token) => token.kind);
@@ -124,7 +124,7 @@ describe("die drei leser teilen die token-grenzen (K-02)", () => {
     expect(getVdfValue(text, ["Root", "Key"])).toBe(String.raw`a\äb`);
   });
 
-  // auflagen aus dem review zu K-02: die beiden verhaltensänderungen, die die
+  // auflagen aus dem review: die beiden verhaltensänderungen, die die
   // vereinheitlichung in den lesepfad bringt, werden an echten eingaben
   // festgehalten statt nur am tokenizer.
   it("liest einen bare-wert, der an einem kommentar endet, als wert", () => {
@@ -140,7 +140,7 @@ describe("die drei leser teilen die token-grenzen (K-02)", () => {
     // analog zu `http://x` → `http:` endet der wert am kommentaranfang, der
     // tote rest reicht nur bis zeilenende, auch ohne `*/`. vorher warf vdfpatch
     // "unterminierter block-kommentar" und erklärte eine lesbare datei für
-    // lexikalisch defekt (N-5).
+    // lexikalisch defekt.
     const text = '"Root"\n{\n\tKey\t\ta/*b\n}\n';
     expect(getVdfValue(text, ["Root", "Key"])).toBe("a");
     expect(tokenizeVdf(text).unterminated).toBeUndefined();
@@ -265,7 +265,7 @@ describe("skalierung des tokenizers (A-01)", () => {
 });
 
 describe("token- und tiefen-cap (P12a)", () => {
-  // P12a: ein token braucht mindestens ein byte; der cap liegt bei der halben
+  // ein token braucht mindestens ein byte; der cap liegt bei der halben
   // textlänge plus kopfraum, die tiefe bei 256 ebenen.
   const GOLDEN = readFileSync(
     resolve(import.meta.dirname, "../fixtures/text-vdf-golden.vdf"),

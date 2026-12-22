@@ -40,7 +40,7 @@ fn parse_compat_id_begrenzt_appid_exakt_auf_uint32() {
 
 #[test]
 fn is_ascii_digits_ist_die_einzige_ziffernregel() {
-    // Nicht leer und alle Bytes ASCII-Ziffern (2.8/2.10): der Leerstring ist
+    // Nicht leer und alle Bytes ASCII-Ziffern: der Leerstring ist
     // falsch, nicht-ASCII-Ziffern ebenfalls.
     assert!(!is_ascii_digits(""));
     assert!(!is_ascii_digits("12a"));
@@ -53,7 +53,7 @@ fn is_ascii_digits_ist_die_einzige_ziffernregel() {
 #[test]
 fn parse_compat_id_meldet_ein_ungueltiges_suffix_wie_parse_app_id() {
     // Kein vorgelagerter Ziffern-Guard: `parse_app_id` ist die Autoritaet und
-    // liefert denselben Code und Text (2.9).
+    // liefert denselben Code und Text.
     assert_eq!(
         parse_compat_id(("compatdata", "12a"))
             .unwrap_err()
@@ -91,7 +91,7 @@ fn snapshot_rejects_unregistered_user_path() {
     assert!(state.authorize_for_test(&documents.join("x")).is_err());
 }
 
-/// FR-1/6.2: `$APPCACHE` und `$APPCONFIG` sind keine Environment-Wurzeln.
+/// `$APPCACHE` und `$APPCONFIG` sind keine Environment-Wurzeln.
 /// Die Library ist hier Elternverzeichnis des Cache (portable Installation),
 /// damit die Library-Wurzel die App-Ordner sonst mitdecken wuerde: nur die
 /// App-Ausnahme in `authorizes` haelt diese Pfade draussen.
@@ -138,7 +138,7 @@ fn app_cache_und_config_sind_keine_environment_wurzeln() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// FR-1: `environment_read_dir` autorisiert ueber `with_authorized_existing`;
+/// `environment_read_dir` autorisiert ueber `with_authorized_existing`;
 /// der Backup-Ordner mit den config.vdf-Kopien endet dort als blockade.
 #[test]
 fn environment_read_dir_ist_auf_app_backups_blockiert() {
@@ -280,7 +280,7 @@ fn authorized_optional_keeps_authorization_and_existence_observation_consistent(
         .unwrap();
 }
 
-/// S-10: `with_authorized_existing` hält den Snapshot-Mutex während `operation`
+/// `with_authorized_existing` hält den Snapshot-Mutex während `operation`
 /// nicht mehr fest; ein paralleler `replace` läuft sofort durch und wird nach
 /// Rückkehr über die Generation als `target-changed` abgelehnt.
 #[test]
@@ -334,7 +334,7 @@ fn snapshot_replacement_waits_for_running_authorized_read() {
     assert!(state.authorize_for_test(&library_b).is_ok());
 }
 
-/// S-10: Auch `with_authorized_batch` gibt den Snapshot-Lock vor dem IO-Walk
+/// Auch `with_authorized_batch` gibt den Snapshot-Lock vor dem IO-Walk
 /// frei, erlaubt parallele `replace`-Aufrufe und prüft am Ende die Generation.
 #[test]
 fn with_authorized_batch_haelt_keinen_lock_waehrend_operation_und_prueft_generation() {
@@ -386,7 +386,7 @@ fn with_authorized_batch_haelt_keinen_lock_waehrend_operation_und_prueft_generat
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// F1: die JSON-werte des drahtvertrags sind mit `SkipReason` in
+/// die JSON-werte des drahtvertrags sind mit `SkipReason` in
 /// `src/core/types.ts` abgestimmt; die serde-attribute sind deklarativ,
 /// deshalb hier die feste zuordnung.
 #[test]
@@ -402,7 +402,7 @@ fn library_unavailable_reason_traegt_die_drahtwerte() {
     assert_eq!(LibraryUnavailableReason::ReadFailed.as_str(), "read-failed");
 }
 
-/// F1: eine gelistete library außerhalb der erlaubten pfade darf nie in den
+/// eine gelistete library außerhalb der erlaubten pfade darf nie in den
 /// scope (`libraries`) gelangen, die liste ist das gate für lese- und
 /// löschpfade, `is_safe_path` lehnt `/etc`, `/proc`, `/sys` und `/dev` ab.
 #[test]
@@ -443,7 +443,7 @@ fn read_library_folders_lehnt_blockierte_library_pfade_ab() {
 
 #[test]
 fn environment_exists_uebernimmt_existenz_aus_der_autorisierungs_stat() {
-    // r-16: existenz und autorisierung stammen aus derselben stat, der
+    // existenz und autorisierung stammen aus derselben stat, der
     // roheingabepfad wird nicht ein zweites mal aufgelöst. das wegfallende
     // zweite stat-fenster ist ohne injektionshaken funktional nicht
     // beobachtbar (prüflücke), der quelltext-beleg darunter deckt es ab.
@@ -481,7 +481,7 @@ fn environment_exists_uebernimmt_existenz_aus_der_autorisierungs_stat() {
 
 #[test]
 fn environment_exists_statet_den_roheingabepfad_nicht_erneut() {
-    // r-16: statischer beleg: environment_exists wertet nur die
+    // statischer beleg: environment_exists wertet nur die
     // autorisierungs-stat aus und löst den roheingabepfad nicht ein zweites
     // mal auf
     let production = production_source(include_str!("scope.rs"));
@@ -503,7 +503,7 @@ fn environment_exists_statet_den_roheingabepfad_nicht_erneut() {
     );
 }
 
-/// r-06: die libraryfolders-Lesekette (Suchreihenfolge `config`/`steamapps`)
+/// die libraryfolders-Lesekette (Suchreihenfolge `config`/`steamapps`)
 /// existiert nur noch einmal. Belegt quelltext-statisch, dass `compat_auth`
 /// seine eigene Kette abgegeben hat und die geteilte Primitive in
 /// `libraryfolders` nutzt; eine zweite Kopie in `scope` fiele ebenfalls auf. Gelesen werden die Produktionsquellen (Testmodule sind ausgelagert).
@@ -532,7 +532,7 @@ fn libraryfolders_lesekette_existiert_nur_einmal() {
     );
 }
 
-/// F-04: ein fehlgeschlagenes anlegen meldet `unavailable` (die app-wurzel
+/// ein fehlgeschlagenes anlegen meldet `unavailable` (die app-wurzel
 /// steht nicht bereit), nicht `unreadable`/`not-found` aus der leseregel.
 #[test]
 fn prepare_app_dir_meldet_erzeugungsfehler_als_unavailable() {
@@ -546,7 +546,7 @@ fn prepare_app_dir_meldet_erzeugungsfehler_als_unavailable() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// Audit 2026-10-20, 6.1: App-Verzeichnisse sind privat, auch wenn eine
+/// App-Verzeichnisse sind privat, auch wenn eine
 /// aeltere Version sie mit weiterem Modus angelegt hat.
 #[cfg(unix)]
 #[test]
@@ -580,7 +580,7 @@ fn prepare_app_dir_legt_privat_an_und_zieht_bestand_nach() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// FR-1/R9: die modusregel existiert genau einmal. Gruppen- und Andere-Rechte
+/// die modusregel existiert genau einmal. Gruppen- und Andere-Rechte
 /// sowie Spezialbits fallen weg; Besitzerrechte bleiben unveraendert.
 #[cfg(unix)]
 #[test]
@@ -599,7 +599,7 @@ fn owner_only_mode_entfernt_gruppenrechte_und_spezialbits() {
     }
 }
 
-/// FR-2/R9: Bestand mit Spezialbits wird beim Anlegen auf `0700` gezogen; die
+/// Bestand mit Spezialbits wird beim Anlegen auf `0700` gezogen; die
 /// Assertion laeuft auf `& 0o7777`, sonst bliebe setuid/setgid/sticky unsichtbar.
 #[cfg(unix)]
 #[test]
@@ -621,7 +621,7 @@ fn prepare_app_dir_entfernt_spezialbits() {
     }
 }
 
-/// FR-2/R9: der pfadbasierte Fallback traegt `0111`/`0355` (EACCES beim
+/// der pfadbasierte Fallback traegt `0111`/`0355` (EACCES beim
 /// Deskriptor-Open) und muss dieselbe Regel anwenden wie der Deskriptorweg.
 #[cfg(unix)]
 #[test]
@@ -666,7 +666,7 @@ fn prepare_app_dir_datei_als_blatt_bleibt_unavailable() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// R2: das Verengen darf kein Verzeichnis außerhalb des App-Roots treffen.
+/// das Verengen darf kein Verzeichnis außerhalb des App-Roots treffen.
 /// Der Pfad wird abgelehnt, bevor irgendetwas angelegt wird.
 #[test]
 fn prepare_app_dir_lehnt_pfad_ausserhalb_des_app_roots_ab() {
@@ -687,7 +687,7 @@ fn prepare_app_dir_lehnt_pfad_ausserhalb_des_app_roots_ab() {
     let _ = std::fs::remove_dir_all(base);
 }
 
-/// B1: ein fehlender App-Root wird angelegt statt verlangt. Der Root entsteht im
+/// ein fehlender App-Root wird angelegt statt verlangt. Der Root entsteht im
 /// Default-Modus (ein fremdes Elternverzeichnis wie `~/.cache` darf nicht auf
 /// 0700 gezogen werden), das Kind bleibt privat.
 #[cfg(unix)]
@@ -709,7 +709,7 @@ fn prepare_app_dir_legt_fehlenden_root_an() {
     let _ = std::fs::remove_dir_all(base);
 }
 
-/// B2: der Root selbst ist kein App-Verzeichnis; Gleichheit wird abgelehnt,
+/// der Root selbst ist kein App-Verzeichnis; Gleichheit wird abgelehnt,
 /// bevor etwas angelegt oder verengt wird.
 #[test]
 fn prepare_app_dir_lehnt_root_selbst_ab() {
@@ -723,7 +723,7 @@ fn prepare_app_dir_lehnt_root_selbst_ab() {
     let _ = std::fs::remove_dir_all(base);
 }
 
-/// B3: die Symlink-Ablehnung läuft auf dem Rohpfad VOR dem Kanonisieren, damit
+/// die Symlink-Ablehnung läuft auf dem Rohpfad VOR dem Kanonisieren, damit
 /// eine Symlink-Komponente `symlink-rejected` meldet und nicht als
 /// `blocked-location` des Descendant-Checks endet.
 #[cfg(unix)]
@@ -743,7 +743,7 @@ fn prepare_app_dir_lehnt_blatt_symlink_als_symlink_rejected_ab() {
     let _ = std::fs::remove_dir_all(base);
 }
 
-/// B3: auch ein Symlink im Elternpfad bleibt `symlink-rejected`.
+/// auch ein Symlink im Elternpfad bleibt `symlink-rejected`.
 #[cfg(unix)]
 #[test]
 fn prepare_app_dir_lehnt_eltern_symlink_als_symlink_rejected_ab() {
@@ -762,7 +762,7 @@ fn prepare_app_dir_lehnt_eltern_symlink_als_symlink_rejected_ab() {
     let _ = std::fs::remove_dir_all(base);
 }
 
-/// B3: auch ein toter Blatt-Symlink bleibt `symlink-rejected`. `path.exists()`
+/// auch ein toter Blatt-Symlink bleibt `symlink-rejected`. `path.exists()`
 /// folgt dem Symlink und ist hier `false`; ohne `include_leaf = true` bliebe das
 /// Blatt ungeprueft und der Pfad endete erst beim Anlegen als `unavailable`.
 #[cfg(unix)]
@@ -786,7 +786,7 @@ fn prepare_app_dir_lehnt_toten_blatt_symlink_ab() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// B4: der pfadbasierte Fallback überspringt ein Blatt-Symlink und verengt das
+/// der pfadbasierte Fallback überspringt ein Blatt-Symlink und verengt das
 /// Ziel dahinter nicht.
 #[test]
 fn restrict_dir_to_owner_verengt_kein_blatt_symlink_ziel() {
@@ -813,7 +813,7 @@ fn restrict_dir_to_owner_verengt_kein_blatt_symlink_ziel() {
     let _ = std::fs::remove_dir_all(base);
 }
 
-/// B4: ohne Leserecht (EACCES beim Deskriptor-Open) greift der pfadbasierte
+/// ohne Leserecht (EACCES beim Deskriptor-Open) greift der pfadbasierte
 /// Fallback und verengt trotzdem.
 #[test]
 fn restrict_dir_to_owner_verengt_trotz_fehlendem_leserecht() {
@@ -842,7 +842,7 @@ fn restrict_dir_to_owner_verengt_trotz_fehlendem_leserecht() {
     }
 }
 
-/// R9/R5: Bestand aus einer aelteren Version wird auch ohne Anlegen verengt.
+/// Bestand aus einer aelteren Version wird auch ohne Anlegen verengt.
 #[cfg(unix)]
 #[test]
 fn ensure_private_dir_verengt_bestand_auf_0700() {
@@ -861,7 +861,7 @@ fn ensure_private_dir_verengt_bestand_auf_0700() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// FR-3/R9: `build_environment_snapshot` legt Cache und Config ueber
+/// `build_environment_snapshot` legt Cache und Config ueber
 /// `prepare_app_dir` an und zieht einen Spezialbit-Bestand auf `0700`.
 /// Ohne Vormodus waere der Fall am HEAD gruen und damit kein Rot-Beleg.
 #[cfg(unix)]
@@ -956,7 +956,7 @@ fn content_read_folgt_den_lesern_aus_paths_ts() {
     }
 }
 
-/// S-09: Vor `symlink_metadata` und `reject_symlink_components` entscheidet der
+/// Vor `symlink_metadata` und `reject_symlink_components` entscheidet der
 /// lexikalische Scope-Check. Pfade außerhalb des Snapshots oder in gesperrten
 /// Systemverzeichnissen melden unabhängig von Existenz und Typ einheitlich
 /// `blocked-location`.

@@ -23,7 +23,7 @@ use crate::commands::steam_layout;
 
 /// Alle 21 geschützten Steam-Paket-AppIDs (Valve-Protons, Runtimes,
 /// Steamworks Common Redistributables), gespiegelt an `src/core/blocklist.ts`
-/// in `tests/security/mirrored-constants.test.ts` (Auflage E-1).
+/// in `tests/security/mirrored-constants.test.ts`.
 pub(crate) const PROTECTED_STEAM_APP_IDS: &[u32] = &[
     228980, 1070560, 1161040, 1245040, 1391110, 1420170, 1493710, 1580130, 1628350, 1826330,
     1887720, 2180100, 2230260, 2348590, 2805730, 3086180, 3658110, 4183110, 4628710, 4628740,
@@ -32,7 +32,7 @@ pub(crate) const PROTECTED_STEAM_APP_IDS: &[u32] = &[
 
 /// Zielart einer Löschung. Der Wire-Name (`orphan`, `trash`, `compatTool`)
 /// kommt aus dem serde-Rename; ein unbekannter Wert scheitert deshalb schon an
-/// der Tauri-Deserialisierung (FR-1).
+/// der Tauri-Deserialisierung.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum DeleteTargetType {
@@ -43,7 +43,7 @@ pub enum DeleteTargetType {
     GamePrefix,
 }
 
-/// Löschfolge eines Ziels (FR-2). Der Wire-Name kommt aus dem serde-Rename.
+/// Löschfolge eines Ziels. Der Wire-Name kommt aus dem serde-Rename.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum DeleteAction {
@@ -60,10 +60,10 @@ pub struct DeleteConsequence {
     pub description: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub affected_app_ids: Option<Vec<u32>>,
-    /// INV-6: das tool ist steams globale standard-zuordnung (mapping `"0"`).
+    /// das tool ist steams globale standard-zuordnung (mapping `"0"`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub affects_global_default: Option<bool>,
-    /// FR-8: die liste der betroffenen apps ist belegbar unvollständig, weil
+    /// die liste der betroffenen apps ist belegbar unvollständig, weil
     /// die tool-vdf nicht lesbar war. Immer serialisiert (auch `false`), damit
     /// die oberfläche „keine" nicht mit „unbekannt" verwechselt; `default`
     /// hält ältere payloads deserialisierbar.
@@ -215,7 +215,7 @@ pub(super) fn validate_trash_target(
     canon_str: &str,
     meta: &fs::Metadata,
 ) -> Result<(), errcode::AppError> {
-    // A-04: die live-ablehnungen dieser funktion tragen ihren kanonischen code;
+    // die live-ablehnungen dieser funktion tragen ihren kanonischen code;
     // als rohtext erschienen sie in der oberfläche als "unbekannt".
     if meta.file_type().is_symlink() {
         return Err(errcode::AppError::new(errcode::SYMLINK_REJECTED));
@@ -276,7 +276,7 @@ where
     )
 }
 
-/// Gemeinsamer Zielkontext der drei Löscharten (r-10): Eingabe- und kanonischer
+/// Gemeinsamer Zielkontext der drei Löscharten: Eingabe- und kanonischer
 /// Pfad, das eine `symlink_metadata` und die daraus gelesene Identität.
 struct DeleteTargetContext<'a> {
     target_path: &'a str,
@@ -322,7 +322,7 @@ pub(super) fn read_verified_libraries(
     let (libraries, unavailable) = read_library_folders_with_failures(steam_root)?;
     // fail-closed: ein scope- oder lesefehler einer gelisteten library
     // könnte ein installiertes spiel oder ein ziel außerhalb der erwarteten
-    // library-grenze verbergen (INV-2). nur belegte abwesenheit (`path-missing`)
+    // library-grenze verbergen. nur belegte abwesenheit (`path-missing`)
     // wird still übersprungen.
     if let Some(entry) = unavailable
         .iter()
@@ -336,7 +336,7 @@ pub(super) fn read_verified_libraries(
     Ok(libraries)
 }
 
-/// Löschziel „orphan" (compatdata/shadercache), r-10: fail-closed gegen
+/// Löschziel „orphan" (compatdata/shadercache): fail-closed gegen
 /// installierte Spiele, Shortcuts und gesperrte Libraries, danach die
 /// Papierkorb- bzw. Dauerlöschfolge. Code und Fehlerreihenfolge unverändert.
 fn parse_canonical_app_id(app_id_str: &str) -> Result<u32, errcode::AppError> {
@@ -431,7 +431,7 @@ where
     ))
 }
 
-/// Löschziel „trash" (r-10, S-07): Namensprüfung des Papierkorb-Eintrags,
+/// Löschziel „trash": Namensprüfung des Papierkorb-Eintrags,
 /// Abgleich gegen aktuell gelistete Libraries und dauerhafte Löschung.
 fn inspect_trash_target(
     context: &DeleteTargetContext<'_>,
@@ -454,9 +454,9 @@ fn inspect_trash_target(
         context
             .canonical
             .file_name()
-            // FR-6: `validate_trash_target` garantiert einen nicht-leeren
+            // `validate_trash_target` garantiert einen nicht-leeren
             // Basename des Papierkorb-Eintrags, der zweig ist unerreichbar
-            // (Audit 3.23 nicht reproduzierbar, keine Codeänderung).
+            // (nicht reproduzierbar, daher keine Codeänderung).
             .unwrap_or_default()
             .to_string_lossy()
     );
@@ -468,7 +468,7 @@ fn inspect_trash_target(
     ))
 }
 
-/// Löschziel „compatTool" (r-10): nur verwaltete GE-Namen direkt in
+/// Löschziel „compatTool": nur verwaltete GE-Namen direkt in
 /// `compatibilitytools.d`; die betroffenen AppIDs kommen aus `config.vdf`.
 fn inspect_compat_tool_target<F>(
     context: &DeleteTargetContext<'_>,
@@ -507,7 +507,7 @@ where
 
     // config.vdf trägt den internen namen aus der tool-vdf; er kann vom
     // ordnernamen abweichen. eine fehlende vdf ist belegte abwesenheit: nur
-    // der ordnername zählt. ein lesefehler ist keine abwesenheit (FR-8): der
+    // der ordnername zählt. ein lesefehler ist keine abwesenheit: der
     // ordnername zählt weiter, die app-liste wird aber als unbekannt
     // gemeldet, statt als leer zu gelten.
     let (internal_name, impact_unknown) =
@@ -595,7 +595,7 @@ fn inspect_extract_leftover_target(
     ))
 }
 
-/// Löschziel „gamePrefix" (F6 Prefix-Reset, Auflage E-3): eigener Inspektionspfad
+/// Löschziel „gamePrefix" (Prefix-Reset): eigener Inspektionspfad
 /// unabhängig von der Orphan-Prüfung. Erlaubt ausschließlich reguläre
 /// `compatdata/<appId>`-Ordner installierter Spiele (nicht in
 /// `PROTECTED_STEAM_APP_IDS`), belegt via gebundenem `appmanifest_<appId>.acf`
@@ -743,7 +743,7 @@ where
     };
 
     // Die Zieltypen teilen sich den Kopf (Scope, Identität, Zielart) und
-    // unterscheiden sich in Prüfliste und Löschfolge; je ein eigener Arm (r-10).
+    // unterscheiden sich in Prüfliste und Löschfolge; je ein eigener Arm.
     match target_type {
         DeleteTargetType::Orphan => {
             inspect_orphan_target(&context, &steam_root, &steam_root_fd, hook)

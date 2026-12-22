@@ -59,7 +59,7 @@ function createDownloadId(): string {
 /** Auftrags-Token je Store für `loadReleases`: `init()` und der Refresh-Knopf
  *  können parallel laden, und eine langsame ältere Antwort darf weder die
  *  frischeren Releases überschreiben noch den Ladezustand des jüngeren
- *  Auftrags beenden (U-05). */
+ *  Auftrags beenden. */
 const releasesGuard = new WeakMap<object, LatestGuard>();
 
 function getReleasesGuard(store: object): LatestGuard {
@@ -104,7 +104,7 @@ interface State {
   /** fehler beim entfernen eines installierten tools. bewusst ein eigenes feld:
    *  er gehört in den installiert-abschnitt (die ansicht rendert `loadError`
    *  unter der release-überschrift) und darf nicht von jedem release-refresh
-   *  oder einer erfolgreichen installation gelöscht werden (A-05). */
+   *  oder einer erfolgreichen installation gelöscht werden. */
   _removeErrorSource: { error: unknown } | null;
   removeErrorTarget: RemoveErrorTarget | null;
   lastFetchedAt: number | null; // letzter echter github-kontakt
@@ -117,7 +117,7 @@ interface State {
   listenerReady: boolean;
   /** warnung an den installierten release gebunden, nicht an den job, der job
    *  wird nach erfolgreichem install gelöscht. überschreiben statt reset. */
-  warning: { tag: string; msg: string } | null;
+  _warningTag: string | null;
 }
 
 export const useProtonStore = defineStore("proton", {
@@ -135,7 +135,7 @@ export const useProtonStore = defineStore("proton", {
     busyRemove: null,
     extractLeftovers: [],
     listenerReady: false,
-    warning: null,
+    _warningTag: null,
   }),
   getters: {
     installedTools(): CompatTool[] {
@@ -157,6 +157,10 @@ export const useProtonStore = defineStore("proton", {
     },
     removeError: (s): string | null =>
       s._removeErrorSource ? removeErrorText(s._removeErrorSource.error) : null,
+    warning: (s): { tag: string; msg: string } | null =>
+      s._warningTag
+        ? { tag: s._warningTag, msg: t("proton.checksumUnavailable", { tag: s._warningTag }) }
+        : null,
   },
   actions: {
     init() {
@@ -191,7 +195,7 @@ export const useProtonStore = defineStore("proton", {
     },
 
     clearWarning() {
-      this.warning = null;
+      this._warningTag = null;
     },
 
     queueInstall(release: GeRelease) {
@@ -230,7 +234,7 @@ export const useProtonStore = defineStore("proton", {
             job.cancelDispatched = true;
           } catch (e: unknown) {
             // der abbruch ist bereits vorgemerkt; ein fehlgeschlagener
-            // backend-weckruf darf nicht still verschwinden (P6).
+            // backend-weckruf darf nicht still verschwinden.
             logEvent("warn", `Download-Abbruch fehlgeschlagen (${tag}): ${errText(e)}`);
           }
         }
@@ -260,7 +264,7 @@ export const useProtonStore = defineStore("proton", {
       // sonst „ohne verifikation installiert" neben der fehlermeldung zeigen.
       let warned = false;
       try {
-        // Absichtsfehler als code-tragender Fehler (B1/N-3): der install-fehler
+        // Absichtsfehler als code-tragender Fehler: der install-fehler
         // zeigt über formatError den gepflegten text statt "unbekannt".
         if (!steamRoot) {
           throw new ProtiumError("not-found", "no-scan-result", t("proton.noScanResult"));
@@ -284,9 +288,9 @@ export const useProtonStore = defineStore("proton", {
         this.extractLeftovers = [];
         if (warned) {
           logEvent("warn", `GE-Pruefsumme nicht verfuegbar (${tag})`);
-          this.warning = { tag, msg: t("proton.checksumUnavailable", { tag }) };
-        } else if (this.warning?.tag === tag) {
-          this.warning = null; // verifizierter reinstall desselben tags räumt die alte warnung
+          this._warningTag = tag;
+        } else if (this._warningTag === tag) {
+          this._warningTag = null; // verifizierter reinstall desselben tags räumt die alte warnung
         }
         delete this.jobs[tag];
       } catch (e) {
@@ -318,7 +322,7 @@ export const useProtonStore = defineStore("proton", {
         items: [options.name],
         onReserve: () => {
           // ein neuer versuch ersetzt die meldung des vorigen; sie bleibt sonst
-          // stehen, bis der nutzer erneut löscht (A-05).
+          // stehen, bis der nutzer erneut löscht.
           this._removeErrorSource = null;
           this.removeErrorTarget = null;
           this.busyRemove = options.name;

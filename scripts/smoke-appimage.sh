@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Artefakt-Smoke (A3) im Release-Job "build": die AppImage muss unter Xvfb
+# Artefakt-Smoke im Release-Job "build": die AppImage muss unter Xvfb
 # starten und ein Fenster zeigen. Aufruf: dbus-run-session -- bash smoke-appimage.sh <appimage>
 set -eu
 appimage=${1:?AppImage-Pfad fehlt}

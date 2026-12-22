@@ -47,7 +47,7 @@ fn environment_binary_read_requires_current_snapshot_root() {
     assert!(read_environment_file(&state, "/tmp/protium-not-authorized.jpg", "test").is_err());
 }
 
-// S-03: inhalte nur aus den dateien, die das frontend liest; config.vdf ohne
+// inhalte nur aus den dateien, die das frontend liest; config.vdf ohne
 // login-tokens.
 #[test]
 fn environment_read_liefert_nur_freigegebene_inhalte() {
@@ -264,7 +264,7 @@ fn environment_read_dir_erkennt_verzeichnis_tausch_vor_open() {
     assert!(result.unwrap_err().detail.contains("changed while opening"));
 }
 
-// B1-Beleg: cover-bytes als serde-json-zahlen-array sind ein Wire-Engpass.
+// cover-bytes als serde-json-zahlen-array sind ein Wire-Engpass.
 // 100 KB cover → ~330 KB json (3,3×) plus parse-kosten im webview; deshalb
 // liefert environment_read_binary eine binäre ipc-response.
 #[test]
@@ -283,11 +283,11 @@ fn binary_wire_form_als_json_array_ist_mehr_als_doppelt_so_gross() {
     );
 }
 
-// F5.4: der reduzierte config.vdf-inhalt trägt beide Mapping-layouts und
+// der reduzierte config.vdf-inhalt trägt beide Mapping-layouts und
 // nichts sonst. Der vertragstest für den TS-parser liegt in
 // tests/core/compatTools.test.ts. Den eingabetext (`BEIDE_LAYOUTS`) teilt
 // dieses modul mit `vdf_patch::tests`; er stand vorher wortgleich in beiden
-// testdateien (Befund 12).
+// testdateien.
 #[test]
 fn reduce_compat_config_enthaelt_beide_layouts_und_keine_fremden_bloecke() {
     let reduced = reduce_compat_config(BEIDE_LAYOUTS).unwrap();
@@ -351,7 +351,7 @@ fn reduce_compat_config_beide_layouts_ist_byte_gleich_der_fixture() {
 
 // Gegenprobe: liegt nur das klassische layout vor, bleibt das flache als
 // leeres gerüst der vorfahren-kette `Software`/`Valve`/`Steam` als zweiter
-// root-knoten stehen. Der klassische teil ist byte-gleich der S-03-fixture
+// root-knoten stehen. Der klassische teil ist byte-gleich der bestehenden fixture
 // (cross-parser-config-input.vdf trägt nur das klassische layout), sodass die
 // erwartung nicht frei erfunden ist.
 #[test]

@@ -1,4 +1,4 @@
-// Discovery und Snapshot-Aufbau der Steam-Umgebung (Audit 3.11).
+// Discovery und Snapshot-Aufbau der Steam-Umgebung.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -150,7 +150,7 @@ pub(crate) fn build_environment_snapshot_with(
     })?;
     let app_config_dir = prepare_app_dir(app_config_dir, config_root, "app config")?;
 
-    // S-11: `$HOME` und Vorfahren von `$HOME`, `$APPCACHE` oder `$APPCONFIG`
+    // `$HOME` und Vorfahren von `$HOME`, `$APPCACHE` oder `$APPCONFIG`
     // dürfen auch außerhalb des Steam-Roots nie als Library autorisiert werden.
     let mut libraries = Vec::with_capacity(unique.len());
     for lib in unique {

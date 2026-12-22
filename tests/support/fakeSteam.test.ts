@@ -31,7 +31,7 @@ describe("nodeFs().exists (INV-2: nur belegte abwesenheit ist 'existiert nicht')
   });
 
   it("reicht ELOOP aus einem symlink-loop weiter statt 'existiert nicht' zu melden", async () => {
-    // N5: der rethrow-zweig in `exists` ist die stelle, an der ein ELOOP nicht
+    // der rethrow-zweig in `exists` ist die stelle, an der ein ELOOP nicht
     // als „pfad fehlt“ durchrutschen darf. lstat auf den loop-symlink selbst
     // gelingt (er existiert), erst ein pfad DURCH den loop scheitert mit ELOOP.
     const dir = await tempDir();

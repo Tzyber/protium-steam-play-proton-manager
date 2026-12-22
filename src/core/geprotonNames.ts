@@ -1,11 +1,11 @@
-// GE-Namensregeln, aus `geproton.ts` herausgelöst (R-12): welche namen als
+// GE-Namensregeln, aus `geproton.ts` herausgelöst: welche namen als
 // verwaltete GE-Proton-installationen gelten.
 
 export const MANAGED_GE_NAME_RE = /^GE-Proton[0-9]+-[0-9]+(-(x86_64|aarch64))?$/;
 
 // upstream-snapshot 2026-08-20: suffix-assets ab GE-Proton11-4;
 // unsuffixt ist nur die belegte x86_64-legacy-familie bis 11-3.
-// export nur für den spiegel-test (tests/security/mirrored-constants.test.ts; Q-01).
+// export nur für den spiegel-test (tests/security/mirrored-constants.test.ts).
 export const LEGACY_MAX_MAJOR = 11;
 export const LEGACY_MAX_MINOR = 3;
 

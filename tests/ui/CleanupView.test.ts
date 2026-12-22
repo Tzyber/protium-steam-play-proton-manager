@@ -304,7 +304,7 @@ describe("CleanupView incomplete deletions", () => {
     vi.spyOn(store, "scanOrphans").mockResolvedValue(undefined);
     vi.spyOn(store, "scanTrash").mockResolvedValue(undefined);
     store.trash = [makeTrashEntry({ appId: 2, sizeBytes: 1024 })];
-    store.setTrashScanError(t("cleanup.trashUnreadable", { paths: "/lib" }));
+    store.setTrashScanError({ key: "cleanup.trashUnreadable", params: { paths: "/lib" } });
 
     const wrapper = mountCleanup();
     await wrapper.vm.$nextTick();
@@ -330,7 +330,7 @@ describe("CleanupView incomplete deletions", () => {
     vi.spyOn(store, "scanOrphans").mockResolvedValue(undefined);
     vi.spyOn(store, "scanTrash").mockResolvedValue(undefined);
     store.trash = [makeTrashEntry({ appId: 2, sizeBytes: 1024 })];
-    store.setTrashScanError(t("cleanup.trashUnreadable", { paths: "/lib" }));
+    store.setTrashScanError({ key: "cleanup.trashUnreadable", params: { paths: "/lib" } });
 
     const wrapper = mountCleanup();
     await wrapper.vm.$nextTick();

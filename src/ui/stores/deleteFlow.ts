@@ -1,4 +1,4 @@
-// Gemeinsame Lösch-Orchestrierung für Orphan-, Papierkorb- und GE-Tool-Flows (K-15):
+// Gemeinsame Lösch-Orchestrierung für Orphan-, Papierkorb- und GE-Tool-Flows:
 // Reservierung am ConfirmStore, sequenzielles Prepare, atomares Token-Cancel bei
 // Abbruch/Veraltung, Execute und anschließendes Aufräumen laufen einmal hier.
 

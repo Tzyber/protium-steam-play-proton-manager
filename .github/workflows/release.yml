@@ -4,7 +4,7 @@ on:
   push:
     tags:
       - "v*"
-  # Trockenlauf ohne Tag (A1b): baut im Zielcontainer, laesst aber das
+  # Trockenlauf ohne Tag: baut im Zielcontainer, laesst aber das
   # Versions-Gate und den Release-Schritt aus. Fuer Aenderungen an
   # Bauumgebung und Smoke-Schritten, ohne einen Draft zu erzeugen.
   workflow_dispatch:
@@ -49,8 +49,9 @@ jobs:
           echo "OK: $GITHUB_SHA liegt auf origin/main"
       # die namen sind die job-ids aus ci.yml (check, mutation, rust, audit).
       # fehlende oder laufende checks sind kein fehler, die CI laeuft beim push
-      # von commit und tag parallel. ein reiner doku-commit loest wegen
-      # paths-ignore keine CI aus, und ein push mehrerer commits prueft nur den
+      # von commit und tag parallel. ein reiner doku-commit loest wegen des
+      # paths-Filters in ci.yml (docs/** und **/*.md ausser README.md und
+      # README.en.md) keine CI aus, und ein push mehrerer commits prueft nur den
       # letzten. gibt es nach 10 minuten keinen der vier laeufe, bricht der
       # guard deshalb frueh ab. der abgleich ueber den job-namen bedeutet auch,
       # dass ein frueherer abgeschlossener nicht-gruener lauf desselben job-namens
@@ -90,7 +91,7 @@ jobs:
             if [ "$found" = 0 ] && [ "$api_ok" = 1 ] \
               && [ "$(date +%s)" -ge $(( start + 10 * 60 )) ]; then
               other=$(printf '%s\n' "$runs" | awk -F'\t' 'NF && $1 != "" { print $1 }' | sort -u | tr '\n' ' ' | sed 's/ *$//')
-              echo "FEHLER: zu $GITHUB_SHA fehlen alle erwarteten CI-Laeufe (erwartet: check, mutation, rust, audit; gefunden: ${other:-keine}); den release-commit einzeln pushen und eine Datei ausserhalb von paths-ignore beruehren"
+              echo "FEHLER: zu $GITHUB_SHA fehlen alle erwarteten CI-Laeufe (erwartet: check, mutation, rust, audit; gefunden: ${other:-keine}); den release-commit einzeln pushen und eine vom paths-Filter in ci.yml erfasste Datei beruehren"
               exit 1
             fi
             if [ "$(date +%s)" -ge "$deadline" ]; then
@@ -163,7 +164,6 @@ jobs:
     # 22.04-Container, damit die glibc-Untergrenze der Artefakte (2.34)
     # nicht mit dem Host-Image wandert. GitHub traegt das Label
     # ubuntu-22.04 am 2027-04-17 ab (actions/runner-images#14254);
-    # Plan: docs/notizen/plaene/a1-runner-migration-2026-09-16.md
     runs-on: ubuntu-24.04
     # Fangnetz fuer apt-get, cargo-build und Smoke-Test. Kein Laufzeitziel.
     timeout-minutes: 150
@@ -177,7 +177,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends git ca-certificates curl wget
 
-      # M4.5: action-tags auf commit-SHAs gepinnt (2026-07-31), mutable
+      # action-tags auf commit-SHAs gepinnt (2026-07-31), mutable
       # tags sind supply-chain-risiko, SHAs sind immutabel.
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -195,7 +195,7 @@ jobs:
         if: github.event_name != 'workflow_dispatch'
         run: node scripts/check-release-version.mjs
 
-      # P18/FR-1: fester Toolchain wie in rust-toolchain.toml, kein stable.
+      # fester Toolchain wie in rust-toolchain.toml, kein stable.
       - name: Rust
         uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable=v1
         with:
@@ -227,7 +227,7 @@ jobs:
         run: appstreamcli validate src-tauri/packaging/com.protium.desktop.metainfo.xml
 
       # appimagetool 1.9.1 gepinnt (identisch zu continuous, gleiche
-      # build-id 3431b179) → sha-verifizierbar, M4.5-konform. continuous
+      # build-id 3431b179) → sha-verifizierbar. continuous
       # gelangte teils als leerer/abgebrochener download auf den runner
       # (wget-exit 4 = network failure) → retries + größen- und
       # sha-check. `--appimage-extract` braucht kein /dev/fuse
@@ -251,14 +251,14 @@ jobs:
       # AppImage-bundling-Schritt abbrechen (reproduziert lokal, fix
       # verifiziert). system-libs sind bereits gestrippt, strip-überspringen
       # ist sicher.
-      # r-15: `tauri build` uebergibt `--locked` direkt an Cargo, sodass ein
+      # `tauri build` uebergibt `--locked` direkt an Cargo, sodass ein
       # veraendertes Cargo.lock den Release-Build sofort abbricht.
       - name: Build AppImage
         run: npm run tauri build -- --bundles appimage deb -- --locked
         env:
           NO_STRIP: "true"
 
-      # ABI-Gate (A1): die Supportmatrix haengt an der glibc-Untergrenze des
+      # ABI-Gate: die Supportmatrix haengt an der glibc-Untergrenze des
       # Binaries. Steigt sie ueber 2.34, ist die Bauumgebung gewandert und der
       # Release muss stoppen, statt still neuere Systeme vorauszusetzen.
       - name: Verify glibc floor
@@ -303,12 +303,12 @@ jobs:
           cmp squashfs-root/apprun-hooks/01-wayland-fix.sh "$GITHUB_WORKSPACE/src-tauri/appimage-hooks/01-wayland-fix.sh"
           echo "OK: ausgelieferter Hook ist identisch mit dem Repository"
 
-      # Artefakt-Smoke (A3): die fertige AppImage muss starten und ein Fenster
+      # Artefakt-Smoke: die fertige AppImage muss starten und ein Fenster
       # zeigen. Geprueft wird damit die Verpackung (AppRun, Wayland-Hook,
       # WebKit-Start), nicht die Vollstaendigkeit des Bibliotheks-Bundles: der
       # Job-Container traegt die Build-Abhaengigkeiten bereits. Ein Smoke in
       # einem frischen Container braucht Artefakt-Uebergabe zwischen Jobs und
-      # steht als Folgeschritt in der Akte. Lokal verifiziert am 2026-09-16:
+      # bleibt ein eigener Schritt. Lokal verifiziert am 2026-09-16:
       # Fenster 1280x800, WM_CLASS "protium"/"Protium".
       - name: Smoke test AppImage
         timeout-minutes: 10
@@ -330,8 +330,8 @@ jobs:
       # tauri-build gepatcht und neu gepackt, alles davor wäre falsch. Die
       # Liste entsteht in einem Staging-Verzeichnis, damit sie ohne
       # Verzeichnispräfix auskommt und `sha256sum -c SHA256SUMS` im
-      # Download-Ordner funktioniert. Signiert wird lokal (Option A,
-      # 2026-09-16); SHA256SUMS.asc kommt vor dem Publish in den Draft.
+      # Download-Ordner funktioniert. Signiert wird lokal; SHA256SUMS.asc kommt
+      # vor dem Publish in den Draft.
       - name: Create SHA256SUMS
         run: |
           STAGE=$(mktemp -d)

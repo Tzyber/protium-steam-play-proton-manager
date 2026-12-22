@@ -2,13 +2,13 @@ import { isRecord } from "./guards.js";
 import type { Http } from "./ports.js";
 
 /** aufrufer-/test-typ von `checkForUpdate` (nur `get`); kein produktiver
- *  fremdimport (K-13). */
+ *  fremdimport. */
 export type UpdateHttp = Pick<Http, "get">;
 
 export const UPDATE_RELEASE_URL =
   "https://github.com/Tzyber/protium-steam-play-proton-manager/releases";
 
-// export nur für den spiegel-test (tests/security/github-capability.test.ts; Q-02)
+// export nur für den spiegel-test (tests/security/github-capability.test.ts)
 export const LATEST_RELEASE_URL =
   "https://api.github.com/repos/Tzyber/protium-steam-play-proton-manager/releases/latest";
 const STABLE_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
@@ -26,7 +26,7 @@ function parseVersion(value: string): [number, number, number] | null {
 
 function isHigher(candidate: [number, number, number], current: [number, number, number]): boolean {
   // feste tupellänge: positionale destrukturierung kennt keine lücken, ein
-  // undefined-guard wäre tot (K-14).
+  // undefined-guard wäre tot.
   const [candidateMajor, candidateMinor, candidatePatch] = candidate;
   const [currentMajor, currentMinor, currentPatch] = current;
   if (candidateMajor !== currentMajor) return candidateMajor > currentMajor;
@@ -45,7 +45,7 @@ function latestStableVersion(value: unknown): string | null {
     return null;
   }
   // policy: die releases dieses repos tragen ein "v"-präfix; ein tag ohne
-  // präfix ist kein release-stand für den versionsvergleich und wird verworfen (K-14).
+  // präfix ist kein release-stand für den versionsvergleich und wird verworfen.
   const version = release.tag_name.startsWith("v") ? release.tag_name.slice(1) : "";
   return parseVersion(version) ? version : null;
 }

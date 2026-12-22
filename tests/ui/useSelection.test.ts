@@ -1,4 +1,4 @@
-// Audit 4.2: `useSelection` meldet „alle ausgewählt", sobald alle kandidaten
+// `useSelection` meldet „alle ausgewählt", sobald alle kandidaten
 // gewählt sind, löschte beim abwählen aber nur über `selectable()`. Ein manuell
 // gewählter, nicht wählbarer eintrag (z. b. `potentialShortcut`) blieb dadurch
 // ausgewählt: der knopf meldete „auswählen", der löschdialog enthielt ihn

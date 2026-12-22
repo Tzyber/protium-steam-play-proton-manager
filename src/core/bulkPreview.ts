@@ -1,4 +1,4 @@
-// Reine Vorschau- und Payload-Berechnung für F3-Massenänderungen (INV-5: UI-frei).
+// Reine Vorschau- und Payload-Berechnung für Massenänderungen (UI-frei).
 // Die gesendeten Bulk-Einträge entstehen unmittelbar aus den geänderten
 // Vorschauzeilen, sodass Anzeige und Schreibpayload nie auseinanderlaufen.
 

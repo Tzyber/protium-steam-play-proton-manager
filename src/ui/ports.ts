@@ -1,4 +1,4 @@
-// Composition-Root der UI (P10a/FR-2): die einzige Stelle der Oberfläche, die
+// Composition-Root der UI: die einzige Stelle der Oberfläche, die
 // den Tauri-Adapter kennt. UI-Module importieren `ports` und Typen von hier.
 import { tauriPorts } from "../core/adapters/tauri";
 

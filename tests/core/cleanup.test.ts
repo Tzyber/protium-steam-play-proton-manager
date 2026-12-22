@@ -162,7 +162,7 @@ describe("findOrphans", () => {
       if (path === unreadableDir) throw new Error("EACCES: permission denied");
       return originalReadDir(path);
     };
-    // exists bestätigt: der ordner ist da, nur nicht lesbar → INV-2, nicht leer.
+    // exists bestätigt: der ordner ist da, nur nicht lesbar, nicht leer.
     const originalExists = fs.exists;
     fs.exists = async (path) => (path === unreadableDir ? true : originalExists(path));
 
@@ -198,7 +198,7 @@ describe("findOrphans", () => {
   it("readDir wirft und exists wirft → pfad gilt als unlesbar (Befund 3)", async () => {
     // belegte abwesenheit braucht ENOENT/ENOTDIR oder ein exists, das den pfad
     // explizit als fehlend meldet. ein werfendes exists belegt nichts und darf
-    // den lesefehler nicht in „nichts gefunden“ verwandeln (INV-2).
+    // den lesefehler nicht in „nichts gefunden“ verwandeln.
     const { lib2, fs, installedAppIds } = await setup();
     const unreadableDir = `${lib2}/steamapps/shadercache`;
     const originalReadDir = fs.readDir;
@@ -387,7 +387,7 @@ describe("gemeinsamer compat-Iterator (K-05)", () => {
   });
 
   it("beide Scans melden dasselbe unlesbare compatdata typ-genau", async () => {
-    // entkoppelt (Befund 1): findSteamOwnedPrefixes verwirft sein Set nicht
+    // entkoppelt: findSteamOwnedPrefixes verwirft sein Set nicht
     // mehr, sondern meldet den ort selbst. Beide Scans sehen dieselben
     // libraries und typen, deshalb ist die doppelung erwartbar; der store
     // dedupliziert nach `path+type` (mergeOrphanUnreadable).
@@ -417,7 +417,7 @@ describe("gemeinsamer compat-Iterator (K-05)", () => {
     expect(prefixes).toEqual([]);
     // die unlesbare herkunft wird nicht als „nichts gefunden“ ausgegeben:
     // nur der lesbare shadercache-rest steht als orphan, der ort selbst muss
-    // typ-genau gemeldet werden (INV-2).
+    // typ-genau gemeldet werden.
     expect(orphans.map((entry) => entry.type)).toEqual(["shadercache"]);
     expect(unreadable).toEqual([{ path: unreadableDir, type: "compatdata" }]);
     expect(ownedUnreadable).toEqual([{ path: unreadableDir, type: "compatdata" }]);

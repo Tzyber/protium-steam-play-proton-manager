@@ -4,7 +4,7 @@ import { parseReleases } from "./geprotonReleases.js";
 import { isRecord } from "./guards.js";
 import type { Cache, Http, InstallPhase, System, TargetArch } from "./ports.js";
 
-// export nur für den spiegel-test (tests/security/github-capability.test.ts; Q-02)
+// export nur für den spiegel-test (tests/security/github-capability.test.ts)
 export const RELEASES_URL =
   "https://api.github.com/repos/GloriousEggroll/proton-ge-custom/releases?per_page=15";
 const CACHE_KEY = "gh:ge-releases";
@@ -56,7 +56,7 @@ export async function fetchReleases(
     const raw = await cache.get(cacheKey);
     if (raw) {
       const entry: unknown = JSON.parse(raw);
-      // shape-prüfung statt blindem cast (K-14): ein ungültiger oder fehlerhafter
+      // shape-prüfung statt blindem cast: ein ungültiger oder fehlerhafter
       // Cache (fremde form, body kein string) wird wie ein miss behandelt.
       if (
         isRecord(entry) &&
@@ -116,7 +116,7 @@ interface InstallOpts {
   release: GeRelease;
   downloadId: string; // korreliert die progress-events
   /** phases des installers; typ und werteliste kommen aus ports.ts, der
-   *  installer selbst meldet nur "downloading" (K-07). */
+   *  installer selbst meldet nur "downloading". */
   onPhase?: (phase: InstallPhase) => void;
   /** Backend meldet, dass das exakt abgeleitete SHA-Asset mit HTTP 404 fehlt. */
   onWarning?: () => void;

@@ -56,7 +56,7 @@ describe("parseCompatToolMapping (case-insensitive traversal)", () => {
     expect(parseCompatToolMapping('"InstallConfigStore"\n{\n}').size).toBe(0);
   });
 
-  // C-01: Number() liest auch "0x10" (16), "1e3" (1000) und "" (0); ein
+  // Number() liest auch "0x10" (16), "1e3" (1000) und "" (0); ein
   // solcher key darf nie als appId im mapping landen.
   it("ignoriert nicht-numerische keys statt sie als zahl zu lesen", () => {
     const cfg = `"InstallConfigStore"
@@ -90,7 +90,7 @@ describe("parseCompatToolMapping (case-insensitive traversal)", () => {
     expect([...map.entries()]).toEqual([[620, "echt"]]);
   });
 
-  // C-01-Nachbesserung: eine reine ziffernprüfung hat keine obergrenze.
+  // eine reine ziffernprüfung hat keine obergrenze.
   // Number() macht aus einer 400-stelligen ziffernfolge Infinity, und
   // MAX_APP_ID + 1 liegt darüber; beides darf nicht als appId in die map
   // landen. Die gültigen ränder (u32::MAX und der shortcut-bereich ab 2^31)
@@ -217,7 +217,7 @@ describe("parseCompatToolMapping (case-insensitive traversal)", () => {
   });
 });
 
-// F5.4: Steam legt die zuordnung in zwei layouts ab. Der lesepfad liest beide
+// Steam legt die zuordnung in zwei layouts ab. Der lesepfad liest beide
 // und ist first-wins; der löschpfad (delete_usage.rs:404-413) vereinigt beide
 // layouts und kann deshalb mehr apps nennen.
 describe("parseCompatToolMapping liest beide mapping-layouts", () => {
@@ -363,12 +363,12 @@ describe("readToolVdf", () => {
   });
 });
 
-// vertragstest S-03: die datei ist der byte-genaue output von
+// vertragstest: die datei ist der byte-genaue output von
 // extract_vdf_block für das klassische layout
 // (src-tauri/src/commands/vdf_patch_tests.rs,
 // cross_parser_mapping_ist_echter_rust_output). So kommt config.vdf im
-// frontend an: nur das mapping, ohne login-tokens. Seit F5.4 liefert der
-// produktive pfad (reduce_compat_config) zusätzlich das flache layout; die
+// frontend an: nur das mapping, ohne login-tokens. Der
+// produktive pfad (reduce_compat_config) liefert zusätzlich das flache layout; die
 // mehrfach-wurzel-form ist im block "beide mapping-layouts" oben gepinnt.
 describe("parseCompatToolMapping liest das reduzierte config.vdf", () => {
   const RUST_OUTPUT = readFileSync(

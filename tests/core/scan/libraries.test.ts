@@ -88,7 +88,7 @@ describe("readLibraryList", () => {
   it("meldet den sentinel an der steam-wurzel trotz gelesener wurzel", () => {
     // der parser setzt den sentinel auf `steamRoot`, das zugleich in
     // `libraries` steht: der read-filter darf die degradation nicht
-    // verschlucken, sonst meldet die coverage wieder „vollständig" (INV-2).
+    // verschlucken, sonst meldet die coverage wieder „vollständig".
     const result = readLibraryList({
       generation: 1,
       steamRoot: "/tmp/steam",

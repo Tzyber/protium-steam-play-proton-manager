@@ -1,4 +1,4 @@
-// gemeinsame obergrenzen der commands (P12b1): eine zahl für jede aufzählung,
+// gemeinsame obergrenzen der commands: eine zahl für jede aufzählung,
 // die ein angreifer mit leerem inhalt aufblähen kann (walk, papierkorb,
 // archiv), und ein eigener entpack-cap.
 
@@ -8,13 +8,13 @@
 /// stoppt eine inode- oder metadatenbombe.
 pub(crate) const MAX_ENTRIES: usize = 100_000;
 
-/// eigener entpack-cap (6.9): ein legitimes GE-Archiv liegt entpackt bei rund
+/// eigener entpack-cap: ein legitimes GE-Archiv liegt entpackt bei rund
 /// 2 GB, 4 GiB lässt luft und bleibt weit unter dem download-cap. Der
 /// download-cap (8 GiB) deckelt die datei auf der platte, nicht die entpackten
 /// bytes.
 pub(crate) const MAX_UNPACK_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 
-// Restrisiko 6.10 (IPC-rohgröße): ein Tauri-command sieht den request erst
+// Restrisiko IPC-rohgröße: ein Tauri-command sieht den request erst
 // nach der deserialisierung, ein 200-MB-payload wird also vollständig
 // allokiert, bevor eine längenprüfung greifen kann. Ohne IPC-hook auf seiten
 // Tauris ist das nicht begrenzbar; hier steht deshalb bewusst kein fake-cap,

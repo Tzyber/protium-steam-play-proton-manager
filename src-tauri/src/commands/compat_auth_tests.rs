@@ -16,7 +16,7 @@ fn tool_vdf(tool_name: &str) -> String {
     format!("\"compatibilitytools\" {{ \"compat_tools\" {{ \"{tool_name}\" {{ }} }} }}")
 }
 
-// Fixture für S-1: Tool-Ordner mit rohem VDF-inhalt. Bei gemischten
+// Fixture: Tool-Ordner mit rohem VDF-inhalt. Bei gemischten
 // fixtures steht `BrokenTool` zuerst, damit der kaputte ordner zuerst
 // gelesen wird (fs::read_dir liefert einträge in anlagereihenfolge) und
 // der test den alten abbruch reproduziert.
@@ -120,7 +120,7 @@ fn compat_parsefehler_eines_kandidaten_bricht_die_suche_nicht_ab() {
     // UTF-8-gültig, aber syntaktisch defekt (unterminierter string): der
     // parser scheitert, der ordner wird wie ein unlesbarer verlassen. Der
     // angefragte name steht bewusst nicht in dieser datei, aus
-    // unparsbarem inhalt wird nie autorisiert (S-1).
+    // unparsbarem inhalt wird nie autorisiert.
     let broken = b"\"compatibilitytools\" { \"compat_tools\" { \"BrokenTool";
 
     let only_broken = compat_tools_fixture("compat-parse-error-only", &[("BrokenTool", broken)]);
@@ -250,7 +250,7 @@ fn valve_libraryfolders_fehlende_vdf_nutzt_steamapps_fallback() {
 
 #[test]
 fn valve_authority_nutzt_die_discovery_kanonisierung_fuer_beide_library_aufrufer() {
-    // FR-2: die Library-Auflösung der Compat-Autorität geht durch
+    // die Library-Auflösung der Compat-Autorität geht durch
     // `libraryfolders::canonical_library`. Ein eigener `fs::canonicalize`-Weg
     // umgeht sanitize/is_safe_path/steamapps und schlägt hier fehl. Der
     // FD-Opener der externen Library bekommt den bereits kanonisierten Pfad
@@ -277,7 +277,7 @@ fn valve_authority_nutzt_die_discovery_kanonisierung_fuer_beide_library_aufrufer
     );
 }
 
-/// FR-2: eine Library, die die Discovery-Härtung nicht besteht (hier:
+/// eine Library, die die Discovery-Härtung nicht besteht (hier:
 /// `..`-Komponente), autorisiert nichts und wird übersprungen; derselbe Pfad
 /// ohne `..` autorisiert weiterhin.
 #[test]
@@ -457,7 +457,7 @@ fn valve_authority_nicht_gemountete_library_blockiert_spaetere_nicht() {
     let without_manifest = root.join("library-a");
     std::fs::create_dir_all(without_manifest.join("steamapps")).unwrap();
     // library B ist gelistet, aber nicht gemountet: der fehlende pfad darf
-    // die suche nicht abbrechen (INV-2), sonst bliebe library C unsichtbar.
+    // die suche nicht abbrechen, sonst bliebe library C unsichtbar.
     let missing = root.join("library-b");
     let external = root.join("library-c");
     std::fs::create_dir_all(external.join("steamapps")).unwrap();
@@ -658,7 +658,7 @@ fn legacy_ge_schwelle_ist_fuer_namensregel_und_release_regel_dieselbe() {
     assert!(is_managed_ge_name("GE-Proton11-4-x86_64"));
 }
 
-/// F-03: das slice-pattern bindet genau einen eintrag und lehnt 0 und mehrere
+/// das slice-pattern bindet genau einen eintrag und lehnt 0 und mehrere
 /// mit demselben fehler ab (die grenze selbst ist unveraendert); der frühere
 /// unerreichbare zweig haette bei kuenftigen aenderungen still `Ok(None)`
 /// geliefert.
@@ -721,7 +721,7 @@ mod manifest_reader_tests {
                     }),
                 expected
             );
-            // Producer 5 (A-04): die meldungen des gemeinsamen readers tragen den
+            // die meldungen des gemeinsamen readers tragen den
             // kanonischen code im leitfeld, nicht nur die klassifikation.
             match &shared {
                 Err(ManifestReadError::Unreadable(message)) => assert!(

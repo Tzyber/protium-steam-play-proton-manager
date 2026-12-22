@@ -51,7 +51,7 @@ fn defekte_libraryfolders_tragen_unreadable() {
     }
 }
 
-/// 1.11/3.6: der harte Root-Fehler trägt seinen Grund als Code. Ohne ihn
+/// der harte Root-Fehler trägt seinen Grund als Code. Ohne ihn
 /// landet ein fehlender Steam-Root als Rohtext an der UI-Grenze und wird dort
 /// als "unbekannt" angezeigt statt als "nicht gefunden".
 #[test]
@@ -69,7 +69,7 @@ fn fehlender_steam_root_traegt_not_found() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// 3.6: ein Root ohne Lesbarkeit (hier: eine Datei statt eines Verzeichnisses)
+/// ein Root ohne Lesbarkeit (hier: eine Datei statt eines Verzeichnisses)
 /// ist `unreadable`, nicht `not-found`: belegte abwesenheit darf nicht
 /// vorgetäuscht werden.
 #[test]
@@ -97,7 +97,7 @@ fn blocklist_ablehnung_des_roots_bleibt_einfach_kodiert() {
     );
 }
 
-/// P2-1: `sanitize_path` liefert seinen code bereits selbst
+/// `sanitize_path` liefert seinen code bereits selbst
 /// (`blocked-location: library path: ...`). Setzte der aufrufer ein eigenes
 /// präfix davor, stünde der code nicht mehr im leitfeld, `root_error` würde den
 /// text ein zweites mal kodieren und die oberfläche sähe
@@ -202,7 +202,7 @@ fn read_library_folders_lehnt_dateien_ueber_dem_read_limit_ab() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// Deckt das TOCTOU-Fenster aus S-2 ab: eine reguläre, gültige Datei besteht
+/// Deckt das TOCTOU-Fenster ab: eine reguläre, gültige Datei besteht
 /// die Pfad-Vorprüfung, im Hook wird sie gegen ein Verzeichnis getauscht.
 /// Die alte Pfad-Lesung scheitert dann erst an `read` (EISDIR), die
 /// Deskriptorkette erkennt den Typ am Deskriptor. Bewusst kein FIFO: ein
@@ -358,8 +358,8 @@ fn read_library_folders_config_und_steamapps_fallback_bleiben_identisch() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// F1: fehlgeschlagene libraries bleiben mit grund erhalten statt verworfen
-/// zu werden (INV-2). Nur `path-missing` ist belegte abwesenheit.
+/// fehlgeschlagene libraries bleiben mit grund erhalten statt verworfen
+/// zu werden. Nur `path-missing` ist belegte abwesenheit.
 #[test]
 fn read_library_folders_mit_failures_klassifiziert_und_sammelt_gruende() {
     let root = wsg_fixture("lf-unavailable-reasons");
@@ -494,10 +494,10 @@ fn read_library_folders_happy_path_und_corrupt() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// Regression (adversatives review, befund 2): der identitäts-stat des dedups
+/// Regression (adversatives review): der identitäts-stat des dedups
 /// darf die discovery nicht mehr hart abbrechen. Eine zwischen
 /// `canonical_library` und dem dedup verschwundene library degradiert in die
-/// fehlerliste, die übrigen libraries bleiben erhalten (INV-2: skip + warning).
+/// fehlerliste, die übrigen libraries bleiben erhalten (skip + warning).
 #[test]
 fn identitaets_stat_degradiert_verschwundene_libraries_statt_abzubrechen() {
     let root = wsg_fixture("lf-identity-degrade");
@@ -551,7 +551,7 @@ fn identitaets_stat_meldet_unlesbare_libraries_als_read_failed() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// S-11: Ein Vorfahr des Steam-Roots (etwa `$HOME` mit vorhandenem
+/// Ein Vorfahr des Steam-Roots (etwa `$HOME` mit vorhandenem
 /// `~/steamapps`) darf über `libraryfolders.vdf` nicht in `libraries`
 /// aufgenommen werden.
 #[test]

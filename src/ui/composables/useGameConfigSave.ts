@@ -65,10 +65,10 @@ async function runSave(run: SaveRun): Promise<void> {
     }
     run.state.value = result === "written" ? { kind: "saved" } : { kind: "idle" };
   } catch (e) {
-    // Ein Fehler bleibt sichtbar (U-02), auch wenn der Entwurf während des
+    // Ein Fehler bleibt sichtbar, auch wenn der Entwurf während des
     // Writes weiterlief: der Vorgang ist gescheitert, und ein unsicherer
     // Ausgang (write-may-have-applied) darf nicht verlorengehen. Nur ein
-    // überholter Auftrag verwirft die Meldung. (N-2: `stillMatches` ließ den
+    // überholter Auftrag verwirft die Meldung. (`stillMatches` ließ den
     // Ladezustand hier dauerhaft stehen.)
     if (!run.request.matches(token)) return;
     run.state.value = errorState(e);
@@ -80,7 +80,7 @@ async function runSave(run: SaveRun): Promise<void> {
  *  gleicher appId und löst sich erst bei Gleichlauf oder appId-Wechsel auf. */
 function useShadowField(game: Readonly<Ref<Game | null>>, readBackend: () => string) {
   // `null` heißt kein entwurf: dann folgt das feld dem backend und eine externe
-  // änderung bei gleicher appId kommt an (Audit 1.1 / P4F1).
+  // änderung bei gleicher appId kommt an.
   const draft = ref<string | null>(null);
   const value = computed<string>({
     get: () => draft.value ?? readBackend(),
@@ -110,7 +110,7 @@ function useShadowField(game: Readonly<Ref<Game | null>>, readBackend: () => str
 
   // Ein echter Spielwechsel (andere appId) verwirft den Entwurf. Ein Rescan
   // tauscht dagegen das Spiel-Objekt bei gleicher appId aus; dann gehört der
-  // halb getippte Entwurf weiter dem Nutzer (U-15).
+  // halb getippte Entwurf weiter dem Nutzer.
   watch(
     () => game.value?.appId ?? null,
     () => {
@@ -125,7 +125,7 @@ function useShadowField(game: Readonly<Ref<Game | null>>, readBackend: () => str
   // zieht das backend extern auf den entwurfswert nach (rescan, steam,
   // protonmanager), ist der entwurf erledigt: sonst bliebe der knopf aktiv und
   // der nächste klick schriebe denselben wert erneut durchs write-gate. ein
-  // abweichender externer wert lässt den entwurf stehen (U-15).
+  // abweichender externer wert lässt den entwurf stehen.
   watch(readBackend, () => {
     if (draft.value !== null && draft.value === readBackend()) {
       draft.value = null;
@@ -134,7 +134,7 @@ function useShadowField(game: Readonly<Ref<Game | null>>, readBackend: () => str
 
   function clearDraftIfSynced(submitted: string): void {
     // erst wenn der snapshot den geschriebenen wert trägt, ist der backend-stand
-    // erreicht; sonst bliebe die anzeige auf dem alten wert (Audit 1.1).
+    // erreicht; sonst bliebe die anzeige auf dem alten wert.
     if (rawState.value.kind === "saved" && readBackend() === submitted) {
       draft.value = null;
     }

@@ -29,11 +29,11 @@ export type PrefixMetaLoadStatus = "idle" | "loading" | "ready" | "unavailable";
 const MAX_PREFIX_META_BATCH = 4096;
 
 /** zwischenphase eines laufenden scans. der store hält sie getrennt vom status,
- *  damit die übersetzung erst in der ansicht entsteht (FR-1): ein im store
+ *  damit die übersetzung erst in der ansicht entsteht: ein im store
  *  abgelegter text bliebe sonst in der sprache des scan-zeitpunkts stehen. */
 type ScanPhase = "idle" | "finding-steam" | "scanning-library";
 
-// K-01: der ProtonDB-Nachlauf läuft bewusst im Store, nicht in einer
+// der ProtonDB-Nachlauf läuft bewusst im Store, nicht in einer
 // core-Orchestrierung. Er muss das lokale Resultat sofort anzeigen und den
 // Reststatus (protonDbRemaining, Generations-Guard) führen; ein gemeinsames
 // scanLibrary würde den Store an einen blockierenden await binden. Deshalb lebt
@@ -169,7 +169,7 @@ export const useScanStore = defineStore("scan", {
         // Die Oberfläche zeigt vom Warnungs-Detail nur, was als bekannter
         // Fehlercode übersetzbar ist. Der Rohtext bleibt hier im lokalen
         // Protokoll erhalten, sonst wäre die Ursache (z. B. EACCES auf einer
-        // Config) nirgends nachvollziehbar (V1).
+        // Config) nirgends nachvollziehbar.
         for (const warning of result.warnings) {
           if (warning.detail) {
             logEvent("warn", `Scan-Warnung ${warning.type}: ${warning.detail}`);
@@ -312,7 +312,7 @@ export const useScanStore = defineStore("scan", {
       pruneFiltersForResult(result);
     },
 
-    /** F6 Prefix-Reset: setzt bekannte Prefix-Metadaten auf missing, damit der
+    /** Prefix-Reset: setzt bekannte Prefix-Metadaten auf missing, damit der
      *  Prefix-Formatstand im Drawer nach dem Verschieben nicht veraltet bleibt. */
     markPrefixMissing(appId: number, library: string) {
       if (this.prefixMetaStatus !== "ready") return;

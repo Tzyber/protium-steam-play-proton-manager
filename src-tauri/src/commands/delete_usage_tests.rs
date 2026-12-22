@@ -37,7 +37,7 @@ fn is_app_installed_library_ohne_steamapps_wird_uebersprungen() {
     std::fs::create_dir_all(present.join("steamapps")).unwrap();
     let absent = root.join("absent"); // kein steamapps (z. b. volume nicht gemountet)
 
-    // fehlende steamapps = dort liegen keine manifeste: kein fehler (INV-2).
+    // fehlende steamapps = dort liegen keine manifeste: kein fehler.
     let libraries = vec![absent, present.clone()];
     assert!(is_app_installed_in_libraries(&libraries, 570)
         .unwrap()
@@ -512,7 +512,7 @@ fn shortcut_ids_for_account_deckt_filter_symlink_und_parse_ab() {
     .unwrap();
     // kein config-verzeichnis: dieser Account trägt nichts bei.
     std::fs::create_dir_all(userdata.join("456")).unwrap();
-    // kein Account-Name (2.10): wird vor dem open übersprungen.
+    // kein Account-Name: wird vor dem open übersprungen.
     std::fs::create_dir_all(userdata.join("12a")).unwrap();
     std::os::unix::fs::symlink(&account, userdata.join("789")).unwrap();
     std::os::unix::fs::symlink(&account, userdata.join("nope")).unwrap();

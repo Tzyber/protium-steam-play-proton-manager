@@ -43,7 +43,7 @@ export async function readCompatMapping(
   };
 }
 
-/** die eine INV-2-warnung für eine strukturell defekte localconfig. Zwei
+/** die eine warnung für eine strukturell defekte localconfig. Zwei
  *  stellen erzeugen sie: die vorab-probe hier (defekt auf den ebenen des
  *  abgefragten pfads) und `scanGames` pro spiel (defekt unterhalb eines
  *  spiel-blocks, `scan/local.ts` reicht ihn hoch). Beide müssen denselben text
@@ -112,7 +112,7 @@ export async function readLaunchConfig(
     // lexikalische parsefehler sind von aussen nicht sichtbar: `readTextFile`
     // gelingt, erst der strukturelle zugriff wirft. solche defekte treffen die
     // ganze datei und degradieren den status scan-weit, die spiele bleiben
-    // lesbar (INV-2). strukturelle defekte unterhalb eines spiel-pfads fängt
+    // lesbar. strukturelle defekte unterhalb eines spiel-pfads fängt
     // `scanGames` pro spiel ab.
     const parseError = localConfigText !== null ? isLocalConfigParseable(localConfigText) : null;
     if (parseError) {

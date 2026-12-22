@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { declarationValue, flattenCss, mediaRuleBlock, ruleBlock, ruleCount } from "./cssRules";
 import { readRepoFile } from "./themeTokens";
 
-/** FR-5: Charakterisierungs-Pin für den Regelparser. Ab dem Anlegen grün. */
+/** Charakterisierungs-Pin für den Regelparser. Ab dem Anlegen grün. */
 describe("cssRules: Styleblock-Grenzen", () => {
   it("die erste Regel eines SFC-Styleblocks zählt genau einmal", () => {
     expect(ruleCount(readRepoFile("src/ui/components/ConfirmDialog.vue"), ".backdrop")).toBe(1);

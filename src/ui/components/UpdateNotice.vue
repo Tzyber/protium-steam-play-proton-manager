@@ -30,7 +30,7 @@ function openUpdateRelease() {
 
 <template>
   <section v-if="updateVersion" class="update-notice">
-        <!-- live-rolle am text: die knöpfe daneben sind bedienung (FR-3, audit 4.18). -->
+        <!-- live-rolle am text: die knöpfe daneben sind bedienung. -->
         <span role="status">{{ t("app.updateAvailable", { version: updateVersion, current: appVersion }) }}</span>
         <button class="update-open" type="button" @click="openUpdateRelease">
           {{ t("app.openRelease") }}

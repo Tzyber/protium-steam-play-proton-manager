@@ -80,7 +80,7 @@ pub(crate) fn parse_version_text(content: &str) -> Option<String> {
 }
 
 /// Extrahiert ausschliesslich das einzelne Tool-Verzeichnissegment aus
-/// `config_info` (Roadmap Abschnitt P). Rohpfade verlassen Rust nie.
+/// `config_info`. Rohpfade verlassen Rust nie.
 pub(crate) fn parse_config_info_tool_dir(content: &str) -> Result<Option<String>, ()> {
     let mut found: Option<&str> = None;
 

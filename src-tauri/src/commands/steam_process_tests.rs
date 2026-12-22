@@ -3,7 +3,7 @@ use crate::commands::test_util::{funktion_body, production_source, TestDir};
 use std::os::unix::fs as unixfs;
 use std::path::Path;
 
-// P8 (Audit 5.5): der Steam-Check ist fail-closed. `probe_proc` belegt, dass
+// der Steam-Check ist fail-closed. `probe_proc` belegt, dass
 // die prozessliste des kernels lesbar und plausibel ist; die fixtures ahmen
 // die /proc-struktur nach (PID 2 = kthreadd). Jeder unerwartete zustand muss
 // `steam-check-unavailable` liefern, nie still `false`.
@@ -176,7 +176,7 @@ fn probe_exe_akzeptiert_eacces() {
 }
 
 /// Der namensvergleich nimmt `&OsStr` entgegen und ignoriert die schreibweise
-/// ohne umweg über einen String (Befund 3.21).
+/// ohne umweg über einen String.
 #[test]
 fn is_steam_process_name_erkennt_steam_und_helpers() {
     for (name, erwartet) in [
@@ -198,7 +198,7 @@ fn is_steam_process_name_erkennt_steam_und_helpers() {
     }
 }
 
-/// FR-3: kein `to_lowercase`/`into_owned` pro prozess und kein Sammel-Vec.
+/// kein `to_lowercase`/`into_owned` pro prozess und kein Sammel-Vec.
 /// Am verhalten ist das nicht sichtbar (beide formen matchen dieselben namen),
 /// deshalb pinnt der quelltext den weg über `&OsStr`.
 #[test]
@@ -316,7 +316,7 @@ fn probe_bleibt_im_scan_verdrahtet_und_meldet_read_dir_fehler() {
     // Auf einem echten /proc ist ein entferntes `?` nicht beobachtbar; der pin
     // hält die verdrahtung fest: der scan zieht die probe selbst, und die probe
     // bildet den `read_dir`-fehler ab. Ohne das wäre ein unlesbares /proc still
-    // "kein Steam" (Audit 5.5).
+    // "kein Steam".
     let production = production_source(include_str!("steam_process.rs"));
 
     let scan = funktion_body(production, "fn is_steam_running_sync()");

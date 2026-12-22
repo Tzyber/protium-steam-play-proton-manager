@@ -1,4 +1,4 @@
-// T-01: port-basierte mock-preamble für cleanupStore-tests.
+// port-basierte mock-preamble für cleanupStore-tests.
 // nur `src/core/adapters/tauri` (die echte I/O-grenze) wird durch in-memory
 // VFS + port-spies ersetzt; `cleanup`, `cleanupGate`, `shortcuts` und `trash`
 // laufen ungemockt. MUSS vor dem store-import geladen werden.

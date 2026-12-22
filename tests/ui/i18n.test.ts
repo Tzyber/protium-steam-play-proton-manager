@@ -100,7 +100,7 @@ describe("i18n, interpolation", () => {
     expect(t("library.gamesCount", {})).toBe("/ {n} spiele");
   });
 
-  // T-09: die beiden wortgleichen en-interpolations-Assertions ("… selected · …"
+  // die beiden wortgleichen en-interpolations-Assertions ("… selected · …"
   // und gamesCount {n:0}) wurden entfernt; die stärkere en-Abdeckung (mehrere
   // Keys, n:0 und n:42) liegt in tests/ui/i18n-en.test.ts, hier bleibt die
   // de-seite plus der sichtbare-platzhalter-fall.

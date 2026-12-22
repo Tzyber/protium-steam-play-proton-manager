@@ -1,6 +1,6 @@
-// Reiner Abgleich eines Backups gegen den aktuellen Scan (F2): liefert nur
+// Reiner Abgleich eines Backups gegen den aktuellen Scan: liefert nur
 // abweichende Werte, aus denen der Dialog die Write-Gate-Aufrufe baut.
-// INV-5: keine UI-Typen, keine Ports-Aufrufe; Eingaben kommen vom Aufrufer.
+// UI-frei: keine UI-Typen, keine Ports-Aufrufe; Eingaben kommen vom Aufrufer.
 
 import { steamUsableTools } from "./compatTools.js";
 import { isCanonicalAccountId, parseCanonicalAppIdKey } from "./guards.js";
@@ -37,10 +37,10 @@ export interface BackupDiffResult {
   rows: BackupDiffRow[];
   /** Diff des globalen Standards; nur bei config-Backups gesetzt. */
   globalDefault: BackupGlobalDefaultDiff | null;
-  /** C-3: localconfig-Backup eines fremden Accounts; es gibt nichts
+  /** localconfig-Backup eines fremden Accounts; es gibt nichts
    *  Zurückspielbares. */
   accountMismatch: boolean;
-  /** INV-2 / Q3: aktuelle Config-Lage ist unklar/unlesbar; kein Schein-Diff. */
+  /** aktuelle Config-Lage ist unklar/unlesbar; kein Schein-Diff. */
   configUnavailable: boolean;
 }
 
@@ -134,7 +134,7 @@ function buildLaunchRows(
   return rows;
 }
 
-/** Baut den Abgleich. Bei einem Account-Mismatch (C-3) oder unklarer
+/** Baut den Abgleich. Bei einem Account-Mismatch oder unklarer
  *  Config-Lage bleibt das Ergebnis leer: die UI blockiert das Zurückspielen. */
 export function buildBackupDiff(values: ConfigBackupValues, scan: ScanResult): BackupDiffResult {
   if (values.kind === "localconfig") {

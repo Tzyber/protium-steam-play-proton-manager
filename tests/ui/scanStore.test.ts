@@ -266,7 +266,7 @@ describe("scanStore.runScan", () => {
   });
 
   it("string-rejection (tauri-invoke) landet lesbar in error", async () => {
-    // tauri-invoke rejectet mit strings, nicht mit Error-objekten (A3)
+    // tauri-invoke rejectet mit strings, nicht mit Error-objekten
     mockDiscoverEnvironment.mockRejectedValue("blocked-location: /home/u");
     const store = useScanStore();
 

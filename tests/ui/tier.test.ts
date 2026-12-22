@@ -1,4 +1,4 @@
-// T-04: `src/ui/tier.ts` fließt in TierBadge, FilterBar und Drawer, hatte aber
+// `src/ui/tier.ts` fließt in TierBadge, FilterBar und Drawer, hatte aber
 // keinen direkten Test. Diese Datei verankert Farbe, englischen Markennamen und
 // lokalisierten Kurznamen unabhängig von einer bestimmten Komponente.
 

@@ -42,7 +42,7 @@ pub fn rotate_logs_if_needed(log_dir: &Path) {
                 };
                 let to = log_dir.join(format!("protium.log.{i}"));
                 if from.exists() {
-                    // R-04 (Audit 2026-11-17): best effort wie der panic-pfad -
+                    // best effort wie der panic-pfad -
                     // ein fehlgeschlagenes rename darf das loggen nicht
                     // abbrechen. Restrisiko: schlägt es dauerhaft fehl (z. b.
                     // ist `protium.log.1` ein verzeichnis), wächst das log
@@ -111,7 +111,7 @@ fn append_log_entry_with_roots(
 /// Pfad des Panic-Hooks: blockiert nie, denn der abstürzende Thread kann die
 /// Sperre selbst halten (`std::sync::Mutex` ist nicht reentrant) und würde
 /// sonst im Hook hängen bleiben. Ohne Rotation, reines Best effort.
-/// S-13: nimmt auch keinen `EnvironmentState`-Lock (Deadlock-Gefahr im Hook).
+/// nimmt auch keinen `EnvironmentState`-Lock (Deadlock-Gefahr im Hook).
 fn append_panic_entry(log_dir: &Path, message: &str) {
     let _guard = LOG_LOCK.try_lock().ok();
     let _ = write_log_line(log_dir, "error", message, false, &[]);
@@ -285,7 +285,7 @@ fn redact_log_text(
     library_roots: &[&str],
 ) -> String {
     let with_homes = mask_root_prefixes(text, [home, canonical_home].into_iter().flatten(), "~");
-    // S-13: Externe Library-Wurzeln nach Home und vor generischer/USER-Medien-Maske
+    // Externe Library-Wurzeln nach Home und vor generischer/USER-Medien-Maske
     // maskieren, damit `$HOME`-Libraries bei `~/...` und bekannte `/run/media/...`-
     // Libraries vollständig bei `<library>` bleiben (Reihenfolge).
     let with_libraries =
@@ -316,7 +316,7 @@ fn clean_log_message(
         .collect()
 }
 
-/// S-13: Best-effort-Kopie bekannter Library-Wurzeln vor dem Blocking-Pool;
+/// Best-effort-Kopie bekannter Library-Wurzeln vor dem Blocking-Pool;
 /// ein fehlender Snapshot oder poisoned Lock darf Diagnose-Logging nie blockieren.
 fn snapshot_library_roots(state: &EnvironmentState) -> Vec<String> {
     let Ok(snapshot) = state.current() else {
@@ -342,10 +342,10 @@ fn write_log_line(
     rotate: bool,
     library_roots: &[&str],
 ) -> Result<(), errcode::AppError> {
-    // r-14: die codes kommen als konstante aus errcode, nicht handgeformt
+    // die codes kommen als konstante aus errcode, nicht handgeformt
     // als praefix im format-string.
     //
-    // r-10: `log_dir` wird hier angelegt. Ist der Pfad schon eine Datei,
+    // `log_dir` wird hier angelegt. Ist der Pfad schon eine Datei,
     // scheitert `ensure_private_dir` beim mkdir und der Vorgang endet als
     // `unavailable` (die app-wurzel steht nicht bereit), nicht als lesefehler.
     ensure_private_dir(log_dir)
@@ -399,7 +399,7 @@ pub fn read_log_tail_from_dir(log_dir: &Path) -> Result<String, errcode::AppErro
     let main_log = log_dir.join("protium.log");
     let metadata = match fs::symlink_metadata(&main_log) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(String::new()),
-        // r-10: ENOTDIR bleibt `unreadable` - anders als `write_log_line`, weil
+        // ENOTDIR bleibt `unreadable` - anders als `write_log_line`, weil
         // das tail nichts anlegt; ein Nicht-Verzeichnis als `log_dir` ist damit
         // ein echter lesefehler des angeforderten pfads, keine fehlende app-wurzel.
         Err(error) => return Err(errcode::AppError::with_detail(errcode::UNREADABLE, error)),
@@ -439,7 +439,7 @@ pub async fn read_log_tail(app: tauri::AppHandle) -> Result<String, errcode::App
         .app_local_data_dir()
         .map_err(|error| errcode::AppError::with_detail(errcode::UNAVAILABLE, error))?;
     spawn_blocking_io(move || {
-        // FR-7: anlegen und verengen sind blockierende io und laufen deshalb im
+        // anlegen und verengen sind blockierende io und laufen deshalb im
         // blocking-pool statt auf dem Tokio-Worker.
         let log_dir = prepare_app_dir(&data_dir.join("logs"), &data_dir, "app logs")?;
         read_log_tail_from_dir(&log_dir)

@@ -29,7 +29,7 @@ export function asTier(raw: unknown): Tier {
   return oneOf(TIERS, raw) ?? "unknown";
 }
 
-/** compat-config-status aus einem rohwert (support-projektion, INV-3). */
+/** compat-config-status aus einem rohwert (support-projektion). */
 export function asCompatConfigStatus(raw: unknown): CompatConfigStatus | "unknown" {
   return oneOf(COMPAT_CONFIG_STATUSES, raw) ?? "unknown";
 }
@@ -98,7 +98,7 @@ export type CompatToolSource = (typeof COMPAT_TOOL_SOURCES)[number];
  *  aussage (config unlesbar). Gemeinsame quelle für `isCompatToolSentinel`
  *  (genutzt von `supportRedaction`); `scan/games.ts` und `scan/local.ts` führen
  *  die werte weiterhin literal, ein drift-schutz über alle aufrufer ist das
- *  nicht (K-06). */
+ *  nicht. */
 const COMPAT_TOOL_SENTINELS = ["default", "unknown"] as const;
 type CompatToolSentinel = (typeof COMPAT_TOOL_SENTINELS)[number];
 

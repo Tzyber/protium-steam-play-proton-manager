@@ -419,7 +419,7 @@ describe("cleanupBlockedFlags", () => {
   it("trashDelete sperrt ohne trashUnknown, aber mit jedem scan- und rest-beleg", () => {
     // ein unbekannter papierkorb-eintrag ist ein anzeigeproblem (er wird nicht
     // angeboten), kein beleg für einen unvollständigen scan: das löschen der
-    // erkannten einträge bleibt möglich (FR-4).
+    // erkannten einträge bleibt möglich.
     const unknown = cleanupBlockedFlags({ ...facts, trashUnknown: ["/lib/unknown"] });
     expect(unknown.trash).toBe(true);
     expect(unknown.trashDelete).toBe(false);

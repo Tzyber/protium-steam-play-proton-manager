@@ -69,7 +69,7 @@ const fs: FileSystem = {
   },
 };
 
-// S-02: Netzabfragen laufen über `http_get` in Rust. URL-Allowlist, Header,
+// Netzabfragen laufen über `http_get` in Rust. URL-Allowlist, Header,
 // Redirect-Verbot, 30-s-Timeout und Größenlimit liegen dort, nicht in der Webview.
 const http: Http = {
   async get(url, opts) {
@@ -97,7 +97,7 @@ function invalidSnapshot(): ProtiumError {
 
 /** fail-closed-platzhalter für einen snapshot, der seine discovery-fehler
  *  nicht belegt: er steht auf der wurzel und meint den ganzen scan, nicht eine
- *  einzelne library (INV-2). */
+ *  einzelne library. */
 function unavailableSentinel(steamRoot: string): SkippedLibrary[] {
   return [{ path: steamRoot, reason: "unverified" }];
 }
@@ -137,8 +137,8 @@ function parseUnavailableSystemCompatDirs(value: unknown): UnavailableSystemComp
 
 /** wire-grenze des environment-snapshots: `invoke` liefert `unknown`, und ein
  *  fremdes oder unvollständiges format darf weder pfad noch grund ungeprüft in
- *  den scan tragen (INV-7, INV-2). `generation` wird als nicht-negative ganze
- *  zahl durchgereicht; die eigentliche INV-7-prüfung (>= 1) bleibt in
+ *  den scan tragen. `generation` wird als nicht-negative ganze
+ *  zahl durchgereicht; die eigentliche prüfung (>= 1) bleibt in
  *  `scanLocal`. */
 export function parseEnvironmentSnapshot(raw: unknown): EnvironmentSnapshot {
   if (!isRecord(raw)) throw invalidSnapshot();
@@ -306,7 +306,7 @@ function cacheFile(key: string): string {
   return `${CACHE_SUBDIR}/${cacheFileHash(key)}.json`;
 }
 
-// Dateiname als Hash des Schlüssels (K-03): die frühere Sanitisierung
+// Dateiname als Hash des Schlüssels: die frühere Sanitisierung
 // (`key.replace(/[^a-zA-Z0-9._-]/g, "_")`) ließ "protondb:1" und "protondb_1"
 // in dieselbe Datei fallen und Werte still überschreiben. FNV-1a (64 bit) ist
 // deterministisch und bounded; die Umsetzung ist hier selbst geschrieben, die

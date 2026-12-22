@@ -7,7 +7,7 @@ import type { Ports } from "../ports.js";
 
 /** cover liegt unter librarycache/{appId}/{hash}/; der hash-unterordner ist
  *  unbekannt und muss durchsucht werden. Ein defekter cache zählt wie ein
- *  fehlender (INV-2: degradieren statt werfen). */
+ *  fehlender (degradieren statt werfen). */
 export async function resolveLocalHeader(
   fs: Ports["fs"],
   steamRoot: string,

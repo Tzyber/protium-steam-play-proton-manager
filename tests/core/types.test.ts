@@ -2,7 +2,7 @@
 // und der Domäne. Die Wertelisten sind die Wahrheit: alles, was kein exakt
 // passender String ist, fällt auf den Leerwert. Ein Umbau von `oneOf` auf einen
 // Objekt-Lookup oder einen Truthy-Test würde 42, true, Arrays und Objekte
-// durchlassen; diese Fälle halten die Nicht-String-Ablehnung fest (Review P2-2).
+// durchlassen; diese Fälle halten die Nicht-String-Ablehnung fest.
 
 import { describe, expect, it } from "vitest";
 import {

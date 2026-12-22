@@ -17,7 +17,7 @@ defineProps<{
   extraTitle?: string;
   /** Warnhinweis hinter dem Namen (möglicher Shortcut) */
   warning?: string;
-  /** Sichtbarer Spielstands-Hinweis auf verwaisten Prefixen (F9) */
+  /** Sichtbarer Spielstands-Hinweis auf verwaisten Prefixen */
   saveHint?: string;
   saveHintTone?: OrphanSaveState;
   /** Papierkorb-Zeilen tragen eine zusätzliche Datumsspalte */

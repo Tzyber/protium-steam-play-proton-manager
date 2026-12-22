@@ -1,4 +1,4 @@
-// Die eine fd-gebundene Lesekette für `libraryfolders.vdf` (r-06): Suche,
+// Die eine fd-gebundene Lesekette für `libraryfolders.vdf`: Suche,
 // Parser, gedeckelter no-follow-Read, Kanonisierung und (dev,ino)-Dedup der
 // gelisteten Libraries. Die Autorisierung des Environments bleibt in scope.rs.
 
@@ -86,7 +86,7 @@ pub(super) fn parse_library_folder_paths(text: &str) -> Result<Vec<PathBuf>, err
     Ok(paths)
 }
 
-/// Zeitpunkte der fd-gebundenen `libraryfolders.vdf`-Lesekette (r-06). Beide
+/// Zeitpunkte der fd-gebundenen `libraryfolders.vdf`-Lesekette. Beide
 /// Aufrufer (Discovery in `scope`, Valve-Autorität in `compat_auth`) bilden
 /// ihre bisherigen Testhaken darauf ab, ohne die Zeitpunkte zu verschieben.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,7 +97,7 @@ pub(super) enum LibraryFoldersStage {
     FileOpened,
 }
 
-/// Die eine fd-gebundene Lesekette für `libraryfolders.vdf` (r-06): dieselbe
+/// Die eine fd-gebundene Lesekette für `libraryfolders.vdf`: dieselbe
 /// Suchreihenfolge `config`/`steamapps`, dieselbe no-follow-Deskriptorkette und
 /// derselbe Cap wie die Discovery. Suchreihenfolge und Parser
 /// `parse_library_folder_paths` sind hier verankert, der Cap
@@ -140,7 +140,7 @@ pub(super) fn libraryfolders_contents_from_root_fd(
 }
 
 /// Liest `libraryfolders.vdf` über die gebundene no-follow-Deskriptorkette
-/// (S-2): Root und Unterverzeichnis werden als Deskriptor gebunden, die Datei
+/// Root und Unterverzeichnis werden als Deskriptor gebunden, die Datei
 /// per `openat(O_NOFOLLOW|O_NONBLOCK)` geöffnet und erst am Deskriptor auf
 /// regulären Typ und Größe geprüft. Ein Pfad-`fs::read` hinge sonst an einem
 /// FIFO, der zwischen Prüfung und Open untergeschoben wird. Der Hook sitzt
@@ -194,10 +194,10 @@ where
 }
 
 /// kanonisiert eine gelistete library und klassifiziert andernfalls den grund,
-/// warum sie nicht nutzbar ist (INV-2). `NotFound` ist belegte abwesenheit,
+/// warum sie nicht nutzbar ist. `NotFound` ist belegte abwesenheit,
 /// ablehnungen der pfad-validierung sind strukturschäden; echte io-fehler
 /// dürfen nicht als abwesenheit gelten, sonst würde ein zugriffsfehler still
-/// übersprungen. Zweiter Nutzer ist die Compat-Autorität (FR-2), deshalb
+/// übersprungen. Zweiter Nutzer ist die Compat-Autorität, deshalb
 /// `pub(super)`.
 pub(super) fn canonical_library(
     path: &Path,
@@ -264,14 +264,14 @@ pub(super) fn canonical_library(
 
 /// Nur für Tests, die den alten rückgabewert ohne fehlerliste festhalten.
 /// Produktionspfade nehmen `read_library_folders_with_failures`: eine hier
-/// verworfene fehlerliste wäre genau der F1-verlust (INV-2).
+/// verworfene fehlerliste würde nicht erreichbare libraries verschleiern.
 #[cfg(test)]
 pub(super) fn read_library_folders(steam_root: &Path) -> Result<Vec<PathBuf>, errcode::AppError> {
     Ok(read_library_folders_with_failures(steam_root)?.0)
 }
 
 /// Snapshot-variante: nicht erreichbare libraries werden als grund gesammelt
-/// statt verworfen (INV-2, F1). Der Steam-Root selbst bleibt hart.
+/// statt verworfen. Der Steam-Root selbst bleibt hart.
 pub(super) fn read_library_folders_with_failures(
     steam_root: &Path,
 ) -> Result<(Vec<PathBuf>, Vec<LibraryUnavailable>), errcode::AppError> {
@@ -279,8 +279,8 @@ pub(super) fn read_library_folders_with_failures(
 }
 
 /// Hook-Variante für die Tausch-Regression: der Hook läuft nach der
-/// Pfad-Vorprüfung und vor dem Deskriptor-Open, also in der TOCTOU-Lücke von
-/// S-2. Produktionsaufrufer nutzen `read_library_folders_with_failures` ohne Hook.
+/// Pfad-Vorprüfung und vor dem Deskriptor-Open, also in der TOCTOU-Lücke.
+/// Produktionsaufrufer nutzen `read_library_folders_with_failures` ohne Hook.
 fn read_library_folders_with_hook<F>(
     steam_root: &Path,
     hook: &mut F,
@@ -294,7 +294,7 @@ where
     for path in read_library_paths_with_hook(steam_root, hook)? {
         match canonical_library(&path) {
             Ok(canonical) => {
-                // S-11: ein echter Vorfahr des Steam-Roots (etwa `$HOME` mit
+                // ein echter Vorfahr des Steam-Roots (etwa `$HOME` mit
                 // `~/steamapps`) würde den gesamten Teilbaum bis hinauf zu `$HOME`
                 // autorisieren und darf nie in `libraries` landen.
                 if canonical != root_canon && is_descendant_of(&root_canon, &canonical) {
@@ -319,9 +319,9 @@ where
 
 /// (dev,ino)-dedup der kanonisierten libraries. Ein fehlschlag des
 /// identitäts-stats degradiert die betroffene library in `unavailable`
-/// (INV-2: skip + warning) statt die gesamte discovery abzubrechen: zwischen
+/// statt die gesamte discovery abzubrechen: zwischen
 /// `canonical_library` und diesem stat kann eine library abgehängt werden
-/// (adversatives review, befund 2). `NotFound` bleibt wie in `canonical_library`
+/// (adversatives review). `NotFound` bleibt wie in `canonical_library`
 /// belegte abwesenheit, jeder andere fehler ist ein zugriffsschaden.
 fn deduplicate_libraries_by_identity(
     libraries: Vec<PathBuf>,

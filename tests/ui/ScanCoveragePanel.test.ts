@@ -10,7 +10,7 @@ import { useCleanupStore } from "../../src/ui/stores/cleanupStore";
 import { useScanStore } from "../../src/ui/stores/scanStore";
 import { scanResult } from "../support/factories";
 
-/** P17a/FR-2 (4.14): die vier Karten kommen aus einer computed-Gruppenliste.
+/** die vier Karten kommen aus einer computed-Gruppenliste.
  *  Texte, Reihenfolge und Aufmerksamkeits-Markierung bleiben wie zuvor. */
 function seedScan(): void {
   const scan = useScanStore();

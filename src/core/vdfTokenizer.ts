@@ -1,4 +1,4 @@
-// gemeinsamer text-vdf-tokenizer (K-02) für `vdfRead.ts` (bytegenauer leser
+// gemeinsamer text-vdf-tokenizer für `vdfRead.ts` (bytegenauer leser
 // im string-patch-pfad). das patchen selbst lebt in rust, vdf_patch.rs.
 
 /** Signifikante VDF-tokens; trivia (whitespace, zeilen- und blockkommentar)
@@ -27,21 +27,21 @@ interface VdfTokenizeResult {
   /** gesetzt, wenn der text mitten in einem token endet (offener string oder
    *  offenes blockkommentar). die betroffene restfolge fehlt in `tokens`. */
   unterminated: "string" | "block-comment" | undefined;
-  /** gesetzt, wenn der text den token- oder tiefen-cap überschreitet (P12a).
+  /** gesetzt, wenn der text den token- oder tiefen-cap überschreitet.
    *  der betroffene rest fehlt in `tokens`; die aufrufer behandeln das wie
    *  `unterminated` (rest roh) oder brechen mit `vdf-limit` ab. */
   limitExceeded: "tokens" | "depth" | undefined;
 }
 
-/** P12a: tiefen-cap. Steam-Dateien liegen bei wenigen Ebenen. */
+/** tiefen-cap. Steam-Dateien liegen bei wenigen Ebenen. */
 const MAX_DEPTH = 256;
 
-/** Gemeinsamer Text-VDF-Tokenizer (K-02): ersetzt die zuvor unabhängigen
+/** Gemeinsamer Text-VDF-Tokenizer: ersetzt die zuvor unabhängigen
  *  Lexer (`vdfpatch.ts`/`manifest.ts`). Bewusst nicht-werfend, weil `vdfRead.ts`
  *  unter anderem kaputte Teilblöcke separat klassifiziert und Fehler erst dort
  *  ausgelöst werden. */
 export function tokenizeVdf(text: string): VdfTokenizeResult {
-  // P12a: ein token braucht mindestens ein zeichen, deshalb liegt der cap bei
+  // ein token braucht mindestens ein zeichen, deshalb liegt der cap bei
   // der halben textlänge plus kopfraum. er deckelt die arbeit eines
   // token-dichten stroms ("{}"), ohne legitime dateien zu treffen.
   // `text.length` zählt UTF-16-code-einheiten, das rust-pendant (`tokenize` in
@@ -123,12 +123,12 @@ export function tokenizeVdf(text: string): VdfTokenizeResult {
     if (character === "[") {
       // steam-conditional `[...]` hängt am vorigen wert und ist kein
       // key-/value-token; würde er zählen, kippte die key-erwartung und ein
-      // gefährlicher block-key liefe ungefiltert durch (R1). ein token statt
+      // gefährlicher block-key liefe ungefiltert durch. ein token statt
       // mehrerer bare-tokens hält auch `[$WIN32 || $OSX64]` zusammen; die
       // vorfassung in `vdfpatch.ts` zerlegte solche marker, was hier bewusst
       // vereinheitlicht wird. ende ist `]` oder das zeilenende.
       //
-      // WARUM vorwärtsscan statt zwei `indexOf` (A-01): beide suchen liefen ab
+      // WARUM vorwärtsscan statt zwei `indexOf`: beide suchen liefen ab
       // dem cursor bis ans textende, wenn das gesuchte zeichen fehlt. ohne
       // umbruch kostete damit jeder marker den rest des textes ⇒ O(n²). der
       // scan hier verbraucht genau die zeichen des tokens, der cursor springt
@@ -184,7 +184,7 @@ export function tokenizeVdf(text: string): VdfTokenizeResult {
     // bare token: unquoted key/value (alte dateien). bricht zusätzlich am
     // kommentaranfang ab, damit `value//rest` kein token wird; zwei der drei
     // vorfassungen und die geparste lib tun das, `vdfpatch.ts` tat es zuvor
-    // nicht (bewusste vereinheitlichung, K-02).
+    // nicht (bewusste vereinheitlichung).
     const start = cursor;
     while (cursor < text.length) {
       const current = text[cursor];
@@ -206,7 +206,7 @@ export function tokenizeVdf(text: string): VdfTokenizeResult {
     // bricht wie bei `http://x` → `http:` am kommentaranfang ab und der tote
     // rest endet am zeilenende, auch ohne `*/`. sonst würde ein unterminierter
     // blockkommentar im wert die ganze datei verschlucken und als lexikalisch
-    // defekt markieren (N-5). echte blockkommentare stehen nach einem trenner
+    // defekt markieren. echte blockkommentare stehen nach einem trenner
     // und laufen wie bisher bis `*/`.
     if (text[cursor] === "/" && text[cursor + 1] === "*") {
       const newline = text.indexOf("\n", cursor + 2);

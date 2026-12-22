@@ -40,7 +40,7 @@ const sameFootprintContext = sameContext<FootprintContext>([
   "compatdataNotChecked",
 ]);
 
-/** ein fehlgeschlagener Messlauf degradiert sichtbar (INV-2) statt zu werfen;
+/** ein fehlgeschlagener Messlauf degradiert sichtbar statt zu werfen;
  *  externe oder ungeprüfte compatdata wird dabei nicht als Fehler gemeldet. */
 function failedFootprint(context: FootprintContext): GameFootprint {
   return {

@@ -30,7 +30,7 @@ pub(super) fn validate_external_url(url: &str) -> Result<String, errcode::AppErr
     }
     let parsed = reqwest::Url::parse(url)
         .map_err(|error| errcode::AppError::with_detail(errcode::INVALID_URL, error))?;
-    // gemeinsame basis mit dem download-pfad (r-13). S-08: kein expliziter
+    // gemeinsame basis mit dem download-pfad. kein expliziter
     // port, keine query und kein fragment (schließt ?body=-exfil über browser
     // sowie WHATWG-whitespace-stripping aus).
     crate::commands::download::validate_https_credentials(&parsed)?;

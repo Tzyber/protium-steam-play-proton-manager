@@ -7,8 +7,8 @@ use std::path::Path;
 use sysinfo::{ProcessRefreshKind, RefreshKind, System};
 
 /// Belegt zuerst die Lesbarkeit der Prozessliste und meldet dann, ob ein
-/// Prozessname `steam` enthält. „Nicht belegbar" ist ein Fehler, kein `false`
-/// (Audit 5.5): eine verdeckte Liste sieht sonst wie „kein Steam" aus.
+/// Prozessname `steam` enthält. „Nicht belegbar" ist ein Fehler, kein `false`:
+/// eine verdeckte Liste sieht sonst wie „kein Steam" aus.
 /// Die Webview übergibt keinen Prozessnamen: ein generisches
 /// Process-Enumeration-Werkzeug wäre von dort aus wählbar.
 /// async + spawn_blocking: sync commands laufen bei tauri v2 auf dem main-thread,

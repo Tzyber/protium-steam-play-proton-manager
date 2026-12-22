@@ -39,8 +39,8 @@ export function readAppFields(localConfigText: string): {
 
 /** erkennt lexikalische defekte der localconfig (unterminierter string oder
  *  block-kommentar). die treffen die ganze datei und lassen deshalb JEDEN
- *  `getVdfValue`-aufruf werfen; der scan prüft das einmal vorab statt pro spiel
- *  (INV-2). strukturelle defekte unterhalb des geprüften pfads erkennt diese
+ *  `getVdfValue`-aufruf werfen; der scan prüft das einmal vorab statt pro spiel.
+ *  strukturelle defekte unterhalb des geprüften pfads erkennt diese
  *  probe NICHT; `scanGames` fängt dafür den einen tokenize-lauf von
  *  `readAppFields` ab und degradiert die quelle (localConfigDegraded). */
 export function isLocalConfigParseable(localConfigText: string): { detail: string } | null {

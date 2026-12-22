@@ -1,4 +1,4 @@
-// Orphan-Actions des cleanup-Stores (R-01): aus `cleanupStore.ts` herausgelöst.
+// Orphan-Actions des cleanup-Stores: aus `cleanupStore.ts` herausgelöst.
 // Gleiches Muster wie cleanupTrash.ts: Funktionen mit dem Store als erstem
 // Parameter, Aufrufe anderer Actions ausschließlich über `store.`, damit die
 // `vi.spyOn`-Spies der Tests greifen.
@@ -40,7 +40,7 @@ interface OrphanStore {
   orphans: OrphanEntry[];
   /** compatdata/shadercache-Verzeichnisse, deren Inhalt nicht gelesen werden
    *  konnte – typ-genau. Eine leere Orphan-Liste ist mit diesem Zustand kein
-   *  vollständiger Scan (INV-2). */
+   *  vollständiger Scan. */
   orphanUnreadable: OrphanUnreadable[];
   orphanNames: Record<string, string>;
   orphanSaveHints: Record<string, OrphanSaveHint>;
@@ -197,7 +197,7 @@ export async function scanOrphans(store: OrphanStore): Promise<void> {
     if (!isCurrent()) return;
     store.steamOwnedPrefixes = steamOwned.prefixes;
     // VOR dem frühabbruch bei leerer liste übernehmen: ein unlesbares
-    // compatdata/shadercache ist kein „nichts gefunden“ (INV-2), der
+    // compatdata/shadercache ist kein „nichts gefunden“, der
     // frühausstieg unten würde den Zustand sonst wieder verwerfen. Beide Scans
     // sehen dieselben compatdata-Orte, deshalb nach `path+type` dedupliziert.
     store.orphanUnreadable = mergeOrphanUnreadable(orphanScan.unreadable, steamOwned.unreadable);
@@ -257,7 +257,7 @@ export async function deleteOrphans(
     );
     return;
   }
-  // Die Sperre darf nicht stumm greifen (Befund 10): ein programmatischer
+  // Die Sperre darf nicht stumm greifen: ein programmatischer
   // Aufruf soll denselben Grund sehen, den der deaktivierte Knopf zeigt.
   // Vorhandene Meldungen bleiben stehen, statt sie durch eine allgemeinere zu ersetzen.
   const blockedTypes = [...new Set(entries.map((e) => e.type))].filter((type) =>
@@ -426,7 +426,7 @@ export async function deleteOrphans(
       const refreshGeneration = store._orphanScanGeneration + 1;
       await store.scanOrphans();
       if (store._orphanScanGeneration === refreshGeneration && errors.length) {
-        // der rescan-fehler bleibt sichtbar (INV-2), der löschtext kommt dazu.
+        // der rescan-fehler bleibt sichtbar, der löschtext kommt dazu.
         const execSource: OrphanErrorSource = { parts: errors };
         store.setOrphanError(
           store._orphanErrorSource ? { parts: [store._orphanErrorSource, execSource] } : execSource,

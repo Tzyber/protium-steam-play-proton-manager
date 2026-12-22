@@ -55,7 +55,7 @@ export function serializeSettings(settings: AppSettings): string {
   );
 }
 
-/** Lädt persistierte UI-Einstellungen vor dem Mount (fail-open, Geist von INV-2):
+/** Lädt persistierte UI-Einstellungen vor dem Mount (fail-open):
  *  überschreibt nur gültige Felder und wirft nie. Bei fehlender Datei (`null`)
  *  bleiben Defaults still stehen. */
 export async function initAppSettings(pinia: Pinia): Promise<void> {

@@ -20,7 +20,7 @@ import { ProtiumError } from "../../../src/core/errors";
 import { deriveScanCoverage } from "../../../src/core/scan/coverage";
 import { scanResult } from "../../support/factories";
 
-// S-02: kein webview-fetch mehr; url und etag gehen an den rust-command.
+// kein webview-fetch mehr; url und etag gehen an den rust-command.
 describe("http.get", () => {
   it("ruft http_get mit url und ifNoneMatch auf und bildet die antwort ab", async () => {
     vi.mocked(invoke).mockClear();
@@ -81,7 +81,7 @@ describe("Papierkorb-Listing IPC", () => {
     };
     vi.mocked(invoke).mockResolvedValueOnce(listing);
 
-    // identität statt gleichheit: kein inline gemappter wire-typ mehr (FR-4).
+    // identität statt gleichheit: kein inline gemappter wire-typ mehr.
     await expect(tauriPorts.system.listTrashEntries("/lib")).resolves.toBe(listing);
     expect(invoke).toHaveBeenCalledExactlyOnceWith("list_trash_entries", { library: "/lib" });
   });
@@ -153,7 +153,7 @@ function withoutUnavailableLibraries(value: unknown): Record<string, unknown> {
 }
 
 /** genau ein Sentinel auf der wurzel: er meint den ganzen scan, nicht eine
- *  einzelne library (fail-closed, INV-2). */
+ *  einzelne library (fail-closed). */
 const SENTINEL = { path: "/steam", reason: "unverified" };
 
 function expectInvalidSnapshot(raw: unknown): void {

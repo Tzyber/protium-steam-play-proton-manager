@@ -240,10 +240,10 @@ fn set_vdf_value_unterminierter_string_wirft() {
 
 #[test]
 fn scan_entries_meldet_key_ohne_wert_codiert() {
-    // r-17: der alte if-let-zweig war nach dem matches!-waechter immer wahr,
-    // also toter code; der zweig ist jetzt hart und codiert. Der vom audit
-    // behauptete index-panic war nicht erreichbar (der waechter fing den
-    // nicht-string-fall vorher ab); der test pinnt die meldung.
+    // der alte if-let-zweig war nach dem matches!-waechter immer wahr,
+    // also toter code; der zweig ist jetzt hart und codiert. Ein Index-Panic
+    // ist hier nicht erreichbar (der waechter fing den nicht-string-fall
+    // vorher ab); der test pinnt die meldung.
     let tokens = tokenize("\"Root\"").unwrap();
     let error = scan_entries(&tokens, 0, tokens.len()).unwrap_err();
     assert_eq!(
@@ -254,7 +254,7 @@ fn scan_entries_meldet_key_ohne_wert_codiert() {
 
 #[test]
 fn scan_entries_meldet_key_vor_klammer_codiert() {
-    // r-17: auch dieser zweig war toter code (der key ist an dieser stelle
+    // auch dieser zweig war toter code (der key ist an dieser stelle
     // bereits als String belegt) und returnt jetzt hart mit code, statt
     // stillschweigend durchzufallen.
     let tokens = tokenize("\"Root\" }").unwrap();
@@ -267,7 +267,7 @@ fn scan_entries_meldet_key_vor_klammer_codiert() {
 
 #[test]
 fn scan_entries_meldet_klammer_an_key_position_codiert() {
-    // r-17: ein klammer-token an key-position wird jetzt vom let-else hart
+    // ein klammer-token an key-position wird jetzt vom let-else hart
     // abgewiesen und codiert gemeldet; der alte matches!-waechter lieferte
     // hier schon denselben abbruch, nur ohne code.
     let tokens = tokenize("{ \"A\" \"1\" }").unwrap();
@@ -741,8 +741,7 @@ fn extract_vdf_block_ohne_mapping_liefert_leeres_geruest() {
 fn extract_vdf_block_lehnt_kaputte_datei_ab() {
     assert!(extract_vdf_block("\"InstallConfigStore\"\n{\n\t\"a\"\t\"b\n", &MAPPING_PATH).is_err());
     // ein leerer pfad: der wrapper reicht den leeren pfad als ein-elementige
-    // liste an `extract_vdf_blocks` weiter, das ihn codiert ablehnt
-    // (Befund 13).
+    // liste an `extract_vdf_blocks` weiter, das ihn codiert ablehnt.
     assert_eq!(
         extract_vdf_block("x", &[]).unwrap_err(),
         errcode::AppError::with_detail(errcode::INVALID_ID, "empty path")
@@ -751,14 +750,14 @@ fn extract_vdf_block_lehnt_kaputte_datei_ab() {
 
 #[test]
 fn cross_parser_mapping_ist_echter_rust_output() {
-    // vertragstest S-03: tests/core/compatTools.test.ts liest genau diese
+    // vertragstest: tests/core/compatTools.test.ts liest genau diese
     // datei mit parseCompatToolMapping zurück.
     let input = include_str!("../../../tests/fixtures/cross-parser-config-input.vdf");
     let expected = include_str!("../../../tests/fixtures/cross-parser-mapping-expected.vdf");
     assert_eq!(extract_vdf_block(input, &MAPPING_PATH).unwrap(), expected);
 }
 
-// F5.4: Steam legt die zuordnung in zwei layouts ab; beide werden in einem
+// Steam legt die zuordnung in zwei layouts ab; beide werden in einem
 // tokenize-lauf aus derselben datei gelesen. Das flache layout beginnt beim
 // root-knoten `Software`, das klassische bei `InstallConfigStore`.
 const MAPPING_PATH_FLACH: [&str; 4] = ["Software", "Valve", "Steam", "CompatToolMapping"];
@@ -766,7 +765,7 @@ const MAPPING_PATHS: [&[&str]; 2] = [&MAPPING_PATH, &MAPPING_PATH_FLACH];
 
 // `pub(crate)`: `environment_io::tests` prüft mit demselben text den vertrag von
 // `reduce_compat_config` gegen tests/fixtures/cross-parser-mapping-both-layouts.vdf.
-// Der text stand vorher wortgleich in beiden testdateien (Befund 12).
+// Der text stand vorher wortgleich in beiden testdateien.
 pub(crate) const BEIDE_LAYOUTS: &str = r#""InstallConfigStore"
 {
 	"Software"
@@ -888,14 +887,14 @@ fn extract_vdf_blocks_lehnt_kaputte_datei_ab() {
     // erste pfad für sich genommen auffindbar wäre.
     assert!(extract_vdf_blocks("\"Software\"\n{\n\t\"a\"\t\"b\n", &MAPPING_PATHS).is_err());
     // ein leerer pfad in der liste ist ebenso ein aufruferfehler; der code
-    // nennt den grund (Befund 13).
+    // nennt den grund.
     assert_eq!(
         extract_vdf_blocks(BEIDE_LAYOUTS, &[&[] as &[&str]]).unwrap_err(),
         errcode::AppError::with_detail(errcode::INVALID_ID, "empty path")
     );
 }
 
-// P12a: token- und tiefen-cap. ein token braucht mindestens ein byte, deshalb
+// token- und tiefen-cap. ein token braucht mindestens ein byte, deshalb
 // liegt der token-cap bei der halben textlänge plus kopfraum für dateien, in
 // denen trennzeichen und token gleich viele bytes belegen.
 const GROESSTE_FIXTURE: &str = include_str!("../../../tests/fixtures/text-vdf-golden.vdf");
@@ -987,7 +986,7 @@ fn find_entry_bricht_beim_treffer_ab() {
 
 #[test]
 fn extract_vdf_blocks_lehnt_leere_pfadliste_ab() {
-    // Befund 13: eine leere pfadliste war vorher ein stiller erfolg (`""`) und
+    // eine leere pfadliste war vorher ein stiller erfolg (`""`) und
     // damit nicht von "kein Mapping in der Datei" zu unterscheiden.
     assert_eq!(
         extract_vdf_blocks(BEIDE_LAYOUTS, &[]).unwrap_err(),

@@ -12,7 +12,7 @@ describe("paths", () => {
 
   it("baut Tool-Verzeichnis und Cover-Kandidat als Fabriken (K-04)", () => {
     // vorher baute die UI den Tool-Pfad selbst, cover.ts den Kandidaten
-    // selbst (INV-4). beide Pfade kommen jetzt aus paths.ts.
+    // selbst. beide Pfade kommen jetzt aus paths.ts.
     expect(paths.compatToolDir("/home/u/.steam", "GE-Proton9-27")).toBe(
       "/home/u/.steam/compatibilitytools.d/GE-Proton9-27",
     );

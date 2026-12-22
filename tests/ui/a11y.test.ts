@@ -286,7 +286,7 @@ describe("a11y Gate: berechneter Kontrast aus den Tokens", () => {
     // Die Sperre gilt für Fokusringe und Kontrollränder unbeschrifteter Controls.
     // Ränder textbeschrifteter Buttons (.sel-all, .save, .seg, .reset, .btn.ghost,
     // .row u. a.) sind nach der Entscheidung vom 2026-11-11 dekorativ, WCAG 1.4.11
-    // greift dort nicht; der Umbau ist P6.
+    // greift dort nicht; der Umbau steht noch aus.
     const locked: Array<[Pair[], number]> = [
       [onSurfaces("--signal-dim"), 3],
       [onSurfaces("--line"), 3],

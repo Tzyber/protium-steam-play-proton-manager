@@ -35,5 +35,5 @@ export function deriveScanCoverage(result: ScanResult): ScanCoverage {
 
 /** Eigene Zeile neben dem Library-Verdict: Cleanup ist nicht Teil des
  *  Library-Scans, sein Zustand darf `ScanCoverage["state"]` deshalb nicht
- *  verändern; Panel und Support-Bericht zeigen ihn getrennt (INV-2). */
+ *  verändern; Panel und Support-Bericht zeigen ihn getrennt. */
 export type CleanupCoverageState = "unchecked" | "complete" | "blocked";

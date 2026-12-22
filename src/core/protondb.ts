@@ -10,7 +10,7 @@ export const PROTONDB_FAILURE_BREAKER = 5;
 
 // Spiegel zu PROTONDB_SUMMARY_PREFIX in http_get.rs (`www`, nicht Apex), sonst
 // lehnt das Backend die URL ab. export nur für den spiegel-test
-// (tests/security/github-capability.test.ts; Q-02)
+// (tests/security/github-capability.test.ts)
 export const PROTONDB_API_BASE = "https://www.protondb.com/api/v1/reports/summaries";
 
 /** öffentliche protondb-seite eines spiels (reports mit OS/proton-version/text). */
@@ -122,7 +122,7 @@ export class ProtonDbClient {
         return { kind: "no-report", fromCache: false };
       }
       if (!res.ok) return { kind: "failed" };
-      // ein Nicht-Objekt ist kein report, sondern nur JSON dieser form (INV-3);
+      // ein Nicht-Objekt ist kein report, sondern nur JSON dieser form;
       // ohne die prüfung würde aus einer zahl ein report mit tier "unknown".
       const body: unknown = JSON.parse(res.text);
       if (!isRecord(body)) return { kind: "failed" };

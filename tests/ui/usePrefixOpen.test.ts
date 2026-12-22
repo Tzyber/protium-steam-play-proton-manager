@@ -220,7 +220,7 @@ describe("usePrefixOpen, open", () => {
     expect(state.value).toBe("idle");
   });
 
-  // 4.8: der kontextwechsel läuft über sameContext, nicht über einen
+  // der kontextwechsel läuft über sameContext, nicht über einen
   // JSON-String. A/B/A muss die offene anfrage weiterhin dauerhaft ungültig
   // machen — auch wenn A danach wieder dem ausgangszustand gleicht.
   it("A/B/A invalidiert die offene anfrage weiterhin", async () => {

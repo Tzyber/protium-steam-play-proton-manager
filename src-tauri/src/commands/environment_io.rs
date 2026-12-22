@@ -17,7 +17,7 @@ const MAX_ENVIRONMENT_DIR_ENTRIES: usize = 8192;
 /// tokenisiert die Datei einmal und liefert beide Blöcke in fester Reihenfolge,
 /// verbunden mit `\n`. Das Ergebnis hat zwei Root-Knoten; der TS-Parser liest
 /// sie als zwei Wurzeln. Fremde Teilbäume (Login-Tokens und Ähnliches) fallen
-/// weg (INV-7, S-03).
+/// weg.
 fn reduce_compat_config(text: &str) -> Result<String, errcode::AppError> {
     vdf_patch::extract_vdf_blocks(text, &steam_layout::COMPAT_TOOL_MAPPING_BASE_PATHS)
 }

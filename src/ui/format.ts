@@ -19,7 +19,7 @@ export function formatBytes(bytes: number | undefined): string {
 }
 
 /** Anzeigetext einer größe aus dem bericht. Fehlt der wert oder ist er
- *  unbrauchbar, steht der platzhalter (INV-2: „nicht gemessen" statt „0 B").
+ *  unbrauchbar, steht der platzhalter („nicht gemessen" statt „0 B").
  *  `measured` steht für eine belegte messung: dort ist die 0 ein gültiger wert
  *  („0 B") und nicht das „-", das leer/ungültig bedeutet. */
 export function sizeText(

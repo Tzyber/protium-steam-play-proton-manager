@@ -196,7 +196,7 @@ function stateError(s: SaveState): string | null {
 }
 // beide schreibpfade können gleichzeitig im fehlerland stehen. die meldung
 // zeigt jeden fehler (reihenfolge wie im formular: compat über startoptionen),
-// sonst verdeckte der eine den anderen (N-4).
+// sonst verdeckte der eine den anderen.
 const errorItems = computed(() =>
   [compatState.value, launchState.value]
     .map(stateError)
@@ -204,12 +204,12 @@ const errorItems = computed(() =>
 );
 // der garantiesatz gilt nur, wenn kein einziger zustand einen unsicheren
 // schreibausgang trägt: ein zweiter, sicherer fehler darf „nichts wurde
-// verändet" nicht freigeben, obwohl ein anderer vorgang womöglich griff (N-4).
+// verändet" nicht freigeben, obwohl ein anderer vorgang womöglich griff.
 const hasUncertainError = computed(() =>
   [compatState.value, launchState.value].some((s) => s.kind === "error" && s.uncertain),
 );
 // der fehler bleibt stehen, bis der nutzer ihn schließt: ein fehlgeschlagener
-// schreibvorgang darf nicht unbemerkt verschwinden (U-02).
+// schreibvorgang darf nicht unbemerkt verschwinden.
 function dismissError() {
   if (stateError(compatState.value)) compatState.value = { kind: "idle" };
   if (stateError(launchState.value)) launchState.value = { kind: "idle" };
@@ -319,7 +319,7 @@ function dismissError() {
           </p>
         </footer>
 
-        <!-- Ablehnung im B2-Muster: Titel, Pruefbericht, Garantiesatz -->
+        <!-- Ablehnung: Titel, Pruefbericht, Garantiesatz -->
         <div v-if="errorItems.length" class="drawer-error">
           <BlockedExplanation
             class="drawer-blocked"

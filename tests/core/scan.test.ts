@@ -151,7 +151,7 @@ describe("voller Scan (integration, dominiks reales setup)", () => {
   });
 
   it("meldet eine in libraryfolders.vdf gelistete, fehlende library als unvollständig", async () => {
-    // F1-regression: das backend liefert die fehlgeschlagene discovery im
+    // regressionstest: das backend liefert die fehlgeschlagene discovery im
     // snapshot; der scan darf sie nicht mehr stillschweigend als vollständig
     // ausgeben.
     const { root, lib2, staleLib, environment } = await buildFakeSteam();

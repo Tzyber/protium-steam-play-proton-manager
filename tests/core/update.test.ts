@@ -101,7 +101,7 @@ describe("checkForUpdate", () => {
         "0.6.10",
       ),
     ).resolves.toBeNull();
-    // tags ohne "v"-präfix werden verworfen (policy, K-14).
+    // tags ohne "v"-präfix werden verworfen (policy).
     await expect(
       checkForUpdate(
         httpResponse({ tag_name: "0.7.0", draft: false, prerelease: false }),

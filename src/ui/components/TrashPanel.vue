@@ -18,7 +18,7 @@ defineProps<{
   selection: Pick<ReturnType<typeof useSelection<TrashEntry>>, "selected" | "allSelected">;
 }>();
 
-// FR-4: nur die CleanupView mutiert die auswahl, das panel meldet die absicht.
+// nur die CleanupView mutiert die auswahl, das panel meldet die absicht.
 const emit = defineEmits<{
   toggle: [path: string];
   "select-all": [];

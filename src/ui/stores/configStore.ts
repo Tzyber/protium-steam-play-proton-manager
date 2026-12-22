@@ -34,7 +34,7 @@ function normalizeToolName(name: string | null): string | null {
  * zwischenzeitlicher Rescan ersetzt `scan.result`; dann gehört der
  * geschriebene Wert nicht mehr in den neuen Snapshot, sonst zeigte die
  * Oberfläche in einem neuen Snapshot eine Änderung, die im alten Environment
- * geschrieben wurde (N6).
+ * geschrieben wurde.
  */
 function isSameSnapshot(snapshot: unknown, generation: number): boolean {
   const scan = useScanStore();
@@ -111,9 +111,9 @@ export const useConfigStore = defineStore("config", {
       const generation = scan.scanGeneration;
       try {
         // Absichtsfehler liegen bewusst im try: als ProtiumError tragen sie
-        // ihren code (B1, formatError zeigt den gepflegten text statt
+        // ihren code (formatError zeigt den gepflegten text statt
         // "unbekannt"), und mapWriteError protokolliert sie wie jeden anderen
-        // schreibfehler (N-3).
+        // schreibfehler.
         if (!snapshot) {
           throw new ProtiumError("not-found", "no-scan-result", t("errors.noScanResult"));
         }

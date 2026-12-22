@@ -151,7 +151,7 @@ fn steamapps_symlink_ist_kein_verzeichnis() {
 
 #[test]
 fn nicht_lesbarer_papierkorb_traegt_den_io_code_mit_detail() {
-    // Producer 3 (A-04): chmod 000 auf `.protium-trash`. Der pfad ist als
+    // chmod 000 auf `.protium-trash`. Der pfad ist als
     // verzeichnis bestätigt (fstatat ohne Symlink-Folge), erst der gebundene
     // `open_dir_at` scheitert mit EACCES. Als nicht-root greift das — wie in
     // `prefix_tests::denied_prefix_is_unreadable`; als root umgeht der kernel die
@@ -255,7 +255,7 @@ fn eintraege_tragen_verzeichnis_datei_und_symlink_flags() {
 
 #[test]
 fn papierkorb_eintrag_traegt_den_einheitlichen_wire_namen() {
-    // FR-4: genau eine wire-form für DirEntry (isDirectory), nicht mehr isDir.
+    // genau eine wire-form für DirEntry (isDirectory), nicht mehr isDir.
     let fixture = Fixture::new("entries-wire");
     fs::create_dir(fixture.trash()).unwrap();
     fs::create_dir(fixture.trash().join("compatdata_620_1000")).unwrap();
@@ -284,7 +284,7 @@ fn leerer_papierkorb_ist_present_mit_null_eintraegen() {
     assert!(listing.entries.is_empty());
 }
 
-/// 6.8: auch das papierkorb-listing ist gedeckelt. Der kleine cap ersetzt
+/// auch das papierkorb-listing ist gedeckelt. Der kleine cap ersetzt
 /// 100 000 fixture-einträge; die produktion nutzt `limits::MAX_ENTRIES`.
 #[test]
 fn papierkorb_listing_bricht_am_eintrags_cap_ab() {
@@ -309,7 +309,7 @@ fn papierkorb_listing_bricht_am_eintrags_cap_ab() {
     assert!(error.detail.contains("trash entries"), "{error}");
 }
 
-/// 6.8: die produktion listet mit `MAX_ENTRIES`, nicht mit einem offenen cap.
+/// die produktion listet mit `MAX_ENTRIES`, nicht mit einem offenen cap.
 /// `usize::MAX` im aufruf bricht den pin.
 #[test]
 fn papierkorb_produktion_listet_mit_max_entries() {

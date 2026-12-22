@@ -122,7 +122,7 @@ describe("usePrefixReset (F6)", () => {
       const pending = useConfirmStore().pending;
       expect(pending?.title).toBe(t("drawer.prefixResetConfirmTitle"));
       expect(pending?.confirmLabel).toBe(t("drawer.prefixResetConfirmAction"));
-      // Alle vier INV-6-Pflichtpunkte prüfen
+      // Alle vier Pflichtpunkte der Bestätigung prüfen
       expect(pending?.message).toContain("drive_c/users/steamuser");
       expect(pending?.message).toContain("Steam Cloud");
       expect(pending?.message).toMatch(/Proton/);

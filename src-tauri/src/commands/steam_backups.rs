@@ -17,7 +17,7 @@ use crate::commands::vdf_patch;
 use crate::commands::write_gate::{is_valid_account_id, MAX_CONFIG_VDF_BYTES};
 
 /// Art eines config-backups. Der Wire-Name (`localconfig`, `config`) kommt aus
-/// dem serde-Rename (FR-3).
+/// dem serde-Rename.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum ConfigBackupKind {
@@ -35,7 +35,7 @@ pub struct ConfigBackupEntry {
     pub size_bytes: u64,
 }
 
-/// Typisierte Werte eines Config-Backups (F2, INV-T): nur Compat-Zuordnungen
+/// Typisierte Werte eines Config-Backups: nur Compat-Zuordnungen
 /// bzw. Startoptionen verlassen das Backend. `ConnectCache`-Tokens, Account-
 /// Namen und fremde VDF-Blöcke kommen in dieser Struktur nicht vor.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -94,7 +94,7 @@ fn vdf_scalar_in_range(
     }
 }
 
-/// Liest `CompatToolMapping` aus einem `config.vdf`-Backup (INV-T): `"0"`
+/// Liest `CompatToolMapping` aus einem `config.vdf`-Backup: `"0"`
 /// wird der globale Standard, kanonische AppIDs 1..=u32::MAX werden Mappings,
 /// alles andere (Tokens, Accounts, Pfade) bleibt draußen. Bei doppelten
 /// AppIDs gewinnt das erste Layout, wie im TS-Lesepfad.
@@ -154,8 +154,8 @@ fn parse_config_backup_mappings(
     Ok((global_default, mappings))
 }
 
-/// Liest `Apps/<appId>/LaunchOptions` aus einem `localconfig.vdf`-Backup
-/// (INV-T). Apps ohne Startoptionen und alle übrigen Felder bleiben draußen.
+/// Liest `Apps/<appId>/LaunchOptions` aus einem `localconfig.vdf`-Backup.
+/// Apps ohne Startoptionen und alle übrigen Felder bleiben draußen.
 fn parse_localconfig_backup_launch_options(
     text: &str,
 ) -> Result<std::collections::BTreeMap<u32, String>, errcode::AppError> {
@@ -185,7 +185,7 @@ fn parse_localconfig_backup_launch_options(
     Ok(launch_options)
 }
 
-/// Reine numerische Account-ID eines localconfig-Backups (Auflage C-1): der
+/// Reine numerische Account-ID eines localconfig-Backups: der
 /// `-bulk`-Suffix des target_id ist ein Retention-Detail des Write-Gates,
 /// nicht Teil der Account-Identität.
 fn localconfig_account_id(target_id: &str) -> &str {
@@ -204,9 +204,9 @@ fn map_backup_open_error(error: std::io::Error, label: &str) -> errcode::AppErro
     }
 }
 
-/// Liest ein Backup typisiert aus (F2). `cache_dir` ist das App-Cache-Verzeichnis;
-/// `backups` und die Datei werden wie im Write-Gate deskriptorgebunden geöffnet
-/// (Auflage C-2): kein zweiter Listing-Scan, kein Symlink-Folgen, kein Pfad
+/// Liest ein Backup typisiert aus. `cache_dir` ist das App-Cache-Verzeichnis;
+/// `backups` und die Datei werden wie im Write-Gate deskriptorgebunden geöffnet:
+/// kein zweiter Listing-Scan, kein Symlink-Folgen, kein Pfad
 /// aus dem Webview. Der Dateiname muss die kanonische Backup-Form tragen.
 pub(super) fn read_config_backup_values_in_dir(
     cache_dir: &Path,
@@ -265,7 +265,7 @@ fn parse_canonical_app_id(raw: &str) -> Option<&str> {
     Some(raw)
 }
 
-/// Parst kanonische Backup-Dateinamen (Auflage A-2):
+/// Parst kanonische Backup-Dateinamen:
 /// - `config-<appId>-<ts>.vdf` (AppID via `parse_app_id`, ohne führende Null)
 /// - `config-bulk-<ts>.vdf` (`target_id = "bulk"`)
 /// - `localconfig-<acc>-<ts>.vdf` (`is_valid_account_id`)
@@ -325,7 +325,7 @@ pub(super) fn list_config_backups_in_dir(
         let Ok(file_type) = entry.file_type() else {
             continue;
         };
-        // 6.11: `file_type()` beschreibt den Verzeichniseintrag selbst, folgt
+        // `file_type()` beschreibt den Verzeichniseintrag selbst, folgt
         // also keinem Symlink. Ein Symlink auf eine fremde Datei ist kein
         // Backup, auch wenn sein Name passt.
         if !file_type.is_file() {
@@ -387,7 +387,7 @@ pub async fn open_backups_folder(app: tauri::AppHandle) -> Result<(), errcode::A
         .app_cache_dir()
         .map_err(|e| errcode::AppError::with_detail(errcode::UNAVAILABLE, e))?;
     {
-        // FR-7: anlegen und verengen sind blockierende io und laufen deshalb im
+        // anlegen und verengen sind blockierende io und laufen deshalb im
         // blocking-pool, nicht auf dem Tokio-Worker.
         spawn_blocking_io(move || {
             // WARUM prepare_app_dir und nicht der Environment-Snapshot: die

@@ -5,7 +5,7 @@ use crate::commands::test_util::{production_source, wsg_env, wsg_fixture};
 fn write_gate_bleibt_crash_durable_gesichert() {
     // statischer schutz: die dokumentierte write-gate-garantie (atomarer
     // rename PLUS durable inhalte) darf nicht still auf temp+rename
-    // ohne fsync zurückfallen. seit N1 muss die sequenz zusätzlich
+    // ohne fsync zurückfallen. Die sequenz muss zusätzlich
     // descriptorgebunden sein: keine pfadbasierten operationen mehr.
     // das gate lebt in write_gate.rs, die aufrufer in steam.rs; die
     // einmaligkeitsprüfungen laufen über beide, damit eine kopie in einem
@@ -56,7 +56,7 @@ fn write_gate_bleibt_crash_durable_gesichert() {
             "pfadbasierte operation im persist-pfad: {verboten}"
         );
     }
-    // beide write-pfade laufen durch die gemeinsame pipeline (R-04), die die
+    // beide write-pfade laufen durch die gemeinsame pipeline, die die
     // persist-sequenz genau einmal enthält
     assert_eq!(
         production
@@ -378,7 +378,7 @@ fn persist_atomic_parent_sync_fehler_signalisiert_moegliche_mutation() {
 
 #[test]
 fn write_gate_folgt_keinem_vorbereiteten_temp_symlink() {
-    // N1: der Temp-pfad ist vorhersagbar genug, um ihn vorzubereiten. O_EXCL
+    // der Temp-pfad ist vorhersagbar genug, um ihn vorzubereiten. O_EXCL
     // verhindert das folgen und damit das truncaten einer fremddatei.
     let root = wsg_fixture("persist-temp-symlink");
     let target = root.join("config.vdf");
@@ -423,7 +423,7 @@ fn write_gate_folgt_keinem_vorbereiteten_temp_symlink() {
 
 #[test]
 fn write_gate_meldet_parent_tausch_ohne_fremdmutation() {
-    // N1: der Parent wird im Bindefenster zwischen Stat und Open getauscht.
+    // der Parent wird im Bindefenster zwischen Stat und Open getauscht.
     // Die Identitätsprüfung plus O_NOFOLLOW muss fail-closed enden.
     let root = wsg_fixture("persist-parent-swap");
     let parent = root.join("steamdata");
@@ -512,7 +512,7 @@ fn write_gate_meldet_einen_parent_tausch_gegen_ein_echtes_verzeichnis() {
 
 #[test]
 fn write_gate_ersetzt_einen_zwischendurch_gesetzten_ziel_symlink_ohne_zu_folgen() {
-    // N1: das Ziel wird unmittelbar vor dem Rename durch einen Symlink auf eine
+    // das Ziel wird unmittelbar vor dem Rename durch einen Symlink auf eine
     // fremddatei ersetzt. rename ersetzt den link selbst und folgt ihm nicht.
     let root = wsg_fixture("persist-target-symlink");
     let target = root.join("config.vdf");
@@ -543,7 +543,7 @@ fn write_gate_ersetzt_einen_zwischendurch_gesetzten_ziel_symlink_ohne_zu_folgen(
 
 #[test]
 fn write_gate_bricht_vor_dem_rename_ab_wenn_steam_startet() {
-    // N2: der letzte check liegt unmittelbar vor der irreversiblen mutation.
+    // der letzte check liegt unmittelbar vor der irreversiblen mutation.
     let root = wsg_fixture("persist-steam-start");
     let target = root.join("config.vdf");
     std::fs::write(&target, "alt").unwrap();
@@ -792,7 +792,7 @@ fn write_lock_blockiert_bis_der_guard_faellt() {
 
 #[test]
 fn root_bindung_liegt_in_einem_helper_und_wird_von_beiden_pfaden_genutzt() {
-    // FR-3: eine Bindung des angeforderten Roots an den Snapshot-Root. Der
+    // eine Bindung des angeforderten Roots an den Snapshot-Root. Der
     // Helper lebt im Write-Gate, der Delete-Pfad ruft ihn; nur die Abbildung
     // des canonicalize-fehlers bleibt aufrufer-spezifisch.
     let gate = production_source(include_str!("write_gate.rs"));
@@ -859,7 +859,7 @@ fn canonical_allowed_steam_root_bindet_den_snapshot_root_und_lehnt_fremde_ab() {
             && error.detail.contains("not the current environment root"),
         "unexpected error: {error}"
     );
-    // ENOTDIR: das Write-Gate meldet pauschal not-found (Restrisiko, FR-3)
+    // ENOTDIR: das Write-Gate meldet pauschal not-found (Restrisiko)
     let blocker = root.join("blocker");
     std::fs::write(&blocker, b"x").unwrap();
     let error =
@@ -882,7 +882,7 @@ fn backup_stempel_steigen_streng_auch_in_derselben_millisekunde() {
 
 #[test]
 fn config_read_folgt_keinem_vorbereiteten_symlink() {
-    // r-01: im fenster zwischen pfadprüfung und read kann die config gegen
+    // im fenster zwischen pfadprüfung und read kann die config gegen
     // einen symlink getauscht werden. der read darf ihm nicht folgen: fremder
     // inhalt darf weder gelesen noch ins backup gelangen.
     let root = wsg_fixture("config-read-symlink");
@@ -914,7 +914,7 @@ fn config_read_folgt_keinem_vorbereiteten_symlink() {
 
 #[test]
 fn config_read_ist_an_den_gebundenen_parent_angebunden() {
-    // r-01: statischer beleg: der linux-config-read öffnet die datei per
+    // statischer beleg: der linux-config-read öffnet die datei per
     // O_NOFOLLOW aus einem gebundenen parent und nicht mehr pfadbasiert. der
     // genaue tauschzeitpunkt im fenster ist ohne injektionshaken nicht
     // belegbar (prüflücke), der direkte symlink-fall darüber deckt die
@@ -1145,7 +1145,7 @@ fn backup_retention_haelt_das_gerade_geschriebene_auch_bei_zukunftsstempeln() {
     let _ = std::fs::remove_dir_all(steam.parent().unwrap());
 }
 
-/// S-13.3 / Auflage B-3: `is_steam_config_path` unterscheidet `config.vdf` von
+/// `is_steam_config_path` unterscheidet `config.vdf` von
 /// `localconfig.vdf` und bindet an die erwartete Account-ID.
 #[test]
 fn write_gate_trennt_config_und_localconfig_sowie_fremde_accounts() {
@@ -1185,7 +1185,7 @@ fn write_gate_trennt_config_und_localconfig_sowie_fremde_accounts() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// S-13.3 / Auflage B-3: Cross-File- und Cross-Account-Symlinks scheitern im
+/// Cross-File- und Cross-Account-Symlinks scheitern im
 /// Write-Gate mit `NOT_A_STEAM_CONFIG`, ohne das verlinkte Ziel zu mutieren.
 #[test]
 fn write_gate_lehnt_cross_file_und_cross_account_symlinks_ab() {
@@ -1258,7 +1258,7 @@ fn write_gate_lehnt_cross_file_und_cross_account_symlinks_ab() {
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
 }
 
-/// F3 / Auflage A-2: Bulk-Backups (`config-bulk-<ts>.vdf` und
+/// Bulk-Backups (`config-bulk-<ts>.vdf` und
 /// `localconfig-<acc>-bulk-<ts>.vdf`) haben eigene Retention-Slots (max. 5)
 /// und werden getrennt von Einzel-Backups bereinigt.
 #[test]
@@ -1319,7 +1319,7 @@ fn backup_retention_bereinigt_bulk_backups_pro_ziel_getrennt() {
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
 }
 
-/// F3 Paket B: `config-default-<ts>.vdf` hat mit `target_id = "default"` einen
+/// `config-default-<ts>.vdf` hat mit `target_id = "default"` einen
 /// eigenen Retention-Slot und verdrängt keine App-Backups.
 #[test]
 fn backup_retention_bereinigt_default_backups_getrennt() {

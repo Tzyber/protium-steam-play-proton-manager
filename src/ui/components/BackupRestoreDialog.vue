@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from "vue";
 import { type BackupDiffResult, type BackupDiffRow, buildBackupDiff } from "../../core/backupDiff";
 import { MAX_BULK_WRITE_ENTRIES } from "../../core/bulkPreview";
 import type {
@@ -40,11 +40,22 @@ let lastFocusedElement: HTMLElement | null = null;
 
 const values = ref<ConfigBackupValues | null>(null);
 const loading = ref(false);
-const loadError = ref<string | null>(null);
+const loadErrorSource = shallowRef<{ error: unknown } | null>(null);
+const loadError = computed(() =>
+  loadErrorSource.value ? formatError(loadErrorSource.value.error) : null,
+);
 const selected = ref<Set<number>>(new Set());
 const globalSelected = ref(false);
 const applying = ref(false);
-const error = ref<string | null>(null);
+const errorSource = shallowRef<{ kind: "direct" | "partial"; error: unknown } | null>(null);
+const error = computed(() => {
+  const source = errorSource.value;
+  if (!source) return null;
+  if (source.kind === "partial") {
+    return t("restore.partialFailure", { error: formatError(source.error) });
+  }
+  return formatError(source.error);
+});
 let loadSeq = 0;
 let unmounted = false;
 
@@ -101,8 +112,8 @@ watch(selectableRows, (rows) => {
 async function loadValues() {
   const seq = ++loadSeq;
   loading.value = true;
-  loadError.value = null;
-  error.value = null;
+  loadErrorSource.value = null;
+  errorSource.value = null;
   values.value = null;
   selected.value = new Set();
   globalSelected.value = false;
@@ -113,7 +124,7 @@ async function loadValues() {
     resetSelection();
   } catch (e: unknown) {
     if (seq !== loadSeq || unmounted) return;
-    loadError.value = formatError(e);
+    loadErrorSource.value = { error: e };
   } finally {
     if (seq === loadSeq && !unmounted) {
       loading.value = false;
@@ -170,7 +181,7 @@ function captureWritePlan(): RestoreWritePlan {
 
 async function runWrites(plan: RestoreWritePlan): Promise<boolean> {
   // Reihenfolge: Datei-Zugriffe bündeln (Bulk), danach der globale Standard
-  // mit eigener Bestätigung; F8-Cache und Rescan regelt der configStore.
+  // mit eigener Bestätigung; Cache und Rescan regelt der configStore.
   let bulkApplied = false;
   if (plan.kind === "config") {
     if (plan.compatEntries.length > 0) {
@@ -185,7 +196,7 @@ async function runWrites(plan: RestoreWritePlan): Promise<boolean> {
     } catch (e: unknown) {
       if (bulkApplied) {
         emit("refresh");
-        error.value = t("restore.partialFailure", { error: formatError(e) });
+        errorSource.value = { kind: "partial", error: e };
         return false;
       }
       throw e;
@@ -200,7 +211,7 @@ async function executePlan(plan: RestoreWritePlan): Promise<void> {
     const completed = await runWrites(plan);
     if (completed) emit("restored", plan.plannedCount);
   } catch (e: unknown) {
-    error.value = formatError(e);
+    errorSource.value = { kind: "direct", error: e };
   } finally {
     applying.value = false;
   }
@@ -208,10 +219,10 @@ async function executePlan(plan: RestoreWritePlan): Promise<void> {
 
 async function apply() {
   if (cannotApply.value) return;
-  error.value = null;
+  errorSource.value = null;
   const plan = captureWritePlan();
   if (plan.applyGlobal) {
-    // INV-6: der globale Standard bekommt seine eigene Bestätigung mit
+    // Der globale Standard bekommt seine eigene Bestätigung mit
     // Warntext; erst nach Bestätigen läuft irgendein Write und wird der
     // Dialog während des Schreibens gesperrt (Fokus bleibt bis dahin stabil).
     const reservation = confirm.reserve();

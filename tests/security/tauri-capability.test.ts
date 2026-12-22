@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// Auflösung über den dateistandort statt über das arbeitsverzeichnis (T-11).
+// Auflösung über den dateistandort statt über das arbeitsverzeichnis.
 const repo = resolve(import.meta.dirname, "../..");
 
 function sourceFiles(root: string): string[] {
@@ -63,7 +63,7 @@ describe("statisch belegter bypass-vertrag der tauri-konfiguration", () => {
       return (entry.allow ?? []).map((rule) => rule.path ?? "");
     }
 
-    // S-03: nur der cache-unterordner. $APPCACHE/backups trägt volle
+    // nur der cache-unterordner. $APPCACHE/backups trägt volle
     // config.vdf-kopien samt login-tokens.
     expect(allowPaths("fs:scope")).toEqual(["$APPCACHE/cache", "$APPCACHE/cache/**"]);
     expect(allowPaths("fs:allow-write-text-file")).toEqual(["$APPCACHE/cache/**"]);
@@ -73,7 +73,7 @@ describe("statisch belegter bypass-vertrag der tauri-konfiguration", () => {
     );
 
     // hier zählt die string-menge (objekt-permissions herausgefiltert).
-    // S-12: statt `core:default` (9 Sub-Sets inkl. path/window/webview/tray)
+    // statt `core:default` (9 Sub-Sets inkl. path/window/webview/tray)
     // sind ausschließlich die drei real von `src/core/adapters/tauri.ts`
     // genutzten Core-Permissions (`getVersion`, `listen`, `unlisten`) aktiv.
     const stringPermissions = capability.permissions

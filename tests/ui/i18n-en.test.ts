@@ -26,7 +26,7 @@ describe("i18n, locale-wechsel per setLocale (regression: englische UI rendert)"
   it("tier-kurznamen sind in en idiomatisch", () => {
     setLocale("en");
     // die ausführlichen ProtonDB-beschreibungen (`tier.*`) waren tote keys und
-    // wurden entfernt (U-07); sichtbar ist der kurzname aus `tierName.*`.
+    // wurden entfernt; sichtbar ist der kurzname aus `tierName.*`.
     expect(t("tierName.platinum")).toBe("Platinum");
     expect(t("tierName.borked")).toBe("Borked");
   });

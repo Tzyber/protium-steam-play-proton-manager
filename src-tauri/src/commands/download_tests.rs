@@ -34,10 +34,10 @@ fn anonymous_download_nutzt_tmpfile_ohne_unlink_naht() {
     );
 }
 
-/// P15/FR-3: `download_stream_in_directory` trug einen funktionslosen
+/// `download_stream_in_directory` trug einen funktionslosen
 /// `async { ... }.await`-Block. Der rumpf beginnt nach der signatur direkt mit
 /// dem client-aufbau; ein wieder eingeführter wrapper bricht den pin. Verglichen
-/// wird der whitespace-normalisierte text (Review P2-2): Umbrüche und
+/// wird der whitespace-normalisierte text: Umbrüche und
 /// Einrückung sind nicht teil des vertrags, die reihenfolge der anweisungen ist
 /// es.
 #[test]
@@ -777,7 +777,7 @@ async fn cancel_weckt_blockierten_body_read_aktiv_auf() {
 
 #[tokio::test]
 async fn download_stream_bricht_haengenden_header_send_bei_cancel_ab() {
-    // S-06: server akzeptiert TCP-verbindung, sendet aber keine HTTP-header.
+    // server akzeptiert TCP-verbindung, sendet aber keine HTTP-header.
     // Ohne tokio::select! um send() wuerde cancel_download ignoriert.
     let dest = tmp("header-stall-cancel");
     let dest_str = dest.to_string_lossy().into_owned();

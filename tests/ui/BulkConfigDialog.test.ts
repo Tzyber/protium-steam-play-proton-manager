@@ -331,4 +331,31 @@ describe("BulkConfigDialog", () => {
     expect(boundaryBtn?.disabled).toBe(false);
     expect(document.body.textContent).not.toContain(t("bulk.tooManyEntries", { n: 500, max: 500 }));
   });
+
+  it("übersetzt einen Schreibfehler bei sprachwechsel (de -> en)", async () => {
+    mockSaveCompatToolsBulk.mockRejectedValueOnce({ code: "steam-running" });
+    mountDialog({
+      mode: "compat",
+      games: sampleGames(),
+      compatOptions,
+    });
+    await nextTick();
+
+    const confirmBtn = document.body.querySelector<HTMLButtonElement>(
+      '[data-testid="bulk-confirm"]',
+    );
+    if (!confirmBtn) throw new Error("Confirm-Knopf fehlt");
+    confirmBtn.click();
+    await flushPromises();
+
+    const error = () => document.body.querySelector<HTMLElement>('[data-testid="bulk-error"]');
+    const german = error()?.textContent;
+    expect(german).toBe(t("errors.codes.steamRunning"));
+
+    setLocale("en");
+    await nextTick();
+    const english = error()?.textContent;
+    expect(english).toBe("Steam is currently running. Please close Steam before making changes.");
+    expect(english).not.toBe(german);
+  });
 });

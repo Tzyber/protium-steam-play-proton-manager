@@ -16,7 +16,7 @@ pub struct Token {
     pub end: usize,
 }
 
-/// P12a: tiefen-cap des Block-Scans. Steam-Dateien liegen bei wenigen Ebenen.
+/// tiefen-cap des Block-Scans. Steam-Dateien liegen bei wenigen Ebenen.
 const MAX_DEPTH: usize = 256;
 
 /// Haengt einen Token an und meldet `SIZE_LIMIT`, sobald der Strom den Cap
@@ -64,7 +64,7 @@ fn quote(v: &str) -> String {
 }
 
 pub fn tokenize(text: &str) -> Result<Vec<Token>, errcode::AppError> {
-    // P12a: ein token braucht mindestens ein byte, deshalb liegt der cap bei
+    // ein token braucht mindestens ein byte, deshalb liegt der cap bei
     // der halben textlaenge plus kopfraum. er deckelt die speicherlast eines
     // token-dichten stroms ("{}"), ohne legitime dateien zu treffen.
     let max_tokens = text.len() / 2 + 16;
@@ -185,7 +185,7 @@ pub(crate) struct Entry<'a> {
     pub(crate) block: Option<(usize, usize)>, // token index range (from, to)
 }
 
-/// Ein gemeinsamer Entry-Walker (P12a): liest ab `*index` den naechsten
+/// Ein gemeinsamer Entry-Walker: liest ab `*index` den naechsten
 /// Eintrag und schiebt `*index` hinter ihn; `None` am Ende des Range. Alle
 /// Strukturbruch-Meldungen (unerwarteter Token, Key ohne Wert, unbalancierte
 /// Klammern, Tiefe) entstehen genau hier, damit `scan_entries` und
@@ -198,7 +198,7 @@ fn next_entry<'a>(
     while *index < to {
         let i = *index;
         let t = &tokens[i];
-        // r-17: das let-else belegt den String hart. im nicht-fall waere der
+        // das let-else belegt den String hart. im nicht-fall waere der
         // aufruf in tokens[i + 1] gelaufen (index-panik).
         let TokenKind::String(key) = &t.kind else {
             return Err(errcode::AppError::with_detail(
@@ -252,7 +252,7 @@ fn next_entry<'a>(
                 }));
             }
             TokenKind::Close => {
-                // r-17: hartes return statt durchfallen; ohne return liefe die
+                // hartes return statt durchfallen; ohne return liefe die
                 // schleife mit unveraendertem i endlos.
                 return Err(errcode::AppError::with_detail(
                     errcode::UNREADABLE,
@@ -517,10 +517,10 @@ pub fn get_vdf_value(text: &str, path: &[&str]) -> Result<Option<String>, errcod
 
 /// Liefert für jeden Pfad in `paths` den Block unter diesem Pfad, eingebettet
 /// in die Vorfahren-Keys, und verbindet die Ergebnisse mit `\n`. Alles andere
-/// fällt weg (S-03: `config.vdf` trägt neben dem Mapping auch Login-Tokens).
+/// fällt weg (`config.vdf` trägt neben dem Mapping auch Login-Tokens).
 /// Fehlt ein Block, bleibt für ihn nur das leere Gerüst.
 ///
-/// Der Text wird genau **einmal** tokenisiert: seit F5.4 liest der Aufrufer
+/// Der Text wird genau **einmal** tokenisiert: der Aufrufer liest
 /// mehrere Mapping-Layouts aus derselben `config.vdf`. Die Blöcke folgen in der
 /// Reihenfolge von `paths`; jeder ist ein eigenständiger Root-Knoten, das
 /// verbundene Dokument hat also mehrere Wurzeln (der TS-Parser liest sie
@@ -576,11 +576,11 @@ pub fn extract_vdf_blocks(text: &str, paths: &[&[&str]]) -> Result<String, errco
 }
 
 /// Liefert nur den Block unter `path`, eingebettet in die Vorfahren-Keys.
-/// Alles andere fällt weg (S-03: `config.vdf` trägt neben dem Mapping auch
+/// Alles andere fällt weg (`config.vdf` trägt neben dem Mapping auch
 /// Login-Tokens). Fehlt der Block, bleibt nur das leere Gerüst.
 ///
-/// Wrapper um [`extract_vdf_blocks`] für genau einen Pfad; seit F5.4 liest der
-/// produktive Pfad (`environment_io::reduce_compat_config`) mehrere Layouts, deshalb
+/// Wrapper um [`extract_vdf_blocks`] für genau einen Pfad; der
+/// produktive Pfad (`environment_io::reduce_compat_config`) liest mehrere Layouts, deshalb
 /// lebt der Einzelpfad-Einstieg nur noch für die Vertragstests
 /// (`extract_vdf_block_*`, `cross_parser_mapping_ist_echter_rust_output`).
 /// Bewusst ohne `pub`: außerhalb der Testmodule (`mod tests` und
@@ -592,7 +592,7 @@ fn extract_vdf_block(text: &str, path: &[&str]) -> Result<String, errcode::AppEr
 }
 
 /// Reduziert `loginusers.vdf` auf den `"users"`-Block mit numerischen
-/// Account-IDs und jeweils maximal dem skalaren Feld `"MostRecent"` (S-14.1).
+/// Account-IDs und jeweils maximal dem skalaren Feld `"MostRecent"`.
 /// Login- und Anzeigenamen (`AccountName`, `PersonaName`) verlassen das Backend
 /// nicht.
 pub fn extract_loginusers_most_recent(text: &str) -> Result<String, errcode::AppError> {
@@ -657,7 +657,7 @@ pub fn set_vdf_value(text: &str, path: &[&str], value: &str) -> Result<String, e
     // Spiegel zur identity-prüfung in parse_compat_tool_vdf (compat_auth.rs): vales
     // keyvalues-parser liest C-strings, ein NUL oder anderes steuerzeichen im
     // wert würde die datei für steam unlesbar machen. die webview ist keine
-    // vertrauensgrenze, deshalb lehnt das backend hier ab (INV-1).
+    // vertrauensgrenze, deshalb lehnt das backend hier ab.
     if value.chars().any(char::is_control) {
         return Err(errcode::AppError::with_detail(
             errcode::INVALID_VALUE,
@@ -680,7 +680,7 @@ pub fn remove_vdf_entry(text: &str, path: &[&str]) -> Result<String, errcode::Ap
 }
 
 // `pub(crate)`, damit `environment_io::tests` den geteilten Layout-Testtext
-// (`tests::BEIDE_LAYOUTS`) mitbenutzt, statt ihn zu duplizieren (Befund 12).
+// (`tests::BEIDE_LAYOUTS`) mitbenutzt, statt ihn zu duplizieren.
 #[cfg(test)]
 #[path = "vdf_patch_tests.rs"]
 pub(crate) mod tests;

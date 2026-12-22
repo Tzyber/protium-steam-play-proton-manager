@@ -125,7 +125,7 @@ fn opens_only_validated_prefix_and_no_extra_argument() {
     );
 }
 
-/// FR-4: nicht-numerisch, negativ oder über `u32::MAX` lehnt tauri vor dem
+/// nicht-numerisch, negativ oder über `u32::MAX` lehnt tauri vor dem
 /// command ab (`InvalidArgs`); ohne `test`-feature nicht als Rust-test
 /// nachstellbar. Die acht string-fälle des früheren tests sind damit
 /// gegenstandslos; 0 bleibt die fachliche ablehnung und wird mit vorhandenem
@@ -141,7 +141,7 @@ fn zero_app_id_bleibt_blockiert_trotz_manifest_und_prefix() {
     fixture.assert_error_for(0, "blocked", &mut |_| {});
 }
 
-/// FR-4: die u32-grenze des commands. Compile-Time-Signaturprüfung statt
+/// die u32-grenze des commands. Compile-Time-Signaturprüfung statt
 /// Quelltext-Grep: eine Änderung von `app_id: u32` bricht den Build.
 #[test]
 fn open_prefix_folder_nimmt_die_app_id_als_zahl() {

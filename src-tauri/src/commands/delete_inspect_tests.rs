@@ -208,7 +208,7 @@ fn inspect_deletion_target_schuetzt_vor_falschen_loeschungen() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// INV-6: die folgen eines GE-tools nennen auch den globalen standard
+/// die folgen eines GE-tools nennen auch den globalen standard
 /// (mapping `"0"`) und gleichen über den internen namen der tool-vdf ab.
 #[test]
 fn compat_tool_folgen_nennen_globalen_standard_und_internen_namen() {
@@ -241,7 +241,7 @@ fn compat_tool_folgen_nennen_globalen_standard_und_internen_namen() {
     assert_eq!(consequence.affects_global_default, Some(true));
     assert!(!consequence.impact_unknown);
 
-    // FR-8-Pin: eine fehlende tool-vdf ist belegte abwesenheit, kein
+    // eine fehlende tool-vdf ist belegte abwesenheit, kein
     // lesefehler; die folge bleibt bekannt.
     std::fs::remove_file(tool.join("compatibilitytool.vdf")).unwrap();
     let without_vdf = inspect_deletion_target(
@@ -258,7 +258,7 @@ fn compat_tool_folgen_nennen_globalen_standard_und_internen_namen() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// FR-8: ein nicht lesbares tool-vdf ist keine belegte abwesenheit. Der
+/// ein nicht lesbares tool-vdf ist keine belegte abwesenheit. Der
 /// Ordner-name zählt weiter (die suche läuft), die folge nennt die app-liste
 /// aber unbekannt statt leer.
 #[test]
@@ -302,7 +302,7 @@ fn compat_tool_vdf_als_verzeichnis_laesst_die_appliste_unbekannt() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// FR-8: `impactUnknown` ist pflichtfeld der wire-form und wird auch als
+/// `impactUnknown` ist pflichtfeld der wire-form und wird auch als
 /// `false` serialisiert. Der serializer bildet bool auf Number(1/0) ab;
 /// gepinnt werden präsenz und wert, nicht der JSON-typ.
 #[test]
@@ -326,7 +326,7 @@ fn consequence_serialisiert_impact_unknown_immer() {
     );
 }
 
-/// FR-1/FR-2: die wire-namen bleiben die bisherigen strings und kommen aus
+/// die wire-namen bleiben die bisherigen strings und kommen aus
 /// dem serde-Rename (`camelCase`), nicht aus einem `as_str`. Beide `Trash`-
 /// varianten (zielart und aktion) werden getrennt geprüft.
 #[test]
@@ -365,7 +365,7 @@ fn delete_enums_tragen_die_bisherigen_wire_namen() {
     }
 }
 
-/// FR-1: der pfad-suffix traegt weiterhin seinen code; nur das wire-feld
+/// der pfad-suffix traegt weiterhin seinen code; nur das wire-feld
 /// `targetType` kennt einen fremden wert nicht mehr (tauri `InvalidArgs`).
 #[test]
 fn fremder_pfad_suffix_traegt_unsupported_target() {
@@ -613,9 +613,9 @@ fn orphan_inspektion_ueberliest_fremden_manifestnamen() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// F1: eine gelistete library, die nicht nur fehlt, sondern scope- oder
+/// eine gelistete library, die nicht nur fehlt, sondern scope- oder
 /// lesegeschädigt ist, kann ein installiertes spiel verbergen. die
-/// orphan-inspektion bricht dann fail-closed ab (INV-2); belegte
+/// orphan-inspektion bricht dann fail-closed ab; belegte
 /// abwesenheit (`path-missing`) bleibt still übersprungen.
 #[test]
 fn orphan_inspektion_bricht_bei_geschaedigter_gelisteter_library_ab() {
@@ -680,7 +680,7 @@ fn orphan_inspektion_bricht_bei_geschaedigter_gelisteter_library_ab() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// Producer 6 (A-04): die live-ablehnungen von `validate_trash_target` trugen
+/// die live-ablehnungen von `validate_trash_target` trugen
 /// rohtext und erschienen in der oberfläche als „unbekannt". Jeder zweig trägt
 /// jetzt seinen code; die symlink-ablehnung ist über den öffentlichen aufrufer
 /// nicht erreichbar (dort greift schon `canonicalize_no_symlink`) und wird
@@ -747,7 +747,7 @@ fn trash_ziel_ablehnungen_tragen_ihren_code() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// S-07: Trash-Ziele muessen direkt in `.protium-trash` einer aktuell
+/// Trash-Ziele muessen direkt in `.protium-trash` einer aktuell
 /// gelisteten Steam-Library liegen; defekte gelistete Libraries (ausser
 /// `path-missing`) sperren fail-closed.
 #[test]

@@ -1,4 +1,4 @@
-// T-08: gemeinsame mock-preamble, reaktive store-stubs und helfer der
+// gemeinsame mock-preamble, reaktive store-stubs und helfer der
 // GameDetailDrawer-Tests. MUSS vor den Komponenten-/Store-Importen geladen
 // werden (wie tests/support/cleanupStoreMocks.ts), sonst greifen die vi.mock-
 // Aufrufe zu spät.
@@ -77,7 +77,7 @@ const confirmState = reactive(rawConfirmState);
 const mountedWrappers: { unmount: () => void }[] = [];
 
 /** Setzt die geteilten Zustände beider Drawer-Testdateien auf den
- *  Ausgangsstand zurück (D-02); die identischen beforeEach-Blöcke liegen
+ *  Ausgangsstand zurück; die identischen beforeEach-Blöcke liegen
  *  hier an einer Stelle. */
 export function resetDrawerMocks(): void {
   for (const wrapper of mountedWrappers.splice(0)) wrapper.unmount();
@@ -154,7 +154,7 @@ vi.mock("../../src/ui/stores/confirmStore", () => ({
   useConfirmStore: () => confirmState,
 }));
 // async-fabriken mit dynamischem import: so liegen die stubs in einer datei,
-// ohne dass hoisting von vi.mock ihre initialisierung überholen kann (N-1).
+// ohne dass hoisting von vi.mock ihre initialisierung überholen kann.
 vi.mock("../../src/ui/composables/useCover", async () => ({
   useCover: (await import("./GameDetailDrawer.stubs")).useCoverStub,
 }));

@@ -69,7 +69,7 @@ pub(super) struct GeReleaseIdentity {
     pub(super) checksum_asset_name: String,
 }
 
-/// Aufgelöste Zielorte einer GE-Installation (r-10): kanonischer Steam-Root,
+/// Aufgelöste Zielorte einer GE-Installation: kanonischer Steam-Root,
 /// Tool-Verzeichnis darunter und validierte Release-Identität.
 struct GeInstallTargets {
     root_canon: PathBuf,
@@ -77,7 +77,7 @@ struct GeInstallTargets {
     identity: GeReleaseIdentity,
 }
 
-/// Ausführungskontext der Extraktion (r-18): die Produktion bindet immer die
+/// Ausführungskontext der Extraktion: die Produktion bindet immer die
 /// autorisierte Umgebung, nur der Testlauf läuft ohne sie und prüft dann bloß
 /// den statischen Scope. Als eigener Typ, damit der leere Zweig gar nicht erst
 /// als erreichbarer Produktionsarm existiert.
@@ -206,7 +206,7 @@ fn cancel_before_extract(cancel: &CancelSignal) -> Result<(), errcode::AppError>
     Ok(())
 }
 
-/// r-13: die cancel-prüfung lebt nur in `cancel_before_extract`; diese Hülle
+/// die cancel-prüfung lebt nur in `cancel_before_extract`; diese Hülle
 /// nennt nur den zeitpunkt (vor der extraktion) und reicht das ergebnis durch.
 fn extract_after_cancel_check<T>(
     cancel: &CancelSignal,
@@ -223,7 +223,7 @@ pub struct DownloadProgress {
     pub total: Option<u64>,
 }
 
-/// Länge eines SHA512-Hex-Digests in Zeichen (r-11: 128 war ein Literal).
+/// Länge eines SHA512-Hex-Digests in Zeichen (128 war ein Literal).
 const SHA512_HEX_LEN: usize = 128;
 
 pub(super) fn parse_sha512_hash(
@@ -253,7 +253,7 @@ pub(super) fn parse_sha512_hash(
 }
 
 /// Lesepuffer des Diskhash: 64 KiB hält die Syscall-Zahl klein, ohne den
-/// Blocking-Task-Speicher zu sprengen (r-11: die Größe war ein Literal).
+/// Blocking-Task-Speicher zu sprengen (die Größe war ein Literal).
 const HASH_READ_BUF_BYTES: usize = 64 * 1024;
 
 /// Verifiziert, dass die Datei auf Disk tatsächlich den erwarteten SHA512 erzeugt
@@ -304,7 +304,7 @@ pub(super) fn verify_file_hash_on_disk(
     Ok(())
 }
 
-/// Ausführungskontext einer GE-Installation (P15/FR-1): die früheren
+/// Ausführungskontext einer GE-Installation: die früheren
 /// Einzelparameter in derselben Reihenfolge, gebündelt in einem Struct.
 pub(super) struct InstallJob<'a> {
     pub(super) steam_root: &'a str,
@@ -319,7 +319,7 @@ pub(super) struct InstallJob<'a> {
     pub(super) environment: ExtractEnvironment,
 }
 
-/// Die Senken eines Laufs (P15/FR-1): Fortschritt, Phase und Rückfrage bleiben
+/// Die Senken eines Laufs: Fortschritt, Phase und Rückfrage bleiben
 /// generische Closures, keine `Box<dyn>`-Umstellung.
 pub(super) struct InstallSinks<P, H, C> {
     pub(super) on_progress: P,
@@ -394,7 +394,7 @@ where
         &scope_ok,
     )
     .await?;
-    // R-01: mkdir/canonicalize/stat des download-ordners sind blockierende
+    // mkdir/canonicalize/stat des download-ordners sind blockierende
     // io wie die Nachbarschritte derselben Phase.
     let (expected_checksum, (downloaded_file, stream_hash)) = prepare_checksum_then_download(
         release_tag,
@@ -435,7 +435,7 @@ where
     )
     .await;
 
-    // P15/FR-2: äußerer Fehler (Scope, Autorisierung, Cancel) und innerer
+    // äußerer Fehler (Scope, Autorisierung, Cancel) und innerer
     // Fehler (Extraktion) tragen beide bereits ihren kanonischen AppError-Code.
     let (extract_result, _downloaded_file) = extract_res?;
     extract_result?;
@@ -529,7 +529,7 @@ async fn extract_install_artifact(
             .await
         }
         // Nur der Testpfad erreicht diesen Arm; der Zweig prüft bewusst nur den
-        // statischen Scope. Er existiert im Produktionsbuild nicht (r-18).
+        // statischen Scope. Er existiert im Produktionsbuild nicht.
         #[cfg(test)]
         ExtractEnvironment::StaticScopeOnly => {
             if !scope_ok(&tools_dir) || !scope_ok(&root_canon) {
@@ -563,7 +563,7 @@ struct AuthorizedExtract<'a> {
     cancel: &'a CancelSignal,
 }
 
-/// Autorisierter Extraktionsarm (r-18). Root und Tool-Ordner werden vor der
+/// Autorisierter Extraktionsarm. Root und Tool-Ordner werden vor der
 /// Extraktion und erneut beim finalen Rename gegen den aktuellen Snapshot
 /// geprüft. Der Environment-Mutex gilt nur für Prüfung und Rename, nicht für
 /// die Extraktion dazwischen. Der äußere Fehler stammt aus Scope,
@@ -604,7 +604,7 @@ fn extract_in_authorized_environment(
 }
 
 // Die Phasen von `install_ge_proton_inner`: je ein zusammenhängender Block aus
-// demselben Code mit denselben Rückgaben und derselben Fehlerreihenfolge (r-10).
+// demselben Code mit denselben Rückgaben und derselben Fehlerreihenfolge.
 
 fn leftover_name(
     entry: std::io::Result<fs::DirEntry>,
@@ -649,7 +649,7 @@ fn resolve_ge_install_targets(
     // crash-reste früherer extraktionen (SIGKILL/Stromausfall zwischen temp
     // und rename): sichtbar melden statt automatisch löschen. eigentum und
     // zustand sind ohne denselben strengebeweis wie bei delete nicht belegt.
-    // FR-5: nur ein belegtes NotFound heisst "keine reste"; eintragsfehler
+    // nur ein belegtes NotFound heisst "keine reste"; eintragsfehler
     // werden kodiert statt geschluckt.
     match fs::read_dir(&tools_dir) {
         Ok(entries) => {
@@ -698,7 +698,7 @@ fn resolve_ge_install_targets(
 /// Identität, damit der anonyme Download-Descriptor nicht in einen
 /// ausgetauschten Ordner schreibt.
 fn open_downloads_directory(cache_dir: &Path) -> Result<(fs::File, (u64, u64)), errcode::AppError> {
-    // R5: ein per Discovery verengter Cache darf nicht offen neu entstehen,
+    // ein per Discovery verengter Cache darf nicht offen neu entstehen,
     // wenn er geloescht wurde; Anlegen und Bestandsverengung laufen deshalb
     // ueber dieselbe private Anlage wie die uebrigen App-Verzeichnisse.
     crate::commands::scope::ensure_private_dir(cache_dir).map_err(|error| {
@@ -740,8 +740,8 @@ fn open_downloads_directory(cache_dir: &Path) -> Result<(fs::File, (u64, u64)), 
     }
     let expected_identity = crate::commands::download::metadata_identity(&downloads_metadata);
     let directory = {
-        // r-13: dieselbe no-follow-open-kette wie fd::open_absolute_dir statt
-        // eines dritten handgeschriebenen libc::open.
+        // dieselbe no-follow-open-kette wie die gemeinsamen fd-Helfer statt
+        // eines dritten handgeschriebenen open-Aufrufs.
         let fd = crate::commands::fd::open_absolute_dir(&downloads_dir).map_err(|error| {
             errcode::AppError::with_detail(
                 errcode::code_for_io(&error),
@@ -917,7 +917,7 @@ struct InstallPhasePayload {
 }
 
 /// Progress-Events erst nach diesem Byte-Fortschritt: ein Emit pro Chunk
-/// würde die IPC fluten (r-11: die Schwelle war ein Literal).
+/// würde die IPC fluten (die Schwelle war ein Literal).
 const PROGRESS_EMIT_STEP_BYTES: u64 = 1_000_000;
 
 struct RegisteredDownload<'a> {

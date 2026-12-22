@@ -262,8 +262,8 @@ mod funktion_body_tests {
 // Der Serializer bildet `bool` als `Number(1/0)` ab. Gepinnt werden
 // Präsenz und Wert der Felder, nicht der JSON-Typ; ein eigenes Crate für
 // den Test wäre unverhältnismäßig. Er stand vorher in `measure_tests.rs`
-// und wird seit FR-8 von den delete-inspect-Tests mitgenutzt.
-// Seit F2 unterstützt er auch Maps (BTreeMap-Mappings und intern getaggte
+// und wird von den delete-inspect-Tests mitgenutzt.
+// Er unterstützt auch Maps (BTreeMap-Mappings und intern getaggte
 // Enum-Varianten); Integer-Schlüssel werden wie in JSON zu Dezimal-Strings.
 #[derive(Debug, PartialEq)]
 pub(super) enum WireValue {

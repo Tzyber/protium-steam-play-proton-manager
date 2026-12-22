@@ -1,5 +1,5 @@
-// T-08: die mock-preamble muss vor jedem src-/store-import geladen werden.
-// biome-ignore assist/source/organizeImports: mock-registrierung muss vor den modul-importen laufen (T-08)
+// die mock-preamble muss vor jedem src-/store-import geladen werden.
+// biome-ignore assist/source/organizeImports: mock-registrierung muss vor den modul-importen laufen
 import {
   fakeScanResult,
   mockGeTargetArch,
@@ -50,7 +50,7 @@ describe("protonStore warnung (sha512-fetch-fehler)", () => {
 
   it("clearWarning entfernt die warnung (wegklickbar über das ×)", () => {
     const store = installWithSha();
-    store.warning = { tag: withSha.tag, msg: "alte warnung" };
+    store._warningTag = withSha.tag;
     store.clearWarning();
     expect(store.warning).toBeNull();
   });
@@ -70,10 +70,29 @@ describe("protonStore warnung (sha512-fetch-fehler)", () => {
     });
   });
 
+  it("übersetzt die warnung bei sprachwechsel reaktiv (de -> en)", async () => {
+    mockInstallGeProton.mockResolvedValueOnce("unverified");
+    const store = installWithSha();
+
+    store.queueInstall(withSha);
+
+    await vi.waitFor(() => {
+      expect(store.jobs[withSha.tag]).toBeUndefined();
+    });
+    expect(store.warning?.msg).toBe(
+      "GE-Proton9-27 ohne Verifikation installiert (Prüfsumme nicht abrufbar)",
+    );
+
+    setLocale("en");
+    expect(store.warning?.msg).toBe(
+      `${withSha.tag} installed without verification (checksum unavailable)`,
+    );
+  });
+
   it("verifizierter reinstall desselben tags räumt alte warnung + loadError", async () => {
     mockInstallGeProton.mockResolvedValueOnce("verified");
     const store = installWithSha();
-    store.warning = { tag: withSha.tag, msg: "alte warnung" };
+    store._warningTag = withSha.tag;
     store._loadErrorSource = { kind: "error", error: "alter fehler" };
 
     store.queueInstall(withSha);
@@ -186,7 +205,7 @@ describe("protonStore.remove", () => {
     expect(useConfirmStore().reserved).toBe(false);
     expect(store.busyRemove).toBeNull();
     expect(store.removeError).toContain("unlesbar");
-    // A-05: der löschfehler darf nicht im feld des release-ladens landen, sonst
+    // der löschfehler darf nicht im feld des release-ladens landen, sonst
     // rendert die ansicht ihn unter der release-überschrift.
     expect(store.loadError).toBeNull();
   });

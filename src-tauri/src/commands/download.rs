@@ -188,7 +188,7 @@ pub const MAX_DOWNLOAD_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 /// pfadsegmentanzahl der release-asset-urls (owner/repo/releases/download/tag/asset).
 /// Die Zerlegung von `path().split('/')` hat vorne ein leeres Segment:
 /// `[0]` leer, `[1]` owner, `[2]` repo, `[3]` releases, `[4]` download,
-/// `[5]` tag, `[6]` asset (r-11: die Indexe waren magische Literale).
+/// `[5]` tag, `[6]` asset (die Indexe waren magische Literale).
 const DOWNLOAD_URL_PATH_SEGMENTS: usize = 7;
 const DOWNLOAD_URL_LEADING_SEGMENT: usize = 0;
 const DOWNLOAD_URL_ASSET_INDEX: usize = DOWNLOAD_URL_PATH_SEGMENTS - 1;
@@ -337,7 +337,7 @@ pub(super) async fn download_stream_in_directory(
 ) -> Result<DownloadedFile, errcode::AppError> {
     let client = build_client(redirect_ok)?;
     let request_url = transport_url(url);
-    // stall-erkennung: sowohl der initiale header-abruf (S-06) als auch jede
+    // stall-erkennung: sowohl der initiale header-abruf als auch jede
     // stream-chunk-poll dürfen max. 120 s hängen, und cancel greift sofort.
     const STALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
     let resp = tokio::select! {
@@ -623,7 +623,7 @@ pub(super) async fn fetch_sha512_text(
 pub(super) const MAX_HASH_BYTES: usize = 64 * 1024;
 
 /// Ein einzelner Wiederholungsversuch nach einem Transportfehler beim
-/// Prüfsummen-Abruf (r-11: die Wartezeit war ein magisches Literal).
+/// Prüfsummen-Abruf (die Wartezeit war ein magisches Literal).
 const SHA512_RETRY_DELAY: std::time::Duration = std::time::Duration::from_secs(2);
 
 async fn collect_limited_body<S, B, E>(

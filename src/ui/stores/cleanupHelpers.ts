@@ -1,5 +1,5 @@
 // Reine UI-Helfer des Cleanup-Stores (Größenübernahme, Fehler- und Dialogtexte).
-// Alle UI-freien Gate-/Sperrregeln liegen in `src/core/cleanupGate.ts` (INV-5).
+// Alle UI-freien Gate-/Sperrregeln liegen in `src/core/cleanupGate.ts`.
 
 import { ProtiumError } from "../../core/errors";
 import { isRecord, validNonNegativeInteger } from "../../core/guards";
@@ -84,11 +84,6 @@ export function combineErrors(messages: (string | null)[]): string | null {
   return present.length > 0 ? present.join("; ") : null;
 }
 
-/** batch-zu-groß-text; die fehler-zusammenführung bleibt an der aufrufstelle. */
-export function batchTooLargeText(n: number, max: number): string {
-  return t("errors.deleteBatchTooLarge", { n, max });
-}
-
 /** eine zeile für den batch-hinweis, wenn ein rest bleibt. */
 export function batchInfoLines(key: Key, max: number, rest: number): string[] {
   return rest > 0 ? [t(key, { max, rest })] : [];
@@ -99,11 +94,11 @@ export function confirmTitle(singleKey: Key, multiKey: Key, n: number): string {
   return n === 1 ? t(singleKey, { n }) : t(multiKey, { n });
 }
 
-/** Der EINZIGE Übersetzungsort des Papierkorb-Sperrtextes. Die Aufrufer halten
- *  nur den sprachunabhängigen Fakt `trashDeleteBlocked` und übersetzen beim
- *  render; ein Sprachwechsel nimmt den stehenden Sperrgrund damit mit. Der
- *  gespeicherte `trashError` bleibt dagegen ein transienter Fehlertext in der
- *  Sprache seines Schreibzeitpunkts (FR-1). */
+/** Text des Papierkorb-Sperrgrundes. Die UI-Aufrufer halten nur den
+ *  sprachunabhängigen Fakt `trashDeleteBlocked` und übersetzen den stehenden
+ *  Sperrgrund beim Rendern; ein Sprachwechsel nimmt ihn damit mit.
+ *  `cleanupTrash.ts` übersetzt `cleanup.trashDeleteBlocked` über
+ *  `CleanupErrorSource`. */
 export function trashDeleteBlockedText(blocked: boolean): string | null {
   return blocked ? t("cleanup.trashDeleteBlocked") : null;
 }
@@ -151,7 +146,7 @@ function normalizeSaveHint(
 }
 
 /** Laedt Spielstands-Hinweise fuer compatdata-Orphans. Fehler oder ausgelassene
- *  Eintraege degradieren strikt auf `unknown`, niemals `empty` (F9, Q3). */
+ *  Eintraege degradieren strikt auf `unknown`, niemals `empty`. */
 export async function loadOrphanSaveHints(
   system: Pick<System, "inspectOrphanSaves">,
   orphans: readonly OrphanEntry[],
@@ -188,7 +183,7 @@ export async function loadOrphanSaveHints(
       }
     } catch {
       if (!isCurrent()) return null;
-      // Fehler degradieren auf `unknown`, blockieren Cleanup nicht (Q3).
+      // Fehler degradieren auf `unknown`, blockieren Cleanup nicht.
     }
   }
   return out;

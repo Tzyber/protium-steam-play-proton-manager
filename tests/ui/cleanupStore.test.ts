@@ -1,4 +1,4 @@
-// biome-ignore assist/source/organizeImports: mock-registrierung muss vor dem store-import laufen (T-01)
+// biome-ignore assist/source/organizeImports: mock-registrierung muss vor dem store-import laufen
 import {
   addDirEntry,
   failVfsPath,
@@ -258,7 +258,7 @@ describe("cleanupStore scan, gates & cache", () => {
     expect(store.orphanDeleteBlocked("compatdata")).toBe(true);
     expect(store.orphanDeleteBlocked("shadercache")).toBe(false);
 
-    // M1: unlesbarer ort geht liegendem claim / scan-fehler vor
+    // unlesbarer ort geht liegendem claim / scan-fehler vor
     await store.deleteOrphans([
       { appId: 999999, type: "compatdata", path: `${compatDir}/999999`, library: STEAM_ROOT },
     ]);
@@ -281,7 +281,7 @@ describe("cleanupStore scan, gates & cache", () => {
     ]);
     expect(store.orphanError).toBe(t("cleanup.incompleteDeletionsTitle"));
 
-    // löschtext in orphanError darf typ-genaue anzeige nicht kippen (M2)
+    // löschtext in orphanError darf typ-genaue anzeige nicht kippen
     expect(store.shaderUnavailable).toBe(false);
   });
 
@@ -440,7 +440,7 @@ describe("cleanupStore scan, gates & cache", () => {
         fileCount: 3,
         latestModifiedSecs: 1_750_000_000,
       },
-      // 12346 bewusst ausgelassen -> muss unknown bleiben, nie empty (Q3)
+      // 12346 bewusst ausgelassen -> muss unknown bleiben, nie empty
     ]);
 
     const store = useCleanupStore();
@@ -465,7 +465,7 @@ describe("cleanupStore scan, gates & cache", () => {
     });
     expect(store.error).toBeNull();
 
-    // IPC-Fehler blockiert Cleanup nicht und degradiert alle Eintraege auf unknown (Q3)
+    // IPC-Fehler blockiert Cleanup nicht und degradiert alle Eintraege auf unknown
     mockInspectOrphanSaves.mockRejectedValueOnce(new Error("unavailable: io"));
     await store.scanOrphans();
     expect(store.error).toBeNull();

@@ -56,7 +56,7 @@ pub fn run() {
                 if let Some(log_dir) = &log_dir_for_close {
                     commands::diagnostics::install_panic_hook(log_dir.clone());
                 }
-                // R4: Bestand beim Start nachziehen, damit ein 0755-Ordner aus
+                // Bestand beim Start nachziehen, damit ein 0755-Ordner aus
                 // einer aelteren Version nicht bis zum ersten Öffnen offen
                 // bleibt. Best-effort heisst hier: JEDER Fehler dieses Aufrufs
                 // wird geschluckt (fehlender Root, fehlende Rechte,
@@ -134,8 +134,7 @@ pub fn run() {
                     if let tauri::WindowEvent::CloseRequested { .. } = event {
                         // WARUM best-effort ohne das Schliessen aufzuhalten: die
                         // Fenstergroesse ist rein kosmetisch; ein Schreibfehler
-                        // darf das Beenden nie blockieren (gleiche Abwaegung wie
-                        // R-04, bewusst ohne Zaehler).
+                        // darf das Beenden nie blockieren (bewusst ohne Zaehler).
                         if let (Some(config_dir), Ok(size), Ok(scale)) = (
                             config_dir_for_close.as_deref(),
                             window_handle.inner_size(),

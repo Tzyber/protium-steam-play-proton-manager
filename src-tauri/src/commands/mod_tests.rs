@@ -62,7 +62,7 @@ fn dialog_sicherheitsgrenze_bleibt_statisch_geschlossen() {
     }
 }
 
-/// 3.5: ein JoinError ist ein ausgefallener blocking-pool, kein fachlicher
+/// ein JoinError ist ein ausgefallener blocking-pool, kein fachlicher
 /// fehler des commands. Ohne die abbildung landet sein display-text als
 /// rohfehler in der oberfläche.
 #[tokio::test(flavor = "current_thread")]
@@ -74,7 +74,7 @@ async fn join_error_traegt_unavailable() {
     assert!(error.has_code(errcode::UNAVAILABLE), "{error}");
 }
 
-// ---- B1-Pins: nur im Quelltext prüfbare Zweige und Platzierungen ----
+// ---- Pins: nur im Quelltext prüfbare Zweige und Platzierungen ----
 
 /// `production_source` schneidet an der Moduldeklaration, nicht am ersten
 /// `#[cfg(test)]`. Eine Datei mit frühem `#[cfg(test)]`-Import und
@@ -104,7 +104,7 @@ fn production_source_behaelt_spaeten_produktions_anker() {
     assert!(!path.contains("mod tests {"), "{path}");
 }
 
-/// r-12: die Anwendung ist Linux-only. `lib.rs` trägt genau einen
+/// die Anwendung ist Linux-only. `lib.rs` trägt genau einen
 /// Nicht-Linux-Zweig, den `compile_error!`; jede weitere solche Bedingung
 /// würde auf dem einzigen gebauten Ziel nie kompilieren und wäre unbelegt.
 #[test]
@@ -166,7 +166,7 @@ fn kein_nicht_linux_zweig_im_quelltext() {
     );
 }
 
-/// FR-7: `prepare_app_dir` ist blockierende io und gehört in den
+/// `prepare_app_dir` ist blockierende io und gehört in den
 /// blocking-pool. Der Pin schlägt an, wenn der Aufruf vor
 /// `spawn_blocking_io(` oder nach dem `.await` steht.
 #[test]
@@ -242,7 +242,7 @@ fn forbidden_transition_glue_hits(production: &str) -> Vec<&'static str> {
         .collect()
 }
 
-/// Stufe B Pin: kein Produktionsmodul unter `src-tauri/src/commands/` darf
+/// Pin: kein Produktionsmodul unter `src-tauri/src/commands/` darf
 /// Übergangsbrücken (Command-Suffix-Wrapper, Text-Erkenner, String-Konvertierungen)
 /// oder die früheren freien String-Helfer in `errcode.rs` wiedereinführen.
 #[test]

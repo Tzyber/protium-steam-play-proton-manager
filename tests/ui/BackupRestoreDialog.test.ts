@@ -526,4 +526,68 @@ describe("BackupRestoreDialog", () => {
     wrapper.unmount();
     expect(ui.modalCount).toBe(0);
   });
+
+  it("übersetzt einen Ladefehler bei sprachwechsel (de -> en)", async () => {
+    mockReadConfigBackupValues.mockRejectedValue({ code: "not-found" });
+
+    mountDialog(configEntry());
+    await flushPromises();
+
+    const german = element('[data-testid="restore-error"]').textContent;
+    expect(german).toBe(t("errors.codes.notFound"));
+
+    setLocale("en");
+    await flushPromises();
+    const english = element('[data-testid="restore-error"]').textContent;
+    expect(english).toBe("Not found.");
+    expect(english).not.toBe(german);
+  });
+
+  it("übersetzt einen direkten Schreibfehler bei sprachwechsel (de -> en)", async () => {
+    mockReadConfigBackupValues.mockResolvedValue(
+      configValues({ compatMappings: { "620": "GE-Proton9-28" } }),
+    );
+    mockSaveCompatToolsBulk.mockRejectedValue(new SteamRunningError());
+
+    mountDialog(configEntry());
+    await flushPromises();
+    await click('[data-testid="restore-confirm"]');
+
+    const german = element('[data-testid="restore-error"]').textContent;
+    expect(german).toBe(t("errors.codes.steamRunning"));
+
+    setLocale("en");
+    await flushPromises();
+    const english = element('[data-testid="restore-error"]').textContent;
+    expect(english).toBe("Steam is currently running. Please close Steam before making changes.");
+    expect(english).not.toBe(german);
+  });
+
+  it("übersetzt einen Teilfehler bei sprachwechsel (de -> en)", async () => {
+    mockReadConfigBackupValues.mockResolvedValue(
+      configValues({
+        globalDefault: "GE-Weg-1",
+        compatMappings: { "620": "GE-Proton9-28", "730": "GE-Proton9-27" },
+      }),
+    );
+    mockSaveGlobalDefaultCompatTool.mockRejectedValueOnce({ code: "unknown-tool", detail: "" });
+
+    mountDialog(configEntry());
+    await flushPromises();
+    await click('[data-testid="restore-confirm"]');
+    await useConfirmStore().confirm();
+    await flushPromises();
+
+    const german = element('[data-testid="restore-error"]').textContent;
+    expect(german).toBe(
+      t("restore.partialFailure", { error: formatError({ code: "unknown-tool", detail: "" }) }),
+    );
+
+    setLocale("en");
+    await flushPromises();
+    const english = element('[data-testid="restore-error"]').textContent;
+    expect(english).toContain("Game assignments were restored, but the global default failed:");
+    expect(english).toContain("The compatibility tool is not installed or not authorized.");
+    expect(english).not.toBe(german);
+  });
 });

@@ -335,4 +335,13 @@ describe("CI workflow trigger", () => {
       ]);
     },
   );
+
+  it("nennt in release.yml den paths-Filter aus ci.yml statt paths-ignore", () => {
+    const release = readFileSync(join(REPO_ROOT, ".github/workflows/release.yml"), "utf8");
+
+    expect(release).not.toMatch(/paths-ignore/u);
+    expect(release).toMatch(
+      /FEHLER: zu \$GITHUB_SHA fehlen alle erwarteten CI-Laeufe[^\n]*paths-Filter in ci\.yml/u,
+    );
+  });
 });

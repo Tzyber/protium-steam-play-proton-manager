@@ -31,7 +31,7 @@ function rustConst(name: string): string | undefined {
   return httpGet.match(new RegExp(`const ${name}: &str =\\s*"([^"]+)";`))?.[1];
 }
 
-// S-02: die webview fetcht nicht mehr selbst. Die Allowlist liegt exakt in
+// die webview fetcht nicht mehr selbst. Die Allowlist liegt exakt in
 // `http_get.rs` und ist hier an die TS-URL-konstanten gebunden.
 describe("http-zugang der webview", () => {
   it("gewährt keine http-permission", () => {
@@ -59,7 +59,7 @@ describe("http-zugang der webview", () => {
     }
   });
 
-  // P-02: die vollständige direktivenliste ist der vertrag. Einzelne
+  // die vollständige direktivenliste ist der vertrag. Einzelne
   // bindungen (img-src) blieben bestehen, wenn eine andere direktive
   // gelockert würde; dieser golden-test fällt dann auf.
   it("pinnt die vollständige CSP-direktivenliste", () => {

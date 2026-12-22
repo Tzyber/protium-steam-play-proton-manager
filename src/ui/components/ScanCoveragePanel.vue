@@ -23,7 +23,7 @@ const coverageDetailsId = "library-coverage-details";
 const coverageTitleId = "library-coverage-title";
 /** Das Library-Verdict hängt nur am Library-Scan. Die Cleanup-Prüfung hat
  *  ihre eigene Zeile darunter; sie darf hier nicht als zweite Aussage
- *  auftauchen (INV-2). */
+ *  auftauchen. */
 const coverageState = computed(() => scan.coverage?.state ?? "");
 const cleanupCoverageLabel = computed(() => {
   switch (cleanup.coverageState) {

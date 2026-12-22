@@ -24,12 +24,12 @@ interface ScanGamesResult {
   cleanupUnsafeLibraries: string[];
   manifestCounts: ReadFailedCounts;
   /** grund, wenn die localconfig eines spiels nicht parsebar war; der aufrufer
-   *  degradiert damit `launchConfigStatus` scan-weit (INV-2: skip + warnung). */
+   *  degradiert damit `launchConfigStatus` scan-weit (skip + warnung). */
   localConfigDegraded: string | null;
 }
 
 /** Zuordnung eines spiels zu einem compat-tool als diskriminierte union statt
- *  freiem `CompatAssignment | string` (K-06): `compatToolSource` ist das
+ *  freiem `CompatAssignment | string`: `compatToolSource` ist das
  *  diskriminanzfeld, `compatTool` trägt den namen. Ein mappingwert
  *  "default"/"unknown" bleibt als echter expliziter wert erlaubt (kommt real in
  *  config.vdf vor), aber ein unbekannter string fällt nicht mehr still in
@@ -88,7 +88,7 @@ async function readLibraryEntries(
  *  (dateiname → lesen → parsen → appid-abgleich → duplikat). liefert die
  *  geparsten felder oder `null`, wenn der eintrag übersprungen wird. die
  *  manifest-fehler laufen alle über `failManifest`, den einen platz für form
- *  und zähler (INV-2). */
+ *  und zähler. */
 async function readManifestFile(
   fs: Ports["fs"],
   lib: string,
@@ -100,7 +100,7 @@ async function readManifestFile(
   counts: ReadFailedCounts,
 ): Promise<ManifestData | null> {
   // ein fehlgeschlagenes manifest erzeugt immer dieselbe form: library fürs
-  // cleanup sperren, zähler hoch, warnung mit grund (INV-2). Fünf
+  // cleanup sperren, zähler hoch, warnung mit grund. Fünf
   // aufrufstellen, ein platz für form und zähler.
   const failManifest = (
     manifestName: string,

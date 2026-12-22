@@ -119,6 +119,23 @@ afterEach(() => {
 });
 
 describe("ProtonManagerView release install status", () => {
+  it("übersetzt die checksummen-warnung im releases-tab bei sprachwechsel (de -> en)", async () => {
+    setLocale("de");
+    useProtonStore()._warningTag = "GE-Proton9-27";
+    const wrapper = mountView();
+
+    const german = wrapper.get(".hint--warning").text();
+    expect(german).toContain(
+      "GE-Proton9-27 ohne Verifikation installiert (Prüfsumme nicht abrufbar)",
+    );
+
+    setLocale("en");
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get(".hint--warning").text()).toContain(
+      "GE-Proton9-27 installed without verification (checksum unavailable)",
+    );
+  });
+
   it.each([
     {
       label: "modern x86_64 asset",
@@ -346,7 +363,7 @@ describe("bekannte explizite Zuordnungen", () => {
 });
 
 describe("ProtonManagerView downloadfortschritt", () => {
-  // U-06: ohne bekannte gesamtgröße gibt es keinen echten wert, deshalb läuft
+  // ohne bekannte gesamtgröße gibt es keinen echten wert, deshalb läuft
   // der balken indeterminiert statt einen erfundenen füllstand (früher 30 %)
   // vorzutäuschen.
   it("zeigt bei unbekanntem total einen indeterminierten balken ohne prozentwert", () => {
@@ -447,7 +464,7 @@ describe("ProtonManagerView statuszeile", () => {
 });
 
 describe("ProtonManagerView fehlerzuordnung (A-05)", () => {
-  // A-05: der löschfehler eines installierten tools landete im feld des
+  // der löschfehler eines installierten tools landete im feld des
   // release-ladens und wurde damit unter der release-überschrift gerendert —
   // und von jedem refresh wieder gelöscht. Die beiden fälle prüfen, dass jeder
   // fehler in seinem eigenen abschnitt steht und nicht doppelt erscheint.
@@ -731,6 +748,27 @@ describe("ProtonManagerView globaler Standard (F3 Teil 2)", () => {
       "Steam läuft gerade. Bitte Steam beenden, um Änderungen vorzunehmen.",
     );
     expect(ui.notification).toBeNull();
+  });
+
+  it("übersetzt den Schreibfehler im Panel bei sprachwechsel (de -> en)", async () => {
+    setLocale("de");
+    useScanStore().result = globalDefaultScan();
+    const confirm = useConfirmStore();
+    saveGlobalDefaultCompatTool.mockRejectedValueOnce({ code: "steam-running" });
+    const wrapper = mountView();
+
+    await chooseTool(wrapper, "GE-Proton9-28");
+    await wrapper.get('[data-testid="global-default-save"]').trigger("click");
+    await confirm.confirm();
+
+    const german = wrapper.get('[data-testid="global-default-error"]').text();
+    expect(german).toBe("Steam läuft gerade. Bitte Steam beenden, um Änderungen vorzunehmen.");
+
+    setLocale("en");
+    await wrapper.vm.$nextTick();
+    const english = wrapper.get('[data-testid="global-default-error"]').text();
+    expect(english).toBe("Steam is currently running. Please close Steam before making changes.");
+    expect(english).not.toBe(german);
   });
 
   it("trägt barrierefreies Label am SelectBox-Trigger, sperrt bei confirm.reserved und setzt Standard auf null zurück", async () => {

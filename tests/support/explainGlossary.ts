@@ -1,6 +1,6 @@
 // Glossar-spiegel der Erklär-Themen: die Paare (de, en) waren nie Teil der
 // Laufzeit-Anzeige, sondern dienten nur dem Doku-Spiegeltest. Als Fixture liegt
-// das Wissen beim Test statt im Produktionscode (U-17).
+// das Wissen beim Test statt im Produktionscode.
 
 import type { ExplainTopic } from "../../src/ui/explain.js";
 

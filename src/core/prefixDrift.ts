@@ -1,5 +1,5 @@
 // Reine Auswertung des Prefix-Formatstands gegen die konfigurierte
-// Steam-Zuordnung (F1/F4, INV-5, Roadmap Abschnitt P). Unklare oder numerische
+// Steam-Zuordnung. Unklare oder numerische
 // Migrationsstrings werden niemals geraten.
 
 import { hasExternalCompatdata } from "./footprint.js";
@@ -186,8 +186,8 @@ export function evaluatePrefixDrift(input: PrefixDriftInput): PrefixDriftResult 
 }
 
 /** Zaehlt fuer ein installiertes Compat-Tool die Spiele des aktuellen Scans,
- *  deren Prefix-Formatstand eindeutig auf dieses Tool zeigt (F4). Ohne
- *  abgeschlossene Messung bleibt `measured: false`, niemals ein stilles 0 (Q3). */
+ *  deren Prefix-Formatstand eindeutig auf dieses Tool zeigt. Ohne
+ *  abgeschlossene Messung bleibt `measured: false`, niemals ein stilles 0. */
 export function countPrefixesForTool(
   games: readonly Pick<Game, "appId" | "launchOptions">[],
   prefixMetaByAppId: Readonly<Record<number, PrefixVersion>>,

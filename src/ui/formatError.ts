@@ -55,7 +55,7 @@ const CODE_KEYS: Record<string, Key> = {
   "invalid-environment-snapshot": "errors.codes.invalidEnvironmentSnapshot",
   // nur TS-seitig (configStore.ts, protonStore.ts), nicht in errcode.rs:
   // absichtsfehler der stores. ohne eintrag fielen sie auf "unbekannt" zurück
-  // und die ursache war nirgends sichtbar (N-3). die texte bestehen bereits,
+  // und die ursache war nirgends sichtbar. die texte bestehen bereits,
   // deshalb greifen die codes hier auf die errors-sätze statt auf eigene
   // codes-einträge.
   "no-scan-result": "errors.noScanResult",
@@ -73,7 +73,7 @@ const KIND_KEYS: Record<string, Key> = {
 };
 
 /**
- * Wandelt Fehler einheitlich in lokalisierte Strings um (B1 Fehlersemantik).
+ * Wandelt Fehler einheitlich in lokalisierte Strings um.
  * Bekannte Codes bekommen ihren eigenen Text, alles andere die Uebersetzung
  * der Fehlerklasse. Rohe Backend-Strings oder unuebersetzte Ausnahmen zeigt
  * die Oberflaeche nie.
@@ -88,7 +88,7 @@ export function formatError(e: unknown): string {
   const text = t(key);
   // nur der klassen-code `incomplete` trägt eine handlungsanweisung im detail
   // (liegengebliebene extraktionsreste, zu entfernende pfade). details der
-  // spezifischen codes sind diagnostik und bleiben draußen (5.6).
+  // spezifischen codes sind diagnostik und bleiben draußen.
   const showDetail = parsed.kind === "incomplete" && parsed.code === "incomplete";
   return showDetail && parsed.detail ? `${text} (${parsed.detail})` : text;
 }
