@@ -45,6 +45,11 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.13.0" date="2026-12-22">
+      <description>
+        <p>Redesigned Proton manager with keyboard-accessible tabs, dynamic first-start window sizing, a two-stage filter bar, on-demand bulk selection, grouped scan warnings, and separate library and cleanup coverage states. Hardened archive extraction with bounded metadata/stream checks and narrower Tauri capabilities, added specific write/rename error reporting (including cross-device trash preflights) and AppData/LocalLow save checks, improved scan performance and ProtonDB failure handling, made UI errors reactive to language switches, and updated dependencies alongside broad internal cleanups.</p>
+      </description>
+    </release>
     <release version="0.12.1" date="2026-12-03">
       <description>
         <p>Replaced the native game card selection checkbox with a high-contrast custom SVG checkbox, removed card hover transforms that caused scrollbar flashing in WebKitGTK, made the three main Proton sections collapsible with session state, and updated npm and CI dependencies alongside CodeQL test-code cleanups.</p>
