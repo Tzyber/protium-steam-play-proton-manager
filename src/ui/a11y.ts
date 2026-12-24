@@ -42,37 +42,22 @@ export function trapFocus(event: KeyboardEvent, root: HTMLElement | null): void 
   const first = focusable[0] ?? root;
   const last = focusable[focusable.length - 1] ?? root;
 
-  if (event.shiftKey) {
-    if (current === first || !root.contains(current)) {
-      event.preventDefault();
-      last.focus({ preventScroll: true });
-    }
-    return;
-  }
-
-  if (current === last || !root.contains(current)) {
+  // shift+tab fängt am ersten element und springt zum letzten, tab umgekehrt.
+  const [edge, wrap] = event.shiftKey ? [first, last] : [last, first];
+  if (current === edge || !root.contains(current)) {
     event.preventDefault();
-    first.focus({ preventScroll: true });
+    wrap.focus({ preventScroll: true });
   }
 }
 
 export function restoreFocus(target: HTMLElement | null): void {
-  if (target?.isConnected) {
-    target.focus({ preventScroll: true });
-    return;
-  }
   // nach unmount: aktiver sidebar-tab → view-h1 → body
-  const nav = document.querySelector<HTMLElement>('[aria-current="page"]');
-  if (nav) {
-    nav.focus({ preventScroll: true });
-    return;
-  }
-  const h1 = document.querySelectorAll<HTMLElement>(".content h1").item(0) ?? null;
-  if (h1) {
-    h1.focus({ preventScroll: true });
-    return;
-  }
-  document.body.focus({ preventScroll: true });
+  const next =
+    (target?.isConnected ? target : null) ??
+    document.querySelector<HTMLElement>('[aria-current="page"]') ??
+    document.querySelector<HTMLElement>(".content h1") ??
+    document.body;
+  next.focus({ preventScroll: true });
 }
 
 export function nextTabIndex(key: string, index: number, count: number): number | null {

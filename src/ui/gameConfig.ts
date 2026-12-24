@@ -13,6 +13,35 @@ import type { ExplainTopic } from "./explain";
 import { t } from "./i18n";
 import type { PrefixMetaLoadStatus, ScanStatus } from "./stores/scanStore";
 
+export interface GlobalDefaultConfirm {
+  reserve(): number | null;
+  ask(
+    request: { title: string; message: string; confirmLabel: string },
+    callbacks: { onSuccess: () => Promise<void> | void },
+    token: number,
+  ): boolean;
+  release(token: number): boolean;
+}
+
+export function askGlobalDefaultConfirm(
+  confirm: GlobalDefaultConfirm,
+  toolLabel: string,
+  onSuccess: () => Promise<void> | void,
+): void {
+  const reservation = confirm.reserve();
+  if (reservation === null) return;
+  const accepted = confirm.ask(
+    {
+      title: t("proton.defaultConfirmTitle"),
+      message: t("proton.defaultConfirmMessage", { tool: toolLabel }),
+      confirmLabel: t("proton.defaultConfirmAction"),
+    },
+    { onSuccess },
+    reservation,
+  );
+  if (!accepted) confirm.release(reservation);
+}
+
 function launchHintText(hint: LaunchHint): string {
   switch (hint) {
     case "gamemode-missing-command":

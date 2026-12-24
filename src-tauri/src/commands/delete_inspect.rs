@@ -267,13 +267,68 @@ pub(super) fn inspect_deletion_target_with_hook<F>(
 where
     F: FnMut(DeleteReadStage, Option<&mut std::fs::File>),
 {
-    inspect_deletion_target_linux_with_hook(
-        steam_root_str,
-        target_type,
-        target_path_str,
-        scope_ok,
-        hook,
-    )
+    sanitize_path(steam_root_str, "steam root")?;
+    sanitize_path(target_path_str, "deletion target")?;
+
+    let steam_root_input = Path::new(steam_root_str);
+    if !scope_ok(steam_root_input) {
+        return Err(errcode::AppError::new(errcode::BLOCKED_LOCATION));
+    }
+    let steam_root = fs::canonicalize(steam_root_input).map_err(|error| {
+        errcode::AppError::label_error("cannot canonicalize Steam root", &error)
+    })?;
+    if !scope_ok(&steam_root) {
+        return Err(errcode::AppError::new(errcode::BLOCKED_LOCATION));
+    }
+    let steam_root_fd = open_bound_root_fd(&steam_root, &mut || {})?;
+
+    let canonical = crate::commands::path::canonicalize_no_symlink(target_path_str)?;
+    let canon_str = canonical.to_string_lossy();
+    if !is_safe_path(&canon_str) {
+        return Err(errcode::AppError::new(errcode::BLOCKED_LOCATION));
+    }
+
+    // das target selbst muss im scope liegen, nicht nur der root: sonst wäre
+    // eine library ausserhalb der erlaubten roots loeschbar (lexikalischer
+    // suffix-anchor reicht nicht). die scope_ok-closure ist backend-seitig
+    // gegen den environment-snapshot gebunden (kein webview-fs-grant).
+    if !scope_ok(&canonical) {
+        return Err(errcode::AppError::new(errcode::BLOCKED_LOCATION));
+    }
+
+    let meta = fs::symlink_metadata(&canonical)
+        .map_err(|error| errcode::AppError::label_error("cannot stat deletion target", &error))?;
+    if meta.file_type().is_symlink() {
+        return Err(errcode::AppError::new(errcode::SYMLINK_REJECTED));
+    }
+
+    let (dev, ino) = {
+        use std::os::unix::fs::MetadataExt;
+        (meta.dev(), meta.ino())
+    };
+
+    let context = DeleteTargetContext {
+        target_path: target_path_str,
+        canonical: &canonical,
+        canon_str: &canon_str,
+        meta: &meta,
+        dev,
+        ino,
+    };
+
+    // Die Zieltypen teilen sich den Kopf (Scope, Identität, Zielart) und
+    // unterscheiden sich in Prüfliste und Löschfolge; je ein eigener Arm.
+    match target_type {
+        DeleteTargetType::Orphan => {
+            inspect_orphan_target(&context, &steam_root, &steam_root_fd, hook)
+        }
+        DeleteTargetType::Trash => inspect_trash_target(&context, &steam_root),
+        DeleteTargetType::CompatTool => {
+            inspect_compat_tool_target(&context, &steam_root, &steam_root_fd, hook)
+        }
+        DeleteTargetType::ExtractLeftover => inspect_extract_leftover_target(&context, &steam_root),
+        DeleteTargetType::GamePrefix => inspect_game_prefix_target(&context, &steam_root),
+    }
 }
 
 /// Gemeinsamer Zielkontext der drei Löscharten: Eingabe- und kanonischer
@@ -645,10 +700,7 @@ fn inspect_game_prefix_target(
         |error| match error.raw_os_error() {
             Some(libc::ELOOP) => errcode::AppError::new(errcode::SYMLINK_REJECTED),
             Some(libc::ENOTDIR) => errcode::AppError::new(errcode::NOT_A_DIRECTORY),
-            _ => errcode::AppError::with_detail(
-                errcode::code_for_io(&error),
-                format!("cannot open steamapps: {error}"),
-            ),
+            _ => errcode::AppError::label_error("cannot open steamapps", &error),
         },
     )?;
     let installed = crate::commands::manifest::is_app_installed_in_steamapps_fd(
@@ -674,87 +726,6 @@ fn inspect_game_prefix_target(
         format!("reset app {app_id} prefix (move to trash)"),
         Some(vec![app_id]),
     ))
-}
-
-fn inspect_deletion_target_linux_with_hook<F>(
-    steam_root_str: &str,
-    target_type: DeleteTargetType,
-    target_path_str: &str,
-    scope_ok: &(dyn Fn(&Path) -> bool + Send + Sync),
-    hook: &mut F,
-) -> Result<DeletionInspection, errcode::AppError>
-where
-    F: FnMut(DeleteReadStage, Option<&mut std::fs::File>),
-{
-    sanitize_path(steam_root_str, "steam root")?;
-    sanitize_path(target_path_str, "deletion target")?;
-
-    let steam_root_input = Path::new(steam_root_str);
-    if !scope_ok(steam_root_input) {
-        return Err(errcode::AppError::new(errcode::BLOCKED_LOCATION));
-    }
-    let steam_root = fs::canonicalize(steam_root_input).map_err(|error| {
-        errcode::AppError::with_detail(
-            errcode::code_for_io(&error),
-            format!("cannot canonicalize Steam root: {error}"),
-        )
-    })?;
-    if !scope_ok(&steam_root) {
-        return Err(errcode::AppError::new(errcode::BLOCKED_LOCATION));
-    }
-    let steam_root_fd = open_bound_root_fd(&steam_root, &mut || {})?;
-
-    let canonical = crate::commands::path::canonicalize_no_symlink(target_path_str)?;
-    let canon_str = canonical.to_string_lossy();
-    if !is_safe_path(&canon_str) {
-        return Err(errcode::AppError::new(errcode::BLOCKED_LOCATION));
-    }
-
-    // das target selbst muss im scope liegen, nicht nur der root: sonst wäre
-    // eine library ausserhalb der erlaubten roots loeschbar (lexikalischer
-    // suffix-anchor reicht nicht). die scope_ok-closure ist backend-seitig
-    // gegen den environment-snapshot gebunden (kein webview-fs-grant).
-    if !scope_ok(&canonical) {
-        return Err(errcode::AppError::new(errcode::BLOCKED_LOCATION));
-    }
-
-    let meta = fs::symlink_metadata(&canonical).map_err(|error| {
-        errcode::AppError::with_detail(
-            errcode::code_for_io(&error),
-            format!("cannot stat deletion target: {error}"),
-        )
-    })?;
-    if meta.file_type().is_symlink() {
-        return Err(errcode::AppError::new(errcode::SYMLINK_REJECTED));
-    }
-
-    let (dev, ino) = {
-        use std::os::unix::fs::MetadataExt;
-        (meta.dev(), meta.ino())
-    };
-
-    let context = DeleteTargetContext {
-        target_path: target_path_str,
-        canonical: &canonical,
-        canon_str: &canon_str,
-        meta: &meta,
-        dev,
-        ino,
-    };
-
-    // Die Zieltypen teilen sich den Kopf (Scope, Identität, Zielart) und
-    // unterscheiden sich in Prüfliste und Löschfolge; je ein eigener Arm.
-    match target_type {
-        DeleteTargetType::Orphan => {
-            inspect_orphan_target(&context, &steam_root, &steam_root_fd, hook)
-        }
-        DeleteTargetType::Trash => inspect_trash_target(&context, &steam_root),
-        DeleteTargetType::CompatTool => {
-            inspect_compat_tool_target(&context, &steam_root, &steam_root_fd, hook)
-        }
-        DeleteTargetType::ExtractLeftover => inspect_extract_leftover_target(&context, &steam_root),
-        DeleteTargetType::GamePrefix => inspect_game_prefix_target(&context, &steam_root),
-    }
 }
 
 #[cfg(test)]

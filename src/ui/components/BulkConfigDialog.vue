@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId } from "vue";
+import { computed, ref, shallowRef, useId } from "vue";
 import {
   type BulkLaunchMode,
   buildCompatToolBulkPlan,
@@ -9,11 +9,10 @@ import {
 import { SteamRunningError } from "../../core/errors";
 import type { WriteResult } from "../../core/ports";
 import type { Game } from "../../core/types";
-import { focusFirstFocusable, restoreFocus, trapFocus } from "../a11y";
+import { useModalDialog } from "../composables/useModalDialog";
 import { formatError } from "../formatError";
 import { t } from "../i18n";
 import { useConfigStore } from "../stores/configStore";
-import { useUiStore } from "../stores/uiStore";
 import SelectBox from "./SelectBox.vue";
 
 const props = defineProps<{
@@ -29,13 +28,11 @@ const emit = defineEmits<{
 }>();
 
 const config = useConfigStore();
-const ui = useUiStore();
 
 const uid = useId();
 const titleId = `bulk-dialog-title-${uid}`;
 const descId = `bulk-dialog-desc-${uid}`;
 const dialogRef = ref<HTMLElement | null>(null);
-let lastFocusedElement: HTMLElement | null = null;
 
 const selectedTool = ref("__default__");
 const launchMode = ref<BulkLaunchMode>("replace");
@@ -86,15 +83,7 @@ function onClose() {
   if (!config.bulkWriting) emit("close");
 }
 
-function onKeydown(event: KeyboardEvent) {
-  if (event.key === "Escape") {
-    event.preventDefault();
-    event.stopPropagation();
-    onClose();
-    return;
-  }
-  trapFocus(event, dialogRef.value);
-}
+const { onKeydown } = useModalDialog(dialogRef, { onClose, trackModal: true });
 
 async function apply() {
   if (config.bulkWriting || changedCount.value === 0 || overLimit.value) return;
@@ -110,19 +99,6 @@ async function apply() {
     errorSource.value = { error: e };
   }
 }
-
-onMounted(async () => {
-  lastFocusedElement =
-    document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  ui.openModal();
-  await nextTick();
-  focusFirstFocusable(dialogRef.value);
-});
-
-onBeforeUnmount(() => {
-  ui.closeModal();
-  restoreFocus(lastFocusedElement);
-});
 </script>
 
 <template>

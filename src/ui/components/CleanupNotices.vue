@@ -123,6 +123,5 @@ const trashBlockedNotice = () =>
   font-family: var(--font-body); font-weight: 600; font-size: var(--text-md); cursor: pointer;
 }
 .pm-btn:hover { background: var(--signal-bright); }
-.pm-btn:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
 .explain-inline { margin-left: var(--space-2); vertical-align: middle; }
 </style>

@@ -54,19 +54,7 @@ const fs: FileSystem = {
     const bytes = await invoke<ArrayBuffer>("environment_read_binary", { path });
     return new Uint8Array(bytes);
   },
-  async readDir(path) {
-    const entries = await invoke<{ name: string; isDirectory: boolean; isSymlink: boolean }[]>(
-      "environment_read_dir",
-      { path },
-    );
-    return entries.map(
-      (e): DirEntry => ({
-        name: e.name,
-        isDirectory: e.isDirectory,
-        isSymlink: e.isSymlink,
-      }),
-    );
-  },
+  readDir: (path) => invoke<DirEntry[]>("environment_read_dir", { path }),
 };
 
 // Netzabfragen laufen über `http_get` in Rust. URL-Allowlist, Header,
@@ -213,8 +201,6 @@ const system: System = {
   isSteamRunning: () => invoke<boolean>("is_steam_running"),
   dirSize: (path) => invoke<DirectorySize>("dir_size", { path }),
   batchDirSizes: (paths) => invoke<Record<string, DirectorySize>>("batch_dir_sizes", { paths }),
-  // rust liefert serde-camelCase direkt (isDirectory); einen zweiten wire-namen
-  // für denselben eintrag gibt es nicht mehr.
   listTrashEntries: (library) => invoke<TrashListing>("list_trash_entries", { library }),
   restoreTrashEntry: (library, entryName) =>
     invoke<RestoreTrashResult>("restore_trash_entry", { library, entryName }),

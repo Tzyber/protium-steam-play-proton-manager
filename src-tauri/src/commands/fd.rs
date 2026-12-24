@@ -292,10 +292,7 @@ where
     F: FnMut() + ?Sized,
 {
     let metadata = fs::metadata(canonical).map_err(|error| {
-        errcode::AppError::with_detail(
-            errcode::code_for_io(&error),
-            format!("cannot stat directory before open: {error}"),
-        )
+        errcode::AppError::label_error("cannot stat directory before open", &error)
     })?;
     if !metadata.is_dir() {
         return Err(errcode::AppError::with_detail(

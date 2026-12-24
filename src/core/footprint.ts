@@ -74,30 +74,17 @@ function summarize(parts: readonly FootprintPart[]): FootprintSummary {
   return { status: complete ? "complete" : "partial", sizeBytes };
 }
 
-function resultFromParts(
-  gameInstall: FootprintPart,
-  compatdata: FootprintPart,
-  shadercache: FootprintPart,
-  externalCompatdata: boolean,
-  compatdataNotChecked: boolean,
-): GameFootprint {
-  return {
-    gameInstall,
-    compatdata,
-    shadercache,
-    summary: summarize([gameInstall, compatdata, shadercache]),
-    externalCompatdata,
-    compatdataNotChecked,
-  };
-}
-
 export async function measureGameFootprint(
   system: Pick<System, "batchDirSizes">,
   game: FootprintGame,
   launchConfigStatus: LaunchConfigStatus,
 ): Promise<GameFootprint> {
   const targets: RequestedTarget[] = [];
-  let gameInstall: FootprintPart = notRequestedPart();
+  const parts: Record<RequestedTarget["part"], FootprintPart> = {
+    gameInstall: notRequestedPart(),
+    compatdata: notRequestedPart(),
+    shadercache: notRequestedPart(),
+  };
 
   if (typeof game.installdir === "string") {
     try {
@@ -125,45 +112,28 @@ export async function measureGameFootprint(
   });
 
   const requestedPaths = targets.map((target) => target.path);
-  let response: unknown;
+  let responseMap: Record<string, unknown> | undefined;
   try {
-    response = await system.batchDirSizes(requestedPaths);
+    const response = await system.batchDirSizes(requestedPaths);
+    responseMap = isRecord(response) ? response : undefined;
   } catch {
-    if (targets.some((target) => target.part === "gameInstall")) gameInstall = failedPart();
-    const compatdata = targets.some((target) => target.part === "compatdata")
-      ? failedPart()
-      : notRequestedPart();
-    const shadercache = targets.some((target) => target.part === "shadercache")
-      ? failedPart()
-      : notRequestedPart();
-    return resultFromParts(
-      gameInstall,
-      compatdata,
-      shadercache,
-      externalCompatdata,
-      compatdataNotChecked,
-    );
+    // responseMap bleibt undefined; die Schleife markiert alle angeforderten Ziele als failed.
   }
 
-  const responseMap = isRecord(response) ? response : undefined;
-  let compatdata: FootprintPart = notRequestedPart();
-  let shadercache: FootprintPart = notRequestedPart();
   for (const target of targets) {
     const wireValue =
       responseMap !== undefined && Object.hasOwn(responseMap, target.path)
         ? responseMap[target.path]
         : undefined;
-    const parsed = parseWirePart(wireValue);
-    if (target.part === "gameInstall") gameInstall = parsed;
-    if (target.part === "compatdata") compatdata = parsed;
-    if (target.part === "shadercache") shadercache = parsed;
+    parts[target.part] = parseWirePart(wireValue);
   }
 
-  return resultFromParts(
-    gameInstall,
-    compatdata,
-    shadercache,
+  return {
+    gameInstall: parts.gameInstall,
+    compatdata: parts.compatdata,
+    shadercache: parts.shadercache,
+    summary: summarize([parts.gameInstall, parts.compatdata, parts.shadercache]),
     externalCompatdata,
     compatdataNotChecked,
-  );
+  };
 }

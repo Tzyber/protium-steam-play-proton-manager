@@ -275,10 +275,6 @@ body {
   opacity: 0.4;
   cursor: default;
 }
-.sel-all:focus-visible {
-  outline: 2px solid var(--signal);
-  outline-offset: 2px;
-}
 .sel-all:hover:not(:disabled) {
   color: var(--fg-0);
   border-color: var(--signal-dim);
@@ -323,10 +319,6 @@ body {
 .save:disabled {
   opacity: 0.4;
   cursor: default;
-}
-.save:focus-visible {
-  outline: 2px solid var(--signal);
-  outline-offset: 2px;
 }
 .save:hover:not(:disabled) {
   background: var(--bg-3);

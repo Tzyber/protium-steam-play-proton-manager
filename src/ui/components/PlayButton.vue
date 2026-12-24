@@ -48,11 +48,6 @@ function launch() {
     transform var(--dur-1) var(--ease-std),
     filter var(--dur-2) var(--ease-std);
 }
-.play:focus-visible {
-  outline: 2px solid var(--signal);
-  outline-offset: 2px;
-}
-
 /* compact (GameCard) */
 .compact {
   display: grid;

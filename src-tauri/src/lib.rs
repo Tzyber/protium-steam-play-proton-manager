@@ -18,145 +18,133 @@ fn navigation_allowed(url: &tauri::Url, dev: bool) -> bool {
     localhost && (url.scheme() == "tauri" || (dev && url.scheme() == "http"))
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Die Reihenfolge folgt der Empfehlung des Plugins: der Einzelinstanz-
-    // Waechter steht vor allen anderen Plugins. Nur Desktop, der Crate-Code
-    // ist fuer Mobile per cfg ausgeschlossen.
-    #[allow(unused_mut)]
-    let mut builder = tauri::Builder::default();
-    #[cfg(desktop)]
-    {
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+    // Waechter steht vor allen anderen Plugins.
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             use tauri::Manager;
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.unminimize();
                 let _ = window.show();
                 let _ = window.set_focus();
             }
-        }));
-    }
-    builder
+        }))
         .setup(|app| {
-            #[cfg(not(mobile))]
-            {
-                use tauri::{
-                    utils::config::{Color, WebviewUrl},
-                    Manager, WebviewWindowBuilder,
-                };
-                // stderr kann geschlossen sein; `eprintln!` panikt dann, `writeln!`
-                // mit verworfenem Ergebnis nicht.
-                use std::io::Write as _;
-                // Panic-Hook vor dem Fenster: ein Panic soll lokal sichtbar
-                // bleiben, auch wenn er waehrend eines Steam-Writes passiert.
-                let log_dir_for_close = app.path().app_local_data_dir().ok().and_then(|data_dir| {
-                    commands::scope::prepare_app_dir(&data_dir.join("logs"), &data_dir, "app logs")
-                        .ok()
-                });
-                if let Some(log_dir) = &log_dir_for_close {
-                    commands::diagnostics::install_panic_hook(log_dir.clone());
-                }
-                // Bestand beim Start nachziehen, damit ein 0755-Ordner aus
-                // einer aelteren Version nicht bis zum ersten Öffnen offen
-                // bleibt. Best-effort heisst hier: JEDER Fehler dieses Aufrufs
-                // wird geschluckt (fehlender Root, fehlende Rechte,
-                // Symlink-Ablehnung, ...), der Start darf an der Verengung
-                // nicht scheitern. Damit das stille Scheitern sichtbar bleibt,
-                // loggt jeder fehlgeschlagene Aufruf eine statische Zeile ohne
-                // Pfad; Rohpfade gehoeren nicht ins Log. Die Zeile erscheint bei
-                // jedem Start, solange die Ursache bleibt.
-                let narrow =
-                    |path: &std::path::Path, root: &std::path::Path, label: &str, note: &str| {
-                        match commands::scope::prepare_app_dir(path, root, label) {
-                            Ok(prepared) => Some(prepared),
-                            Err(_) => {
-                                // `eprintln!` panikt bei geschlossenem stderr (etwa
-                                // `2>&-`): dann wuerde die Diagnose den Start
-                                // abbrechen, den sie nur begleiten soll.
-                                let _ = writeln!(std::io::stderr(), "{note}");
-                                None
-                            }
-                        }
-                    };
-                if let Ok(cache_dir) = app.path().app_cache_dir() {
-                    if let Some(cache_root) = cache_dir.parent() {
-                        narrow(
-                            &cache_dir,
-                            cache_root,
-                            "app cache",
-                            "protium: app cache permissions not narrowed",
-                        );
-                        narrow(
-                            &cache_dir.join("backups"),
-                            cache_root,
-                            "app backups",
-                            "protium: app backup permissions not narrowed",
-                        );
-                    }
-                }
-                let config_dir_for_close =
-                    app.path().app_config_dir().ok().and_then(|config_dir| {
-                        let config_root = config_dir.parent()?;
-                        narrow(
-                            &config_dir,
-                            config_root,
-                            "app config",
-                            "protium: app config permissions not narrowed",
-                        )
-                    });
-                let monitor_logical = app.primary_monitor().ok().flatten().map(|monitor| {
-                    let size = monitor.size();
-                    commands::settings::physical_to_logical(
-                        (size.width, size.height),
-                        monitor.scale_factor(),
-                    )
-                });
-                let saved_size = commands::settings::read_window_setting(app.handle());
-                let (width, height) =
-                    commands::settings::initial_window_size(saved_size, monitor_logical);
-                let (min_width, min_height) = commands::settings::MIN_WINDOW_SIZE;
-                // fenster wird hier statt in tauri.conf gebaut, weil nur der
-                // builder einen navigation-handler setzen kann: eigener origin
-                // durchlassen, alles externe blocken, externe links gehören
-                // in den system-browser (openExternal), nicht in die webview
-                // (rechtsklick-open-link liess die app sonst auf protondb.com
-                // hängen, kein zurück).
-                let window =
-                    WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                        .title("protium")
-                        .inner_size(f64::from(width), f64::from(height))
-                        .min_inner_size(f64::from(min_width), f64::from(min_height))
-                        .background_color(Color(10, 11, 17, 255))
-                        .on_navigation(|url| navigation_allowed(url, cfg!(dev)))
-                        .build()?;
-                let window_handle = window.clone();
-                window.on_window_event(move |event| {
-                    if let tauri::WindowEvent::CloseRequested { .. } = event {
-                        // WARUM best-effort ohne das Schliessen aufzuhalten: die
-                        // Fenstergroesse ist rein kosmetisch; ein Schreibfehler
-                        // darf das Beenden nie blockieren (bewusst ohne Zaehler).
-                        if let (Some(config_dir), Ok(size), Ok(scale)) = (
-                            config_dir_for_close.as_deref(),
-                            window_handle.inner_size(),
-                            window_handle.scale_factor(),
-                        ) {
-                            if let Err(error) = commands::settings::save_window_setting_at(
-                                config_dir,
-                                (size.width, size.height),
-                                scale,
-                            ) {
-                                if let Some(log_dir) = log_dir_for_close.as_deref() {
-                                    let _ = commands::diagnostics::append_log_entry(
-                                        log_dir,
-                                        "warn",
-                                        &format!("window size save failed: {error}"),
-                                    );
-                                }
-                            }
-                        }
-                    }
-                });
+            use tauri::{
+                utils::config::{Color, WebviewUrl},
+                Manager, WebviewWindowBuilder,
+            };
+            // stderr kann geschlossen sein; `eprintln!` panikt dann, `writeln!`
+            // mit verworfenem Ergebnis nicht.
+            use std::io::Write as _;
+            // Panic-Hook vor dem Fenster: ein Panic soll lokal sichtbar
+            // bleiben, auch wenn er waehrend eines Steam-Writes passiert.
+            let log_dir_for_close = app.path().app_local_data_dir().ok().and_then(|data_dir| {
+                commands::scope::prepare_app_dir(&data_dir.join("logs"), &data_dir, "app logs").ok()
+            });
+            if let Some(log_dir) = &log_dir_for_close {
+                commands::diagnostics::install_panic_hook(log_dir.clone());
             }
+            // Bestand beim Start nachziehen, damit ein 0755-Ordner aus
+            // einer aelteren Version nicht bis zum ersten Öffnen offen
+            // bleibt. Best-effort heisst hier: JEDER Fehler dieses Aufrufs
+            // wird geschluckt (fehlender Root, fehlende Rechte,
+            // Symlink-Ablehnung, ...), der Start darf an der Verengung
+            // nicht scheitern. Damit das stille Scheitern sichtbar bleibt,
+            // loggt jeder fehlgeschlagene Aufruf eine statische Zeile ohne
+            // Pfad; Rohpfade gehoeren nicht ins Log. Die Zeile erscheint bei
+            // jedem Start, solange die Ursache bleibt.
+            let narrow =
+                |path: &std::path::Path, root: &std::path::Path, label: &str, note: &str| {
+                    match commands::scope::prepare_app_dir(path, root, label) {
+                        Ok(prepared) => Some(prepared),
+                        Err(_) => {
+                            // `eprintln!` panikt bei geschlossenem stderr (etwa
+                            // `2>&-`): dann wuerde die Diagnose den Start
+                            // abbrechen, den sie nur begleiten soll.
+                            let _ = writeln!(std::io::stderr(), "{note}");
+                            None
+                        }
+                    }
+                };
+            if let Ok(cache_dir) = app.path().app_cache_dir() {
+                if let Some(cache_root) = cache_dir.parent() {
+                    narrow(
+                        &cache_dir,
+                        cache_root,
+                        "app cache",
+                        "protium: app cache permissions not narrowed",
+                    );
+                    narrow(
+                        &cache_dir.join("backups"),
+                        cache_root,
+                        "app backups",
+                        "protium: app backup permissions not narrowed",
+                    );
+                }
+            }
+            let config_dir_for_close = app.path().app_config_dir().ok().and_then(|config_dir| {
+                let config_root = config_dir.parent()?;
+                narrow(
+                    &config_dir,
+                    config_root,
+                    "app config",
+                    "protium: app config permissions not narrowed",
+                )
+            });
+            let monitor_logical = app.primary_monitor().ok().flatten().map(|monitor| {
+                let size = monitor.size();
+                commands::settings::physical_to_logical(
+                    (size.width, size.height),
+                    monitor.scale_factor(),
+                )
+            });
+            let saved_size = commands::settings::read_window_setting(app.handle());
+            let (width, height) =
+                commands::settings::initial_window_size(saved_size, monitor_logical);
+            let (min_width, min_height) = commands::settings::MIN_WINDOW_SIZE;
+            // fenster wird hier statt in tauri.conf gebaut, weil nur der
+            // builder einen navigation-handler setzen kann: eigener origin
+            // durchlassen, alles externe blocken, externe links gehören
+            // in den system-browser (openExternal), nicht in die webview
+            // (rechtsklick-open-link liess die app sonst auf protondb.com
+            // hängen, kein zurück).
+            let window =
+                WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                    .title("protium")
+                    .inner_size(f64::from(width), f64::from(height))
+                    .min_inner_size(f64::from(min_width), f64::from(min_height))
+                    .background_color(Color(10, 11, 17, 255))
+                    .on_navigation(|url| navigation_allowed(url, cfg!(dev)))
+                    .build()?;
+            let window_handle = window.clone();
+            window.on_window_event(move |event| {
+                if let tauri::WindowEvent::CloseRequested { .. } = event {
+                    // WARUM best-effort ohne das Schliessen aufzuhalten: die
+                    // Fenstergroesse ist rein kosmetisch; ein Schreibfehler
+                    // darf das Beenden nie blockieren (bewusst ohne Zaehler).
+                    if let (Some(config_dir), Ok(size), Ok(scale)) = (
+                        config_dir_for_close.as_deref(),
+                        window_handle.inner_size(),
+                        window_handle.scale_factor(),
+                    ) {
+                        if let Err(error) = commands::settings::save_window_setting_at(
+                            config_dir,
+                            (size.width, size.height),
+                            scale,
+                        ) {
+                            if let Some(log_dir) = log_dir_for_close.as_deref() {
+                                let _ = commands::diagnostics::append_log_entry(
+                                    log_dir,
+                                    "warn",
+                                    &format!("window size save failed: {error}"),
+                                );
+                            }
+                        }
+                    }
+                }
+            });
             Ok(())
         })
         .plugin(tauri_plugin_fs::init())

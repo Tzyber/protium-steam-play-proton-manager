@@ -136,41 +136,28 @@ pub(super) fn run_compatdata_batch<B: CompatdataBatch>(
             continue;
         };
         let auth_result = state.with_authorized_library(&library, |canonical_library| {
-            let mut items = Vec::with_capacity(indices.len());
-            match open_compatdata_chain(&canonical_library) {
-                OpenChainOutcome::Opened(compatdata_fd) => {
-                    for &index in &indices {
-                        let app_id = B::app_id(&entries[index]);
-                        items.push((
-                            index,
-                            B::inspect_app(
-                                compatdata_fd.as_raw_fd(),
-                                app_id,
-                                library.clone(),
-                                context,
-                            ),
-                        ));
-                    }
-                }
-                OpenChainOutcome::LibraryOpenFailed(error) => {
-                    for &index in &indices {
-                        let app_id = B::app_id(&entries[index]);
-                        items.push((
-                            index,
-                            B::library_open_error_item(&error, app_id, library.clone()),
-                        ));
-                    }
-                }
-                OpenChainOutcome::DirFailed(outcome) => {
-                    for &index in &indices {
-                        let app_id = B::app_id(&entries[index]);
-                        items.push((
-                            index,
-                            B::dir_failure_item(&outcome, app_id, library.clone()),
-                        ));
-                    }
-                }
-            }
+            let outcome = open_compatdata_chain(&canonical_library);
+            let items = indices
+                .iter()
+                .map(|&index| {
+                    let app_id = B::app_id(&entries[index]);
+                    let item = match &outcome {
+                        OpenChainOutcome::Opened(compatdata_fd) => B::inspect_app(
+                            compatdata_fd.as_raw_fd(),
+                            app_id,
+                            library.clone(),
+                            context,
+                        ),
+                        OpenChainOutcome::LibraryOpenFailed(error) => {
+                            B::library_open_error_item(error, app_id, library.clone())
+                        }
+                        OpenChainOutcome::DirFailed(dir_outcome) => {
+                            B::dir_failure_item(dir_outcome, app_id, library.clone())
+                        }
+                    };
+                    (index, item)
+                })
+                .collect::<Vec<_>>();
             Ok(items)
         });
 

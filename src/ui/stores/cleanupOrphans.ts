@@ -30,7 +30,7 @@ import { logError, logEvent } from "../diagnostics";
 import { t } from "../i18n";
 import { ports } from "../ports";
 import { attachSizes, batchInfoLines, confirmTitle, loadOrphanSaveHints } from "./cleanupHelpers";
-import { MAX_PENDING_DELETES, type OrphanErrorSource } from "./cleanupStore";
+import { type CleanupErrorSource, combineErrorSources, MAX_PENDING_DELETES } from "./cleanupStore";
 import { runDeleteFlow } from "./deleteFlow";
 import { useScanStore } from "./scanStore";
 
@@ -58,17 +58,26 @@ interface OrphanStore {
   deleting: Set<string>;
   orphanError: string | null;
   _orphanScanError: string | null;
-  _orphanErrorSource: OrphanErrorSource | null;
-  _orphanScanErrorSource: OrphanErrorSource | null;
+  _orphanErrorSource: CleanupErrorSource | null;
+  _orphanScanErrorSource: CleanupErrorSource | null;
   _orphanScanGeneration: number;
   clearOrphanState(): void;
-  setOrphanError(message: OrphanErrorSource | null): void;
-  setOrphanScanError(message: OrphanErrorSource): void;
+  setOrphanError(message: CleanupErrorSource | null): void;
+  setOrphanScanError(message: CleanupErrorSource): void;
   orphanDeleteBlocked(type: OrphanEntry["type"]): boolean;
   readOrphanNames(result: ScanResult): Promise<Record<string, string>>;
   loadIgnoredMissing(isCurrent: () => boolean): Promise<void>;
   scanOrphans(): Promise<void>;
   scanTrash(): Promise<void>;
+}
+
+function scanBlockerError(result: ScanResult): CleanupErrorSource | null {
+  const blockers = scanBlockers(result);
+  if (blockers === null) return { key: "errors.scanContractMissing" };
+  if (blockers.length > 0) {
+    return { key: "errors.scanIncomplete", params: { paths: blockers.join(", ") } };
+  }
+  return null;
 }
 
 /** spielnamen für die orphan-liste aus steams localconfig; fehler oder
@@ -130,22 +139,14 @@ export async function scanOrphans(store: OrphanStore): Promise<void> {
     store.incompleteDeletionsUnreadable = incompleteDeletions.unreadable;
     // keine zweite meldung für unlesbare claims: die ansicht zeigt sie
     // dediziert (incompleteDeletionsError → CleanupView), die sperre
-    // tragen `hasOrphanUnavailableBase` (cleanupHelpers.ts) und
+    // tragen `cleanupBlockedFlags` (core/cleanupGate.ts) und
     // `trashUnavailable`.
 
     const skipped = result.skippedLibraries;
-    const blockers = scanBlockers(result);
-    if (blockers === null) {
+    const blockerError = scanBlockerError(result);
+    if (blockerError) {
       store.blockedBySkipped = true;
-      store.setOrphanScanError({ key: "errors.scanContractMissing" });
-      return;
-    }
-    if (blockers.length > 0) {
-      store.blockedBySkipped = true;
-      store.setOrphanScanError({
-        key: "errors.scanIncomplete",
-        params: { paths: blockers.join(", ") },
-      });
+      store.setOrphanScanError(blockerError);
       return;
     }
     store.blockedBySkipped = false;
@@ -246,15 +247,11 @@ export async function deleteOrphans(
   onConfirmed?: (paths: string[]) => void,
 ): Promise<void> {
   if (entries.length > MAX_PENDING_DELETES) {
-    const batchTooLarge: OrphanErrorSource = {
+    const batchTooLarge: CleanupErrorSource = {
       key: "errors.deleteBatchTooLarge",
       params: { n: entries.length, max: MAX_PENDING_DELETES },
     };
-    store.setOrphanError(
-      store._orphanScanErrorSource
-        ? { parts: [store._orphanScanErrorSource, batchTooLarge] }
-        : batchTooLarge,
-    );
+    store.setOrphanError(combineErrorSources([store._orphanScanErrorSource, batchTooLarge]));
     return;
   }
   // Die Sperre darf nicht stumm greifen: ein programmatischer
@@ -307,15 +304,10 @@ export async function deleteOrphans(
     return;
   }
 
-  const blockers = scanBlockers(result);
-  if (blockers === null) {
+  const blockerError = scanBlockerError(result);
+  if (blockerError) {
     store.blockedBySkipped = true;
-    store.setOrphanError({ key: "errors.scanContractMissing" });
-    return;
-  }
-  if (blockers.length > 0) {
-    store.blockedBySkipped = true;
-    store.setOrphanError({ key: "errors.scanIncomplete", params: { paths: blockers.join(", ") } });
+    store.setOrphanError(blockerError);
     return;
   }
 
@@ -332,7 +324,7 @@ export async function deleteOrphans(
     return;
   }
   const installedAppIds = collectInstalledAppIds(result, shortcutResult);
-  const errors: OrphanErrorSource[] = [];
+  const errors: CleanupErrorSource[] = [];
   // compatdata wird nicht gelöscht, sondern in den papierkorb VERSCHOBEN; ohne
   // refresh danach bliebe die papierkorb-sektion auf dem stand vom öffnen der ansicht.
   let trashedCompatdata = false;
@@ -427,10 +419,7 @@ export async function deleteOrphans(
       await store.scanOrphans();
       if (store._orphanScanGeneration === refreshGeneration && errors.length) {
         // der rescan-fehler bleibt sichtbar, der löschtext kommt dazu.
-        const execSource: OrphanErrorSource = { parts: errors };
-        store.setOrphanError(
-          store._orphanErrorSource ? { parts: [store._orphanErrorSource, execSource] } : execSource,
-        );
+        store.setOrphanError(combineErrorSources([store._orphanErrorSource, { parts: errors }]));
       }
     },
     onUnexpectedError: (e) => {

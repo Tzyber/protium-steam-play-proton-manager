@@ -29,18 +29,19 @@ function normalizeToolName(name: string | null): string | null {
   return name === null || name === "default" ? null : name;
 }
 
-/**
- * Ein Write läuft gegen den beim Aufruf gelesenen Scan (root/account). Ein
- * zwischenzeitlicher Rescan ersetzt `scan.result`; dann gehört der
- * geschriebene Wert nicht mehr in den neuen Snapshot, sonst zeigte die
- * Oberfläche in einem neuen Snapshot eine Änderung, die im alten Environment
- * geschrieben wurde.
- */
-function isSameSnapshot(snapshot: unknown, generation: number): boolean {
-  const scan = useScanStore();
-  return (
-    scan.status !== "scanning" && scan.result === snapshot && scan.scanGeneration === generation
-  );
+function requireSnapshot(): ScanResult {
+  const snapshot = useScanStore().result;
+  if (!snapshot) {
+    throw new ProtiumError("not-found", "no-scan-result", t("errors.noScanResult"));
+  }
+  return snapshot;
+}
+
+function requireSteamAccount(snapshot: ScanResult): string {
+  if (!snapshot.steamUserId) {
+    throw new ProtiumError("not-found", "no-steam-account", t("errors.noSteamAccount"));
+  }
+  return snapshot.steamUserId;
 }
 
 interface GameConfigPatchItem {
@@ -50,13 +51,17 @@ interface GameConfigPatchItem {
 
 async function applyPatchesOrRescan(
   snapshot: ScanResult,
-  generation: number,
   items: readonly GameConfigPatchItem[],
   changedLog: string,
   globalDefaultCompatTool?: string | null,
 ): Promise<void> {
   const scan = useScanStore();
   const current = scan.result;
+  // Ein Write läuft gegen den beim Aufruf gelesenen Scan (root/account). Ein
+  // zwischenzeitlicher Rescan ersetzt `scan.result`; dann gehört der
+  // geschriebene Wert nicht mehr in den neuen Snapshot, sonst zeigte die
+  // Oberfläche in einem neuen Snapshot eine Änderung, die im alten Environment
+  // geschrieben wurde. Ein laufender Scan sperrt das Patchen ebenfalls.
   const sameEnvironment =
     scan.status !== "scanning" &&
     current !== null &&
@@ -65,7 +70,7 @@ async function applyPatchesOrRescan(
   const globalStateUsable =
     globalDefaultCompatTool === undefined ||
     (current !== null && current.compatConfigStatus === "available");
-  if ((isSameSnapshot(snapshot, generation) || sameEnvironment) && globalStateUsable) {
+  if (sameEnvironment && globalStateUsable) {
     for (const item of items) {
       scan.applyGameConfig(item.appId, item.patch);
     }
@@ -106,34 +111,26 @@ export const useConfigStore = defineStore("config", {
   actions: {
     /** wirft (z. B. SteamRunningError), der drawer zeigt die meldung an. */
     async saveLaunchOptions(appId: number, value: string): Promise<WriteResult> {
-      const scan = useScanStore();
-      const snapshot = scan.result;
-      const generation = scan.scanGeneration;
       try {
         // Absichtsfehler liegen bewusst im try: als ProtiumError tragen sie
         // ihren code (formatError zeigt den gepflegten text statt
         // "unbekannt"), und mapWriteError protokolliert sie wie jeden anderen
         // schreibfehler.
-        if (!snapshot) {
-          throw new ProtiumError("not-found", "no-scan-result", t("errors.noScanResult"));
-        }
-        if (!snapshot.steamUserId) {
-          throw new ProtiumError("not-found", "no-steam-account", t("errors.noSteamAccount"));
-        }
+        const snapshot = requireSnapshot();
+        const steamUserId = requireSteamAccount(snapshot);
         const r = await ports.system.saveLaunchOptions(
           snapshot.steamRoot,
-          snapshot.steamUserId,
+          steamUserId,
           appId,
           value,
         );
         if (r === "written") {
-          await recordOwnWriteInCache(ports.cache, snapshot.steamRoot, snapshot.steamUserId, {
+          await recordOwnWriteInCache(ports.cache, snapshot.steamRoot, steamUserId, {
             appId,
             launchOptions: value,
           });
           await applyPatchesOrRescan(
             snapshot,
-            generation,
             [{ appId, patch: { launchOptions: value } }],
             "Startoptionen geschrieben, Snapshot hat sich geändert",
           );
@@ -149,15 +146,10 @@ export const useConfigStore = defineStore("config", {
      * internalName === null → mapping entfernen (standard/globaler default).
      */
     async saveCompatTool(appId: number, internalName: string | null): Promise<WriteResult> {
-      const scan = useScanStore();
-      const snapshot = scan.result;
-      const generation = scan.scanGeneration;
       const normalized = normalizeToolName(internalName);
       try {
         // siehe saveLaunchOptions: code-tragender Absichtsfehler im try.
-        if (!snapshot) {
-          throw new ProtiumError("not-found", "no-scan-result", t("errors.noScanResult"));
-        }
+        const snapshot = requireSnapshot();
         const r = await ports.system.saveCompatTool(snapshot.steamRoot, appId, normalized);
         if (r === "written") {
           await recordOwnWriteInCache(ports.cache, snapshot.steamRoot, snapshot.steamUserId, {
@@ -169,7 +161,6 @@ export const useConfigStore = defineStore("config", {
           });
           await applyPatchesOrRescan(
             snapshot,
-            generation,
             [{ appId, patch: { compatTool: normalized ?? "default" } }],
             "Compat-Tool geschrieben, Snapshot hat sich geändert",
           );
@@ -182,12 +173,7 @@ export const useConfigStore = defineStore("config", {
 
     saveCompatToolsBulk(entries: CompatToolBulkEntry[]): Promise<WriteResult> {
       return withBulkLock(this, async () => {
-        const scan = useScanStore();
-        const snapshot = scan.result;
-        const generation = scan.scanGeneration;
-        if (!snapshot) {
-          throw new ProtiumError("not-found", "no-scan-result", t("errors.noScanResult"));
-        }
+        const snapshot = requireSnapshot();
         if (entries.length === 0) return "unchanged";
         const normalizedEntries = entries.map((entry) => ({
           appId: entry.appId,
@@ -209,7 +195,6 @@ export const useConfigStore = defineStore("config", {
           );
           await applyPatchesOrRescan(
             snapshot,
-            generation,
             normalizedEntries.map((entry) => ({
               appId: entry.appId,
               patch: { compatTool: entry.toolName ?? "default" },
@@ -224,13 +209,8 @@ export const useConfigStore = defineStore("config", {
     /** setzt oder entfernt den globalen Proton-Standard (nicht-explizite Spiele folgen). */
     saveGlobalDefaultCompatTool(toolName: string | null): Promise<WriteResult> {
       return withBulkLock(this, async () => {
-        const scan = useScanStore();
-        const snapshot = scan.result;
-        const generation = scan.scanGeneration;
         const normalized = normalizeToolName(toolName);
-        if (!snapshot) {
-          throw new ProtiumError("not-found", "no-scan-result", t("errors.noScanResult"));
-        }
+        const snapshot = requireSnapshot();
         const r = await ports.system.saveGlobalDefaultCompatTool(snapshot.steamRoot, normalized);
         if (r === "written") {
           await recordOwnWritesInCache(ports.cache, snapshot.steamRoot, snapshot.steamUserId, [
@@ -238,7 +218,6 @@ export const useConfigStore = defineStore("config", {
           ]);
           await applyPatchesOrRescan(
             snapshot,
-            generation,
             [],
             "Globaler Proton-Standard geschrieben, Snapshot hat sich geändert",
             normalized,
@@ -250,26 +229,19 @@ export const useConfigStore = defineStore("config", {
 
     saveLaunchOptionsBulk(entries: LaunchOptionsBulkEntry[]): Promise<WriteResult> {
       return withBulkLock(this, async () => {
-        const scan = useScanStore();
-        const snapshot = scan.result;
-        const generation = scan.scanGeneration;
-        if (!snapshot) {
-          throw new ProtiumError("not-found", "no-scan-result", t("errors.noScanResult"));
-        }
-        if (!snapshot.steamUserId) {
-          throw new ProtiumError("not-found", "no-steam-account", t("errors.noSteamAccount"));
-        }
+        const snapshot = requireSnapshot();
+        const steamUserId = requireSteamAccount(snapshot);
         if (entries.length === 0) return "unchanged";
         const r = await ports.system.saveLaunchOptionsBulk(
           snapshot.steamRoot,
-          snapshot.steamUserId,
+          steamUserId,
           entries,
         );
         if (r === "written") {
           await recordOwnWritesInCache(
             ports.cache,
             snapshot.steamRoot,
-            snapshot.steamUserId,
+            steamUserId,
             entries.map((entry) => ({
               appId: entry.appId,
               launchOptions: entry.launchOptions,
@@ -277,7 +249,6 @@ export const useConfigStore = defineStore("config", {
           );
           await applyPatchesOrRescan(
             snapshot,
-            generation,
             entries.map((entry) => ({
               appId: entry.appId,
               patch: { launchOptions: entry.launchOptions },

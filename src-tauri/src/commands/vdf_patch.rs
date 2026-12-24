@@ -302,6 +302,39 @@ pub(crate) fn find_entry<'a>(
     Ok(None)
 }
 
+pub(crate) fn find_block_range(
+    tokens: &[Token],
+    path: &[&str],
+) -> Result<Option<(usize, usize)>, errcode::AppError> {
+    let (mut from, mut to) = (0, tokens.len());
+    for key in path {
+        let Some(entry) = find_entry(tokens, from, to, key)? else {
+            return Ok(None);
+        };
+        let Some((sub_from, sub_to)) = entry.block else {
+            return Ok(None);
+        };
+        from = sub_from;
+        to = sub_to;
+    }
+    Ok(Some((from, to)))
+}
+
+pub(crate) fn find_scalar_in_range(
+    tokens: &[Token],
+    from: usize,
+    to: usize,
+    key: &str,
+) -> Result<Option<String>, errcode::AppError> {
+    let Some(entry) = find_entry(tokens, from, to, key)? else {
+        return Ok(None);
+    };
+    match (&entry.value.kind, entry.block) {
+        (TokenKind::String(value), None) => Ok(Some(value.clone())),
+        _ => Ok(None),
+    }
+}
+
 fn splice(text: &str, start: usize, end: usize, insert: &str) -> String {
     let mut out = String::with_capacity(text.len() - (end - start) + insert.len());
     out.push_str(&text[..start]);
@@ -351,10 +384,7 @@ fn insertion_point(
         });
     }
     let close = &tokens[close_idx];
-    let line_start = match text[..close.start].rfind('\n') {
-        Some(pos) => pos + 1,
-        None => 0,
-    };
+    let line_start = text[..close.start].rfind('\n').map_or(0, |pos| pos + 1);
     let closing_indent = &text[line_start..close.start];
     if !closing_indent.chars().all(|c| c == ' ' || c == '\t') {
         return Err(errcode::AppError::with_detail(
@@ -404,14 +434,11 @@ fn set_in_scope(
                 &quote(value),
             ));
         }
-        let (sub_from, sub_to) = match entry.block {
-            Some(range) => range,
-            None => {
-                return Err(errcode::AppError::with_detail(
-                    errcode::UNREADABLE,
-                    format!("key \"{key}\" is a value, not a block"),
-                ));
-            }
+        let Some((sub_from, sub_to)) = entry.block else {
+            return Err(errcode::AppError::with_detail(
+                errcode::UNREADABLE,
+                format!("key \"{key}\" is a value, not a block"),
+            ));
         };
         return set_in_scope(text, tokens, sub_from, sub_to, &keys[1..], value);
     }
@@ -436,20 +463,16 @@ fn remove_in_scope(
         return Ok(text.to_string());
     }
     let key = keys[0];
-    let entry = match find_entry(tokens, from, to, key)? {
-        Some(e) => e,
-        None => return Ok(text.to_string()),
+    let Some(entry) = find_entry(tokens, from, to, key)? else {
+        return Ok(text.to_string());
     };
 
     if keys.len() > 1 {
-        let (sub_from, sub_to) = match entry.block {
-            Some(range) => range,
-            None => {
-                return Err(errcode::AppError::with_detail(
-                    errcode::UNREADABLE,
-                    format!("key \"{key}\" is a value, not a block"),
-                ));
-            }
+        let Some((sub_from, sub_to)) = entry.block else {
+            return Err(errcode::AppError::with_detail(
+                errcode::UNREADABLE,
+                format!("key \"{key}\" is a value, not a block"),
+            ));
         };
         return remove_in_scope(text, tokens, sub_from, sub_to, &keys[1..]);
     }
@@ -460,18 +483,14 @@ fn remove_in_scope(
         entry.value.end
     };
 
-    let raw_line_start = match text[..entry.key.start].rfind('\n') {
-        Some(pos) => pos + 1,
-        None => 0,
-    };
-    let between = &text[raw_line_start..entry.key.start];
+    let line_start = text[..entry.key.start].rfind('\n').map_or(0, |pos| pos + 1);
+    let between = &text[line_start..entry.key.start];
     if between.chars().any(|c| c != ' ' && c != '\t') {
         return Err(errcode::AppError::with_detail(
             errcode::UNREADABLE,
             format!("key \"{key}\" does not start on its own line"),
         ));
     }
-    let line_start = raw_line_start;
     let bytes = text.as_bytes();
     let mut trail_end = end;
     while trail_end < text.len()
@@ -488,31 +507,13 @@ fn remove_in_scope(
 
 pub fn get_vdf_value(text: &str, path: &[&str]) -> Result<Option<String>, errcode::AppError> {
     let tokens = tokenize(text)?;
-    let mut from = 0;
-    let mut to = tokens.len();
-    for (depth, &key) in path.iter().enumerate() {
-        let entry = match find_entry(&tokens, from, to, key)? {
-            Some(e) => e,
-            None => return Ok(None),
-        };
-        if depth == path.len() - 1 {
-            if entry.block.is_some() {
-                return Ok(None);
-            }
-            if let TokenKind::String(val) = &entry.value.kind {
-                return Ok(Some(val.clone()));
-            }
-            return Ok(None);
-        }
-        match entry.block {
-            Some((sub_from, sub_to)) => {
-                from = sub_from;
-                to = sub_to;
-            }
-            None => return Ok(None),
-        }
-    }
-    Ok(None)
+    let Some((key, parents)) = path.split_last() else {
+        return Ok(None);
+    };
+    let Some((from, to)) = find_block_range(&tokens, parents)? else {
+        return Ok(None);
+    };
+    find_scalar_in_range(&tokens, from, to, key)
 }
 
 /// Liefert für jeden Pfad in `paths` den Block unter diesem Pfad, eingebettet
@@ -615,20 +616,12 @@ pub fn extract_loginusers_most_recent(text: &str) -> Result<String, errcode::App
         let Some((u_from, u_to)) = entry.block else {
             continue;
         };
-        let most_recent = match find_entry(&tokens, u_from, u_to, "MostRecent")? {
-            Some(Entry {
-                block: None, value, ..
-            }) => match &value.kind {
-                TokenKind::String(val) => Some(val.as_str()),
-                _ => None,
-            },
-            _ => None,
-        };
+        let most_recent = find_scalar_in_range(&tokens, u_from, u_to, "MostRecent")?;
         let rendered = match most_recent {
             Some(val) => format!(
                 "\t{}\n\t{{\n\t\t\"MostRecent\"\t\t{}\n\t}}",
                 quote(user_id),
-                quote(val)
+                quote(&val)
             ),
             None => format!("\t{}\n\t{{\n\t}}", quote(user_id)),
         };

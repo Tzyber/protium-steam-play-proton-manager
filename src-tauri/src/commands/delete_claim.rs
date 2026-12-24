@@ -242,10 +242,7 @@ enum DeleteSubdirError {
 impl DeleteSubdirError {
     fn into_precheck_error(self) -> errcode::AppError {
         match self {
-            Self::Io(error) => errcode::AppError::with_detail(
-                errcode::code_for_io(&error),
-                format!("open delete subdir: {error}"),
-            ),
+            Self::Io(error) => errcode::AppError::label_error("open delete subdir", &error),
             Self::TargetChanged => errcode::AppError::with_detail(
                 errcode::TARGET_CHANGED,
                 "delete subdir changed during precheck",
@@ -300,12 +297,8 @@ fn verify_no_crossdev_at(
         ));
     }
     let remaining = crate::commands::limits::MAX_ENTRIES.saturating_sub(*entries);
-    let names = read_dir_entry_names(dir_fd, remaining).map_err(|error| {
-        errcode::AppError::with_detail(
-            errcode::code_for_io(&error),
-            format!("read delete tree: {error}"),
-        )
-    })?;
+    let names = read_dir_entry_names(dir_fd, remaining)
+        .map_err(|error| errcode::AppError::label_error("read delete tree", &error))?;
     for name in names {
         *entries += 1;
         if *entries > crate::commands::limits::MAX_ENTRIES {
@@ -314,12 +307,8 @@ fn verify_no_crossdev_at(
                 "delete walk entries",
             ));
         }
-        let snap = entry_snapshot_at(dir_fd, &name).map_err(|error| {
-            errcode::AppError::with_detail(
-                errcode::code_for_io(&error),
-                format!("stat delete entry: {error}"),
-            )
-        })?;
+        let snap = entry_snapshot_at(dir_fd, &name)
+            .map_err(|error| errcode::AppError::label_error("stat delete entry", &error))?;
         if dev_of(&name, snap.identity.dev) != root_dev {
             return Err(errcode::AppError::with_detail(
                 errcode::BLOCKED_LOCATION,

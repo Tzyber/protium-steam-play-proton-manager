@@ -72,17 +72,11 @@ fn walk_directory_fd(
     }
     let proc_path = Path::new("/proc/self/fd").join(dir_fd.as_raw_fd().to_string());
     let rd = fs::read_dir(&proc_path).map_err(|error| {
-        errcode::AppError::with_detail(
-            errcode::code_for_io(&error),
-            format!("read_dir {relative:?}: {error}"),
-        )
+        errcode::AppError::label_error(&format!("read_dir {relative:?}"), &error)
     })?;
     for entry in rd {
         let entry = entry.map_err(|error| {
-            errcode::AppError::with_detail(
-                errcode::code_for_io(&error),
-                format!("read_dir entry {relative:?}: {error}"),
-            )
+            errcode::AppError::label_error(&format!("read_dir entry {relative:?}"), &error)
         })?;
         state.entries += 1;
         if state.entries > max_entries {
@@ -92,20 +86,14 @@ fn walk_directory_fd(
             ));
         }
         let file_type = entry.file_type().map_err(|error| {
-            errcode::AppError::with_detail(
-                errcode::code_for_io(&error),
-                format!("file_type {relative:?}: {error}"),
-            )
+            errcode::AppError::label_error(&format!("file_type {relative:?}"), &error)
         })?;
         let name = entry.file_name();
         let child = relative.join(&name);
         if file_type.is_dir() {
             before_read(&child)?;
             let child_fd = open_dir_at(dir_fd.as_raw_fd(), name.as_os_str()).map_err(|error| {
-                errcode::AppError::with_detail(
-                    errcode::code_for_io(&error),
-                    format!("open_dir {child:?}: {error}"),
-                )
+                errcode::AppError::label_error(&format!("open_dir {child:?}"), &error)
             })?;
             walk_directory_fd(
                 &child_fd,
@@ -118,10 +106,7 @@ fn walk_directory_fd(
         } else if file_type.is_file() {
             before_read(&child)?;
             let file = open_file_at(dir_fd.as_raw_fd(), name.as_os_str()).map_err(|error| {
-                errcode::AppError::with_detail(
-                    errcode::code_for_io(&error),
-                    format!("open_file {child:?}: {error}"),
-                )
+                errcode::AppError::label_error(&format!("open_file {child:?}"), &error)
             })?;
             let (identity, used) = regular_file_usage(&file, &child.to_string_lossy())?;
             // Hardlinks belegen ihren Platz einmal; ohne den Inode-Vergleich

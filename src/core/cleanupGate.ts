@@ -52,26 +52,6 @@ export function collectInstalledAppIds(
   return installedAppIds;
 }
 
-/** Sperrt das Cleanup aus einem der belegten Gründe? `blockedBySkipped` und
- *  `pathMissingLibs` sind die fail-closed-Fälle aus der Discovery.
- *  Die unlesbaren Orphan-Basisverzeichnisse stehen absichtlich NICHT hier,
- *  sondern in `hasUnreadableOrphanType`: ein unlesbares compatdata ist von
- *  einem unlesbaren shadercache sicher zu trennen, sonst sperrt ein Bereich den
- *  anderen ohne Beleg. */
-function hasOrphanUnavailableBase(state: {
-  orphanError: string | null;
-  blockedBySkipped: boolean;
-  pathMissingLibs: readonly string[];
-  incompleteDeletionsUnreadable: readonly string[];
-}): boolean {
-  return (
-    state.orphanError !== null ||
-    state.blockedBySkipped ||
-    state.pathMissingLibs.length > 0 ||
-    state.incompleteDeletionsUnreadable.length > 0
-  );
-}
-
 /** Sperrt genau dieser Orphan-Bereich wegen eines unlesbaren Basisverzeichnisses?
  *  Typ-genau: `shadercache` prüft shadercache-Pfade, `compatdata` compatdata. */
 export function hasUnreadableOrphanType(
@@ -110,12 +90,15 @@ export function cleanupBlockedFlags(facts: {
   trashUnknown: readonly string[];
   trashLibraries: readonly TrashLibraryStatus[];
 }): CleanupBlockedFlags {
-  const base = hasOrphanUnavailableBase({
-    orphanError: facts.orphanScanError,
-    blockedBySkipped: facts.blockedBySkipped,
-    pathMissingLibs: facts.pathMissingLibs,
-    incompleteDeletionsUnreadable: facts.incompleteDeletionsUnreadable,
-  });
+  // Die unlesbaren Orphan-Basisverzeichnisse stehen absichtlich NICHT hier,
+  // sondern in `hasUnreadableOrphanType`: ein unlesbares compatdata ist von
+  // einem unlesbaren shadercache sicher zu trennen, sonst sperrt ein Bereich den
+  // anderen ohne Beleg.
+  const base =
+    facts.orphanScanError !== null ||
+    facts.blockedBySkipped ||
+    facts.pathMissingLibs.length > 0 ||
+    facts.incompleteDeletionsUnreadable.length > 0;
   const shader =
     base ||
     hasUnreadableOrphanType(facts, "shadercache") ||
@@ -188,24 +171,6 @@ export function mergeOrphanUnreadable(
   return merged;
 }
 
-/** Generations-guard eines cleanup-Laufs: eigene Generation, Generation des
- *  Library-Scans und ein Scan-Stand, in dem ein Ergebnis gilt. Eine neue eigene
- *  Generation oder ein Library-Rescan macht den Lauf ungültig, seine Antwort
- *  darf nichts mehr eintragen; genau deshalb bleibt der Vergleich streng
- *  und wird nicht gelockert. */
-function isCurrentForScan(guard: {
-  generation: number;
-  currentGeneration: number;
-  sourceScanGeneration: number;
-  scan: { scanGeneration: number; status: string };
-}): boolean {
-  return (
-    guard.generation === guard.currentGeneration &&
-    guard.scan.scanGeneration === guard.sourceScanGeneration &&
-    (guard.scan.status === "done" || guard.scan.status === "idle")
-  );
-}
-
 /** Quell-Generation sofort festhalten, eigene Generation erst in `isCurrent`
  *  lesen. Ein Library-Rescan oder ein neuer eigener Lauf dazwischen macht die
  *  Antwort ungültig. Ein laufender Scan liefert kein Ergebnis. */
@@ -216,12 +181,14 @@ export function cleanupTurn<T>(
 ): { result: T | null; isCurrent: () => boolean } {
   const sourceScanGeneration = scan.scanGeneration;
   const result = scan.status === "done" || scan.status === "idle" ? scan.result : null;
+  // Generations-guard eines cleanup-Laufs: eigene Generation, Generation des
+  // Library-Scans und ein Scan-Stand, in dem ein Ergebnis gilt. Eine neue eigene
+  // Generation oder ein Library-Rescan macht den Lauf ungültig, seine Antwort
+  // darf nichts mehr eintragen; genau deshalb bleibt der Vergleich streng
+  // und wird nicht gelockert.
   const isCurrent = () =>
-    isCurrentForScan({
-      generation,
-      currentGeneration: currentGeneration(),
-      sourceScanGeneration,
-      scan,
-    });
+    generation === currentGeneration() &&
+    scan.scanGeneration === sourceScanGeneration &&
+    (scan.status === "done" || scan.status === "idle");
   return { result, isCurrent };
 }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from "vue";
 import { type BackupDiffResult, type BackupDiffRow, buildBackupDiff } from "../../core/backupDiff";
 import { MAX_BULK_WRITE_ENTRIES } from "../../core/bulkPreview";
 import type {
@@ -8,14 +8,15 @@ import type {
   ConfigBackupValues,
   LaunchOptionsBulkEntry,
 } from "../../core/ports";
-import { focusFirstFocusable, restoreFocus, trapFocus } from "../a11y";
+import { useModalDialog } from "../composables/useModalDialog";
 import { formatError } from "../formatError";
+import { askGlobalDefaultConfirm } from "../gameConfig";
 import { t } from "../i18n";
+import { latest } from "../latest";
 import { ports } from "../ports";
 import { useConfigStore } from "../stores/configStore";
 import { useConfirmStore } from "../stores/confirmStore";
 import { useScanStore } from "../stores/scanStore";
-import { useUiStore } from "../stores/uiStore";
 
 const props = defineProps<{
   backup: ConfigBackupEntry;
@@ -30,13 +31,11 @@ const emit = defineEmits<{
 const config = useConfigStore();
 const confirm = useConfirmStore();
 const scan = useScanStore();
-const ui = useUiStore();
 
 const uid = useId();
 const titleId = `restore-dialog-title-${uid}`;
 const descId = `restore-dialog-desc-${uid}`;
 const dialogRef = ref<HTMLElement | null>(null);
-let lastFocusedElement: HTMLElement | null = null;
 
 const values = ref<ConfigBackupValues | null>(null);
 const loading = ref(false);
@@ -56,8 +55,7 @@ const error = computed(() => {
   }
   return formatError(source.error);
 });
-let loadSeq = 0;
-let unmounted = false;
+const loadGuard = latest();
 
 const diff = computed<BackupDiffResult | null>(() => {
   if (values.value === null || scan.result === null) return null;
@@ -110,7 +108,7 @@ watch(selectableRows, (rows) => {
 });
 
 async function loadValues() {
-  const seq = ++loadSeq;
+  const isCurrent = loadGuard.begin();
   loading.value = true;
   loadErrorSource.value = null;
   errorSource.value = null;
@@ -119,14 +117,14 @@ async function loadValues() {
   globalSelected.value = false;
   try {
     const loaded = await ports.system.readConfigBackupValues(props.backup.fileName);
-    if (seq !== loadSeq || unmounted) return;
+    if (!isCurrent()) return;
     values.value = loaded;
     resetSelection();
   } catch (e: unknown) {
-    if (seq !== loadSeq || unmounted) return;
+    if (!isCurrent()) return;
     loadErrorSource.value = { error: e };
   } finally {
-    if (seq === loadSeq && !unmounted) {
+    if (isCurrent()) {
       loading.value = false;
     }
   }
@@ -225,24 +223,13 @@ async function apply() {
     // Der globale Standard bekommt seine eigene Bestätigung mit
     // Warntext; erst nach Bestätigen läuft irgendein Write und wird der
     // Dialog während des Schreibens gesperrt (Fokus bleibt bis dahin stabil).
-    const reservation = confirm.reserve();
-    if (reservation === null) return;
-    const accepted = confirm.ask(
-      {
-        title: t("proton.defaultConfirmTitle"),
-        message: t("proton.defaultConfirmMessage", {
-          tool: plan.globalBackupValue ?? t("history.scanChangesNone"),
-        }),
-        confirmLabel: t("proton.defaultConfirmAction"),
+    askGlobalDefaultConfirm(
+      confirm,
+      plan.globalBackupValue ?? t("history.scanChangesNone"),
+      async () => {
+        await executePlan(plan);
       },
-      {
-        onSuccess: async () => {
-          await executePlan(plan);
-        },
-      },
-      reservation,
     );
-    if (!accepted) confirm.release(reservation);
     return;
   }
   await executePlan(plan);
@@ -252,15 +239,10 @@ function onClose() {
   if (!applying.value) emit("close");
 }
 
-function onKeydown(event: KeyboardEvent) {
-  if (event.key === "Escape") {
-    event.preventDefault();
-    event.stopPropagation();
-    onClose();
-    return;
-  }
-  trapFocus(event, dialogRef.value);
-}
+const { onKeydown, focusDialog } = useModalDialog(dialogRef, {
+  onClose,
+  trackModal: true,
+});
 
 function formatCellValue(row: BackupDiffRow, value: string, column: "current" | "backup"): string {
   if (column === "current" && row.unknownApp && value.length === 0) {
@@ -273,14 +255,8 @@ function formatCellValue(row: BackupDiffRow, value: string, column: "current" | 
 }
 
 onMounted(async () => {
-  lastFocusedElement =
-    document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  ui.openModal();
-  await nextTick();
-  if (!unmounted) focusFirstFocusable(dialogRef.value);
   await loadValues();
-  await nextTick();
-  if (!unmounted) focusFirstFocusable(dialogRef.value);
+  await focusDialog();
 });
 
 watch(
@@ -291,9 +267,7 @@ watch(
 );
 
 onBeforeUnmount(() => {
-  unmounted = true;
-  ui.closeModal();
-  restoreFocus(lastFocusedElement);
+  loadGuard.cancel();
 });
 </script>
 

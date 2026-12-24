@@ -1,73 +1,53 @@
 import type { SupportFacts } from "../core/support";
 import { formatKnownBytes } from "./format";
-import { t } from "./i18n";
+import { type Key, t } from "./i18n";
 import { tierText } from "./tier";
+
+const CONFIG_STATUS_LABEL: Record<Exclude<SupportFacts["launchConfigStatus"], "available">, Key> = {
+  missing: "support.statusMissing",
+  unreadable: "support.statusUnreadable",
+  ambiguous: "support.statusAmbiguous",
+  // Der Eintrag ist erreichbar: `launchConfigStatus` umfasst neben den
+  // ausgeschlossenen auch den Wert "unknown" (und ein defektes Scan-Ergebnis
+  // kann ihn tragen). supportText.test.ts prüft `undefined` und erwartet
+  // "unbekannt"/"unknown".
+  unknown: "support.unknown",
+};
+
+const COVERAGE_LABEL: Record<SupportFacts["scanCoverage"], Key> = {
+  complete: "support.coverageComplete",
+  incomplete: "support.coverageIncomplete",
+  limited: "support.coverageLimited",
+};
+
+const ASSIGNMENT_SOURCE_LABEL: Record<SupportFacts["compatToolSource"], Key> = {
+  explicit: "support.assignmentExplicit",
+  default: "support.assignmentDefault",
+  unavailable: "support.assignmentUnavailable",
+};
+
+const TOOL_AVAILABILITY_LABEL: Record<SupportFacts["compatToolAvailability"], Key> = {
+  available: "support.toolPresent",
+  "not-recognized": "support.toolNotRecognized",
+  unknown: "support.unknown",
+};
+
+const EXTERNAL_COMPATDATA_LINE: Record<SupportFacts["externalCompatdata"], Key> = {
+  detected: "support.externalCompatdataDetected",
+  "not-detected": "support.externalCompatdataNotDetected",
+  unknown: "support.externalCompatdataUnknown",
+};
+
+const PRESENCE_LABEL: Record<SupportFacts["prefixPresence"], Key> = {
+  present: "support.presencePresent",
+  missing: "support.presenceMissing",
+  unknown: "support.unknown",
+};
 
 function configStatusLabel(
   status: Exclude<SupportFacts["launchConfigStatus"], "available">,
 ): string {
-  switch (status) {
-    case "missing":
-      return t("support.statusMissing");
-    case "unreadable":
-      return t("support.statusUnreadable");
-    case "ambiguous":
-      return t("support.statusAmbiguous");
-    // Der Zweig ist erreichbar: `launchConfigStatus` umfasst neben den
-    // ausgeschlossenen auch den Wert "unknown" (und ein defektes Scan-Ergebnis
-    // kann ihn tragen). supportText.test.ts prüft `undefined` und erwartet
-    // "unbekannt"/"unknown".
-    default:
-      return t("support.unknown");
-  }
-}
-
-function coverageLabel(state: SupportFacts["scanCoverage"]): string {
-  switch (state) {
-    case "complete":
-      return t("support.coverageComplete");
-    case "incomplete":
-      return t("support.coverageIncomplete");
-    case "limited":
-      return t("support.coverageLimited");
-  }
-}
-
-function assignmentSourceLabel(source: SupportFacts["compatToolSource"]): string {
-  switch (source) {
-    case "explicit":
-      return t("support.assignmentExplicit");
-    case "default":
-      return t("support.assignmentDefault");
-    case "unavailable":
-      return t("support.assignmentUnavailable");
-  }
-}
-
-function toolAvailabilityLabel(availability: SupportFacts["compatToolAvailability"]): string {
-  switch (availability) {
-    case "available":
-      return t("support.toolPresent");
-    case "not-recognized":
-      return t("support.toolNotRecognized");
-    case "unknown":
-      return t("support.unknown");
-  }
-}
-
-function tierLabel(tier: SupportFacts["protonDbTier"]): string {
-  return tierText(tier);
-}
-
-function externalCompatdataLine(facts: SupportFacts): string {
-  switch (facts.externalCompatdata) {
-    case "detected":
-      return t("support.externalCompatdataDetected");
-    case "not-detected":
-      return t("support.externalCompatdataNotDetected");
-    case "unknown":
-      return t("support.externalCompatdataUnknown");
-  }
+  return t(CONFIG_STATUS_LABEL[status] ?? "support.unknown");
 }
 
 function footprintLine(facts: SupportFacts): string {
@@ -130,24 +110,13 @@ function cleanupLines(facts: SupportFacts): string[] {
   return lines;
 }
 
-function presenceLabel(presence: SupportFacts["prefixPresence"]): string {
-  switch (presence) {
-    case "present":
-      return t("support.presencePresent");
-    case "missing":
-      return t("support.presenceMissing");
-    case "unknown":
-      return t("support.unknown");
-  }
-}
-
 export function formatSupportFacts(facts: SupportFacts, appVersion: string): string {
   const lines = [
     t("support.product", { version: appVersion }),
     t("support.appId", { value: facts.appId ?? t("support.unknown") }),
     t("support.library", { value: facts.library ?? t("support.unknown") }),
     "",
-    t("support.scanCoverage", { state: coverageLabel(facts.scanCoverage) }),
+    t("support.scanCoverage", { state: t(COVERAGE_LABEL[facts.scanCoverage]) }),
   ];
   if (facts.compatConfigStatus !== "available") {
     lines.push(t("support.config", { status: configStatusLabel(facts.compatConfigStatus) }));
@@ -168,18 +137,18 @@ export function formatSupportFacts(facts: SupportFacts, appVersion: string): str
   lines.push(
     t("support.assignedToolWithSource", {
       tool: facts.compatToolAlias ?? t("support.unknown"),
-      source: assignmentSourceLabel(facts.compatToolSource),
+      source: t(ASSIGNMENT_SOURCE_LABEL[facts.compatToolSource]),
     }),
     t("support.toolAvailability", {
-      status: toolAvailabilityLabel(facts.compatToolAvailability),
+      status: t(TOOL_AVAILABILITY_LABEL[facts.compatToolAvailability]),
     }),
     facts.protonDbTier === "unknown"
       ? t("support.protonDbUnknown")
-      : t("support.protonDb", { tier: tierLabel(facts.protonDbTier) }),
+      : t("support.protonDb", { tier: tierText(facts.protonDbTier) }),
     footprintLine(facts),
-    t("support.prefixPresence", { state: presenceLabel(facts.prefixPresence) }),
-    t("support.shaderCachePresence", { state: presenceLabel(facts.shaderCachePresence) }),
-    externalCompatdataLine(facts),
+    t("support.prefixPresence", { state: t(PRESENCE_LABEL[facts.prefixPresence]) }),
+    t("support.shaderCachePresence", { state: t(PRESENCE_LABEL[facts.shaderCachePresence]) }),
+    t(EXTERNAL_COMPATDATA_LINE[facts.externalCompatdata]),
     ...cleanupLines(facts),
     "",
     t("support.anonymized"),

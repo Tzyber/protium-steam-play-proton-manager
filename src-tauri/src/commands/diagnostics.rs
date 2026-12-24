@@ -156,9 +156,12 @@ fn at_segment_end(text: &str, index: usize) -> bool {
         .is_none_or(|ch| !is_segment_char(ch))
 }
 
-/// Ersetzt nur ein ganzes Pfadsegment an beiden Enden. `nutzer` darf
-/// `nutzer2` nicht treffen, `/root` nicht `/run/media/root`.
-fn replace_bounded(text: &str, needle: &str, replacement: &str) -> String {
+fn rewrite_matches(
+    text: &str,
+    needle: &str,
+    replacement: &str,
+    mut match_end: impl FnMut(&str, usize) -> Option<usize>,
+) -> String {
     if needle.is_empty() {
         return text.to_string();
     }
@@ -167,10 +170,15 @@ fn replace_bounded(text: &str, needle: &str, replacement: &str) -> String {
     while let Some(relative) = text[cursor..].find(needle) {
         let start = cursor + relative;
         let end = start + needle.len();
-        if at_segment_start(text, start) && at_segment_end(text, end) {
+        let matched = if at_segment_start(text, start) {
+            match_end(text, end)
+        } else {
+            None
+        };
+        if let Some(next) = matched {
             out.push_str(&text[cursor..start]);
             out.push_str(replacement);
-            cursor = end;
+            cursor = next;
         } else {
             let next = start + text[start..].chars().next().map_or(1, char::len_utf8);
             out.push_str(&text[cursor..next]);
@@ -181,12 +189,16 @@ fn replace_bounded(text: &str, needle: &str, replacement: &str) -> String {
     out
 }
 
+/// Ersetzt nur ein ganzes Pfadsegment an beiden Enden. `nutzer` darf
+/// `nutzer2` nicht treffen, `/root` nicht `/run/media/root`.
+fn replace_bounded(text: &str, needle: &str, replacement: &str) -> String {
+    rewrite_matches(text, needle, replacement, |text, end| {
+        at_segment_end(text, end).then_some(end)
+    })
+}
+
 fn mask_first_media_segment_prefix(text: &str, prefix: &str, replacement: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut cursor = 0;
-    while let Some(relative) = text[cursor..].find(prefix) {
-        let start = cursor + relative;
-        let seg_start = start + prefix.len();
+    rewrite_matches(text, prefix, replacement, |text, seg_start| {
         let raw_len = text[seg_start..]
             .chars()
             .take_while(|ch| is_segment_char(*ch))
@@ -197,18 +209,8 @@ fn mask_first_media_segment_prefix(text: &str, prefix: &str, replacement: &str) 
         let seg_end = seg_start + seg.len();
         // `is_segment_char` + `trim_end_matches('.')` schließt `.`, `..`, `~`
         // sowie nachfolgende Segmentzeichen per Konstruktion aus.
-        if !seg.is_empty() && at_segment_start(text, start) {
-            out.push_str(&text[cursor..start]);
-            out.push_str(replacement);
-            cursor = seg_end;
-        } else {
-            let next = start + text[start..].chars().next().map_or(1, char::len_utf8);
-            out.push_str(&text[cursor..next]);
-            cursor = next;
-        }
-    }
-    out.push_str(&text[cursor..]);
-    out
+        (!seg.is_empty()).then_some(seg_end)
+    })
 }
 
 fn mask_first_media_segment(text: &str) -> String {
@@ -228,25 +230,11 @@ fn mask_media_user(text: &str, user: Option<&str>) -> String {
 
 fn redact_userdata_ids(text: &str) -> String {
     const MARKER: &str = "userdata/";
-    let mut out = String::with_capacity(text.len());
-    let mut cursor = 0;
-    while let Some(relative) = text[cursor..].find(MARKER) {
-        let start = cursor + relative;
-        let id_at = start + MARKER.len();
+    rewrite_matches(text, MARKER, "userdata/<redacted>", |text, id_at| {
         let id_len = text[id_at..].bytes().take_while(u8::is_ascii_digit).count();
         let id_end = id_at + id_len;
-        if id_len > 0 && at_segment_start(text, start) && at_segment_end(text, id_end) {
-            out.push_str(&text[cursor..start]);
-            out.push_str("userdata/<redacted>");
-            cursor = id_end;
-        } else {
-            let next = start + text[start..].chars().next().map_or(1, char::len_utf8);
-            out.push_str(&text[cursor..next]);
-            cursor = next;
-        }
-    }
-    out.push_str(&text[cursor..]);
-    out
+        (id_len > 0 && at_segment_end(text, id_end)).then_some(id_end)
+    })
 }
 
 /// `/` als Wurzel würde jeden absoluten Pfad umschreiben.
@@ -356,7 +344,7 @@ fn write_log_line(
     let main_log = log_dir.join("protium.log");
     let mut file = open_log_file(&main_log)
         .map_err(|error| errcode::AppError::with_detail(errcode::UNREADABLE, error))?;
-    if !file.metadata().map(|m| m.is_file()).unwrap_or(false) {
+    if !file.metadata().is_ok_and(|m| m.is_file()) {
         return Err(errcode::AppError::new(errcode::BLOCKED));
     }
     restrict_log_file_to_owner(&file);
@@ -422,10 +410,10 @@ pub fn read_log_tail_from_dir(log_dir: &Path) -> Result<String, errcode::AppErro
         .read_to_end(&mut bytes)
         .map_err(|error| errcode::AppError::with_detail(errcode::UNREADABLE, error))?;
     let slice = if start > 0 {
-        match bytes.iter().position(|byte| *byte == b'\n') {
-            Some(newline) => &bytes[newline + 1..],
-            None => &[][..],
-        }
+        bytes
+            .iter()
+            .position(|byte| *byte == b'\n')
+            .map_or(&[][..], |nl| &bytes[nl + 1..])
     } else {
         &bytes[..]
     };

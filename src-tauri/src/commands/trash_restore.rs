@@ -98,13 +98,17 @@ fn authorize_restore_library(
     Ok(canonical_lib)
 }
 
-fn ensure_existing_dir_entry(
+fn ensure_dir_entry(
     parent_fd: RawFd,
     name: &OsStr,
     label: &str,
+    allow_missing: bool,
 ) -> Result<(), errcode::AppError> {
-    let snap = crate::commands::fd::entry_snapshot_at(parent_fd, name)
-        .map_err(|error| map_dir_io_error(label, error, errcode::code_for_io))?;
+    let snap = match crate::commands::fd::entry_snapshot_at(parent_fd, name) {
+        Ok(snap) => snap,
+        Err(error) if allow_missing && error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(map_dir_io_error(label, error, errcode::code_for_io)),
+    };
     match snap.kind {
         crate::commands::fd::DirEntryKind::Directory => Ok(()),
         crate::commands::fd::DirEntryKind::Symlink => {
@@ -113,26 +117,6 @@ fn ensure_existing_dir_entry(
         crate::commands::fd::DirEntryKind::Other => {
             Err(errcode::AppError::new(errcode::NOT_A_DIRECTORY))
         }
-    }
-}
-
-fn ensure_target_parent_not_symlink(
-    parent_fd: RawFd,
-    name: &OsStr,
-    label: &str,
-) -> Result<(), errcode::AppError> {
-    match crate::commands::fd::entry_snapshot_at(parent_fd, name) {
-        Ok(snap) => match snap.kind {
-            crate::commands::fd::DirEntryKind::Directory => Ok(()),
-            crate::commands::fd::DirEntryKind::Symlink => {
-                Err(errcode::AppError::new(errcode::SYMLINK_REJECTED))
-            }
-            crate::commands::fd::DirEntryKind::Other => {
-                Err(errcode::AppError::new(errcode::NOT_A_DIRECTORY))
-            }
-        },
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(map_dir_io_error(label, error, errcode::code_for_io)),
     }
 }
 
@@ -173,16 +157,26 @@ fn restore_trash_entry_inner_with_hooks(
 
     // .protium-trash niemals anlegen; Quelle vor compatdata-Anlage als reales Verzeichnis belegen.
     let trash_name = OsStr::new(TRASH_DIR_NAME);
-    ensure_existing_dir_entry(steamapps_fd.as_raw_fd(), trash_name, "trash dir")?;
+    ensure_dir_entry(steamapps_fd.as_raw_fd(), trash_name, "trash dir", false)?;
     let trash_fd = crate::commands::fd::open_dir_at(steamapps_fd.as_raw_fd(), trash_name)
         .map_err(|error| map_dir_io_error("cannot open trash dir", error, errcode::code_for_io))?;
     let trash_dir = fs::File::from(trash_fd);
 
-    ensure_existing_dir_entry(trash_dir.as_raw_fd(), OsStr::new(entry_name), "trash entry")?;
+    ensure_dir_entry(
+        trash_dir.as_raw_fd(),
+        OsStr::new(entry_name),
+        "trash entry",
+        false,
+    )?;
 
     // Erst nach belegter Quelle wird compatdata geprüft und bei Bedarf angelegt.
     let compatdata_os = OsStr::new("compatdata");
-    ensure_target_parent_not_symlink(steamapps_fd.as_raw_fd(), compatdata_os, "compatdata dir")?;
+    ensure_dir_entry(
+        steamapps_fd.as_raw_fd(),
+        compatdata_os,
+        "compatdata dir",
+        true,
+    )?;
     let compatdata_fd =
         crate::commands::fd::open_or_create_dir_at(steamapps_fd.as_raw_fd(), compatdata_os)
             .map_err(|error| {
@@ -197,7 +191,12 @@ fn restore_trash_entry_inner_with_hooks(
     before_second_steam_check();
     // zweiter fail-closed Steam-Check unmittelbar vor dem atomaren Move.
     check_steam_stopped(&is_steam_running_fn)?;
-    ensure_existing_dir_entry(trash_dir.as_raw_fd(), OsStr::new(entry_name), "trash entry")?;
+    ensure_dir_entry(
+        trash_dir.as_raw_fd(),
+        OsStr::new(entry_name),
+        "trash entry",
+        false,
+    )?;
 
     // atomarer Move ohne Überschreiben bestehender Prefixe.
     crate::commands::fd::renameat2_no_replace(

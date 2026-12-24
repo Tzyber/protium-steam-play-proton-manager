@@ -63,28 +63,26 @@ function collectCanonicalAppIds(record: Record<string, string>, appIds: Set<numb
   }
 }
 
-/** Compat-Diff über die Vereinigungsmenge der Backup-AppIDs und der Apps mit
- *  explizitem Mapping im Scan. Apps ohne Mapping im Backup bekommen
- *  `backupValue: "default"` (Zurückspielen entfernt das Mapping). */
-function buildCompatRows(
-  values: Extract<ConfigBackupValues, { kind: "config" }>,
+function buildDiffRows(
+  record: Record<string, string>,
   scan: ScanResult,
-  available: ReadonlySet<string>,
+  isRelevantGame: (game: Game) => boolean,
+  valuesFor: (
+    game: Game | undefined,
+    rawBackup: string | undefined,
+  ) => { currentValue: string; backupValue: string; toolMissing: boolean },
 ): BackupDiffRow[] {
   const gamesByAppId = new Map(scan.games.map((game) => [game.appId, game] as const));
   const appIds = new Set<number>();
-  collectCanonicalAppIds(values.compatMappings, appIds);
+  collectCanonicalAppIds(record, appIds);
   for (const game of scan.games) {
-    if (game.compatToolSource === "explicit") appIds.add(game.appId);
+    if (isRelevantGame(game)) appIds.add(game.appId);
   }
 
   const rows: BackupDiffRow[] = [];
   for (const appId of [...appIds].sort((a, b) => a - b)) {
     const game = gamesByAppId.get(appId);
-    const rawBackup = values.compatMappings[String(appId)];
-    const backupValue =
-      rawBackup !== undefined && rawBackup.trim() !== "" ? rawBackup : NO_EXPLICIT_MAPPING;
-    const currentValue = explicitCompatValue(game);
+    const { currentValue, backupValue, toolMissing } = valuesFor(game, record[String(appId)]);
     const unknownApp = game === undefined;
     const changed = unknownApp || currentValue !== backupValue;
     if (!changed) continue;
@@ -94,10 +92,34 @@ function buildCompatRows(
       currentValue,
       backupValue,
       unknownApp,
-      toolMissing: backupValue !== NO_EXPLICIT_MAPPING && !available.has(backupValue),
+      toolMissing,
     });
   }
   return rows;
+}
+
+/** Compat-Diff über die Vereinigungsmenge der Backup-AppIDs und der Apps mit
+ *  explizitem Mapping im Scan. Apps ohne Mapping im Backup bekommen
+ *  `backupValue: "default"` (Zurückspielen entfernt das Mapping). */
+function buildCompatRows(
+  values: Extract<ConfigBackupValues, { kind: "config" }>,
+  scan: ScanResult,
+  available: ReadonlySet<string>,
+): BackupDiffRow[] {
+  return buildDiffRows(
+    values.compatMappings,
+    scan,
+    (game) => game.compatToolSource === "explicit",
+    (game, rawBackup) => {
+      const backupValue =
+        rawBackup !== undefined && rawBackup.trim() !== "" ? rawBackup : NO_EXPLICIT_MAPPING;
+      return {
+        currentValue: explicitCompatValue(game),
+        backupValue,
+        toolMissing: backupValue !== NO_EXPLICIT_MAPPING && !available.has(backupValue),
+      };
+    },
+  );
 }
 
 /** Startoptionen-Diff über die Vereinigungsmenge der Backup-AppIDs und der
@@ -107,31 +129,16 @@ function buildLaunchRows(
   values: Extract<ConfigBackupValues, { kind: "localconfig" }>,
   scan: ScanResult,
 ): BackupDiffRow[] {
-  const gamesByAppId = new Map(scan.games.map((game) => [game.appId, game] as const));
-  const appIds = new Set<number>();
-  collectCanonicalAppIds(values.launchOptions, appIds);
-  for (const game of scan.games) {
-    if (game.launchOptions !== undefined) appIds.add(game.appId);
-  }
-
-  const rows: BackupDiffRow[] = [];
-  for (const appId of [...appIds].sort((a, b) => a - b)) {
-    const game = gamesByAppId.get(appId);
-    const backupValue = values.launchOptions[String(appId)] ?? "";
-    const currentValue = game?.launchOptions ?? "";
-    const unknownApp = game === undefined;
-    const changed = unknownApp || currentValue !== backupValue;
-    if (!changed) continue;
-    rows.push({
-      appId,
-      name: game?.name ?? String(appId),
-      currentValue,
-      backupValue,
-      unknownApp,
+  return buildDiffRows(
+    values.launchOptions,
+    scan,
+    (game) => game.launchOptions !== undefined,
+    (game, rawBackup) => ({
+      currentValue: game?.launchOptions ?? "",
+      backupValue: rawBackup ?? "",
       toolMissing: false,
-    });
-  }
-  return rows;
+    }),
+  );
 }
 
 /** Baut den Abgleich. Bei einem Account-Mismatch oder unklarer

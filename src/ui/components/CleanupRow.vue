@@ -86,7 +86,6 @@ position: relative;
 .row:hover .rdate {
   color: var(--fg-1);
 }
-.row:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
 .row.on { border-color: var(--signal); background: color-mix(in srgb, var(--signal) 10%, var(--bg-2)); }
 
 .box {

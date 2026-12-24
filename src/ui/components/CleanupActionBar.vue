@@ -123,7 +123,6 @@ const trashBlockedText = () => trashDeleteBlockedText(cleanup.trashDeleteBlocked
 }
 .action:hover:not(:disabled) { background: var(--signal-bright); }
 .action:disabled { opacity: 0.4; cursor: default; }
-.action:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
 .action.danger {
   background: color-mix(in srgb, var(--danger) 18%, transparent);
   color: var(--danger-fg);

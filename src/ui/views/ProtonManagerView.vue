@@ -32,42 +32,38 @@ function selectTab(id: string) {
   if (next) ui.setProtonTab(next);
 }
 
-const tabCount = (id: ProtonTabId) =>
-  id === "installed"
-    ? proton.installedTools.length
-    : id === "releases"
-      ? proton.releases.length
-      : scan.builtinProtons.length + scan.runtimes.length;
-
-const tabLabel = (id: ProtonTabId) =>
-  id === "installed"
-    ? t("proton.installed")
-    : id === "releases"
-      ? t("proton.geReleases")
-      : t("proton.steamBuiltinTitle");
-
-const tabUnseenError = (id: ProtonTabId): boolean => {
-  if (ui.protonTab === id) return false;
-  if (id === "installed") {
-    return Boolean(proton.removeError && proton.removeErrorTarget !== "extractLeftover");
-  }
-  if (id === "releases") {
-    return Boolean(
-      proton.loadError || (proton.removeError && proton.removeErrorTarget === "extractLeftover"),
-    );
-  }
-  return false;
-};
-
 const tabs = computed(() => {
   const unseenErrorLabel = t("proton.tabUnseenError");
-  return TABS.map((id) => ({
-    id,
-    label: tabLabel(id),
-    count: tabCount(id),
-    unseenError: tabUnseenError(id),
-    unseenErrorLabel,
-  }));
+  return [
+    {
+      id: "installed",
+      label: t("proton.installed"),
+      count: proton.installedTools.length,
+      unseenError:
+        ui.protonTab !== "installed" &&
+        Boolean(proton.removeError && proton.removeErrorTarget !== "extractLeftover"),
+      unseenErrorLabel,
+    },
+    {
+      id: "releases",
+      label: t("proton.geReleases"),
+      count: proton.releases.length,
+      unseenError:
+        ui.protonTab !== "releases" &&
+        Boolean(
+          proton.loadError ||
+            (proton.removeError && proton.removeErrorTarget === "extractLeftover"),
+        ),
+      unseenErrorLabel,
+    },
+    {
+      id: "builtin",
+      label: t("proton.steamBuiltinTitle"),
+      count: scan.builtinProtons.length + scan.runtimes.length,
+      unseenError: false,
+      unseenErrorLabel,
+    },
+  ];
 });
 
 /** Blockiert eine laufende oder reservierte Aktion das Entfernen? */

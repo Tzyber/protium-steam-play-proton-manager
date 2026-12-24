@@ -48,9 +48,16 @@ function select(value: string) {
   nextTick(() => btnRef.value?.focus());
 }
 
+function moveHighlight(indexFor: (count: number) => number) {
+  const count = props.options.length;
+  if (count === 0) return;
+  const index = indexFor(count);
+  highlightIndex.value = index;
+  nextTick(() => focusItem(index));
+}
+
 function onBtnKeydown(e: KeyboardEvent) {
   if (props.disabled) return;
-  const n = props.options.length;
   if (e.key === "Tab") {
     open.value = false;
   } else if (e.key === "Escape" && open.value) {
@@ -61,17 +68,11 @@ function onBtnKeydown(e: KeyboardEvent) {
   } else if (e.key === "Enter" || e.key === " " || e.key === "ArrowDown") {
     e.preventDefault();
     open.value = true;
-    if (n === 0) return;
-    const idx = selectedIndex();
-    highlightIndex.value = idx;
-    nextTick(() => focusItem(idx));
+    moveHighlight(() => selectedIndex());
   } else if (e.key === "ArrowUp") {
     e.preventDefault();
     open.value = true;
-    if (n === 0) return;
-    const idx = n - 1;
-    highlightIndex.value = idx;
-    nextTick(() => focusItem(idx));
+    moveHighlight((n) => n - 1);
   }
 }
 
@@ -81,7 +82,6 @@ function focusItem(i: number) {
 }
 
 function onListKeydown(e: KeyboardEvent) {
-  const n = props.options.length;
   if (e.key === "Tab") {
     // die fokussierte option wird unmountet; ohne rücktransport landet der
     // fokus auf <body> und die fokusfalle des drawers greift nicht mehr.
@@ -89,24 +89,16 @@ function onListKeydown(e: KeyboardEvent) {
     nextTick(() => btnRef.value?.focus());
   } else if (e.key === "ArrowDown") {
     e.preventDefault();
-    if (n === 0) return;
-    highlightIndex.value = (highlightIndex.value + 1) % n;
-    nextTick(() => focusItem(highlightIndex.value));
+    moveHighlight((n) => (highlightIndex.value + 1) % n);
   } else if (e.key === "ArrowUp") {
     e.preventDefault();
-    if (n === 0) return;
-    highlightIndex.value = (highlightIndex.value - 1 + n) % n;
-    nextTick(() => focusItem(highlightIndex.value));
+    moveHighlight((n) => (highlightIndex.value - 1 + n) % n);
   } else if (e.key === "Home") {
     e.preventDefault();
-    if (n === 0) return;
-    highlightIndex.value = 0;
-    nextTick(() => focusItem(0));
+    moveHighlight(() => 0);
   } else if (e.key === "End") {
     e.preventDefault();
-    if (n === 0) return;
-    highlightIndex.value = n - 1;
-    nextTick(() => focusItem(n - 1));
+    moveHighlight((n) => n - 1);
   } else if (e.key === "Enter" || e.key === " ") {
     e.preventDefault();
     const o = props.options[highlightIndex.value];

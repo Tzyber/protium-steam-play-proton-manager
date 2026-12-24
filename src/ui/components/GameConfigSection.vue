@@ -1,24 +1,29 @@
 <script setup lang="ts">
+import { computed } from "vue";
+import type { Game } from "../../core/types";
 import type { SaveState } from "../composables/useGameConfigSave";
 import type { ExplainTopic } from "../explain";
-import { type PrefixFormatDisplay, saveLabel } from "../gameConfig";
+import {
+  compatOptions as buildCompatOptions,
+  configTopics as buildConfigTopics,
+  compatProvenance as deriveCompatProvenance,
+  launchHints as deriveLaunchHints,
+  prefixFormatDisplay as derivePrefixFormatDisplay,
+  compatToolUnrecognized as isCompatToolUnrecognized,
+  launchConfigUnavailable as isLaunchConfigUnavailable,
+  saveLabel,
+} from "../gameConfig";
 import { type Key, t } from "../i18n";
+import { useScanStore } from "../stores/scanStore";
 import ExplainInfo from "./ExplainInfo.vue";
 import SelectBox from "./SelectBox.vue";
 
-defineProps<{
-  appId: number;
-  configTopics: ExplainTopic[];
-  compatOptions: { value: string; label: string }[];
+const props = defineProps<{
+  game: Game;
   compatState: SaveState;
   compatDirty: boolean;
-  compatProvenance: string;
-  compatToolUnrecognized: boolean;
-  prefixFormat: PrefixFormatDisplay;
   launchState: SaveState;
   launchDirty: boolean;
-  launchConfigUnavailable: boolean;
-  launchHints: string[];
   prefixState: "idle" | "opening" | "opened" | "failed";
   prefixErrorKey: Key;
   prefixDisabledReason: Key | null;
@@ -36,6 +41,30 @@ const emit = defineEmits<{
   "open-prefix": [];
   "reset-prefix": [];
 }>();
+
+const scan = useScanStore();
+
+const launchHints = computed(() =>
+  deriveLaunchHints(launchInput.value, props.game, scan.result, scan.status),
+);
+
+const launchConfigUnavailable = computed(() => isLaunchConfigUnavailable(scan.result));
+
+const compatProvenance = computed(() => deriveCompatProvenance(scan.result, props.game));
+
+const compatToolUnrecognized = computed(() =>
+  isCompatToolUnrecognized(props.game, scan.protonChecks),
+);
+
+const configTopics = computed<ExplainTopic[]>(() =>
+  buildConfigTopics(scan.result, props.game, compatToolUnrecognized.value),
+);
+
+const compatOptions = computed(() => buildCompatOptions(scan.result, props.game));
+
+const prefixFormat = computed(() =>
+  derivePrefixFormatDisplay(scan.prefixDrifts?.[props.game.appId], scan.prefixMetaStatus ?? "idle"),
+);
 </script>
 
 <template>
@@ -45,7 +74,7 @@ const emit = defineEmits<{
     <ExplainInfo
       :label="t('drawer.configuration')"
       :topics="configTopics"
-      :context-key="appId"
+      :context-key="game.appId"
     />
   </div>
 

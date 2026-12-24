@@ -175,17 +175,11 @@ fn inspect_orphan_app(
             return OrphanSaveHint::unknown(app_id, library);
         }
         DirOpenOutcome::Opened(appdata_fd) => {
-            if walk_optional_subtree(appdata_fd.as_raw_fd(), OsStr::new("Roaming"), &mut budget)
-                .is_err()
-                || walk_optional_subtree(appdata_fd.as_raw_fd(), OsStr::new("Local"), &mut budget)
+            let failed = ["Roaming", "Local", "LocalLow"].into_iter().any(|name| {
+                walk_optional_subtree(appdata_fd.as_raw_fd(), OsStr::new(name), &mut budget)
                     .is_err()
-                || walk_optional_subtree(
-                    appdata_fd.as_raw_fd(),
-                    OsStr::new("LocalLow"),
-                    &mut budget,
-                )
-                .is_err()
-            {
+            });
+            if failed {
                 return OrphanSaveHint::unknown(app_id, library);
             }
         }

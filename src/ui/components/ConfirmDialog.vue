@@ -3,8 +3,8 @@ let dialogCount = 0;
 </script>
 
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref } from "vue";
-import { focusFirstFocusable, restoreFocus, trapFocus } from "../a11y";
+import { ref } from "vue";
+import { useModalDialog } from "../composables/useModalDialog";
 import { t } from "../i18n";
 
 const {
@@ -23,18 +23,6 @@ const instanceId = ++dialogCount;
 const titleId = `confirm-dialog-title-${instanceId}`;
 const contentId = `confirm-dialog-content-${instanceId}`;
 
-let lastFocusedElement: HTMLElement | null = null;
-
-function onKeydown(event: KeyboardEvent) {
-  if (event.key === "Escape") {
-    event.stopPropagation();
-    if (!busy) emit("cancel");
-    return;
-  }
-
-  trapFocus(event, dialogRef.value);
-}
-
 function cancel() {
   if (!busy) emit("cancel");
 }
@@ -43,16 +31,7 @@ function confirm() {
   if (!busy) emit("confirm");
 }
 
-onMounted(async () => {
-  lastFocusedElement =
-    document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  await nextTick();
-  focusFirstFocusable(dialogRef.value);
-});
-
-onBeforeUnmount(() => {
-  restoreFocus(lastFocusedElement);
-});
+const { onKeydown } = useModalDialog(dialogRef, { onClose: cancel });
 </script>
 
 <template>

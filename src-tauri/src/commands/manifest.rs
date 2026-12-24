@@ -155,17 +155,15 @@ where
             hook(CompatAuthStage::ManifestOpened);
         }
     };
-    match read_app_manifest_with_hook(
+    // der dateiname-/appid-mismatch ist im reader bereits fail-closed, ein
+    // vorhandenes manifest belegt die identität also schon.
+    Ok(read_app_manifest_with_hook(
         steamapps_fd,
         OsStr::new(&manifest_name),
         app_id,
         &mut manifest_hook,
-    )? {
-        // der dateiname-/appid-mismatch ist im reader bereits fail-closed, ein
-        // vorhandenes manifest belegt die identität also schon.
-        Some(_) => Ok(true),
-        None => Ok(false),
-    }
+    )?
+    .is_some())
 }
 
 #[cfg(test)]

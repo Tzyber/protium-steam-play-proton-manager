@@ -8,18 +8,8 @@ import { useGameFootprint } from "../composables/useGameFootprint";
 import { usePrefixOpen } from "../composables/usePrefixOpen";
 import { usePrefixReset } from "../composables/usePrefixReset";
 import { useSupportCopy } from "../composables/useSupportCopy";
-import type { ExplainTopic } from "../explain";
 import { formatBytes } from "../format";
 import { formatError } from "../formatError";
-import {
-  compatOptions as buildCompatOptions,
-  configTopics as buildConfigTopics,
-  compatProvenance as deriveCompatProvenance,
-  launchHints as deriveLaunchHints,
-  prefixFormatDisplay as derivePrefixFormatDisplay,
-  compatToolUnrecognized as isCompatToolUnrecognized,
-  launchConfigUnavailable as isLaunchConfigUnavailable,
-} from "../gameConfig";
 import { t } from "../i18n";
 import { ports } from "../ports";
 import { useCleanupStore } from "../stores/cleanupStore";
@@ -125,31 +115,6 @@ const {
   saveCompat,
 } = useGameConfigSave(game, config);
 
-const launchHints = computed(() =>
-  deriveLaunchHints(launchInput.value, game.value, scan.result, scan.status),
-);
-
-const launchConfigUnavailable = computed(() => isLaunchConfigUnavailable(scan.result));
-
-const compatProvenance = computed(() => deriveCompatProvenance(scan.result, game.value));
-
-const compatToolUnrecognized = computed(() =>
-  isCompatToolUnrecognized(game.value, scan.protonChecks),
-);
-
-const configTopics = computed<ExplainTopic[]>(() =>
-  buildConfigTopics(scan.result, game.value, compatToolUnrecognized.value),
-);
-
-const compatOptions = computed(() => buildCompatOptions(scan.result, game.value));
-
-const prefixFormat = computed(() =>
-  derivePrefixFormatDisplay(
-    game.value ? scan.prefixDrifts?.[game.value.appId] : undefined,
-    scan.prefixMetaStatus ?? "idle",
-  ),
-);
-
 const {
   state: supportCopyState,
   canCopy: canCopySupport,
@@ -251,18 +216,11 @@ function dismissError() {
         <GameConfigSection
           v-model:compat-selected="compatSelected"
           v-model:launch-input="launchInput"
-          :app-id="game.appId"
-          :config-topics="configTopics"
-          :compat-options="compatOptions"
+          :game="game"
           :compat-state="compatState"
           :compat-dirty="compatDirty"
-          :compat-provenance="compatProvenance"
-          :compat-tool-unrecognized="compatToolUnrecognized"
-          :prefix-format="prefixFormat"
           :launch-state="launchState"
           :launch-dirty="launchDirty"
-          :launch-config-unavailable="launchConfigUnavailable"
-          :launch-hints="launchHints"
           :prefix-state="prefixState"
           :prefix-error-key="prefixErrorKey"
           :prefix-disabled-reason="prefixDisabledReason"
@@ -371,11 +329,6 @@ function dismissError() {
 .close:hover { color: var(--fg-0); }
 
 .divider { height: 1px; background: var(--line-soft); margin: var(--space-5) 0 var(--space-4); }
-
-.close:focus-visible, .drawer-error-close:focus-visible {
-  outline: 2px solid var(--signal);
-  outline-offset: 2px;
-}
 
 .drawer-footer {
   display: grid;

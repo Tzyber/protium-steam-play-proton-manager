@@ -321,7 +321,6 @@ const tabs = computed(() => TABS.map((id) => ({ id, label: tabLabel(id), count: 
 }
 .scan-btn:hover:not(:disabled) { color: var(--fg-0); border-color: var(--signal-dim); }
 .scan-btn:disabled { opacity: 0.4; cursor: default; }
-.scan-btn:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
 
 
 .panel { padding-top: var(--space-3); }

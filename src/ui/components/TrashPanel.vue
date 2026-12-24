@@ -152,7 +152,6 @@ const restoreDisabled = computed(
 }
 .restore-btn:hover:not(:disabled) { color: var(--fg-0); border-color: var(--signal-dim); background: var(--bg-3); }
 .restore-btn:disabled { opacity: 0.4; cursor: default; }
-.restore-btn:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
 
 .empty { color: var(--fg-2); font-family: var(--font-body); font-size: var(--text-md); padding: var(--space-6) 0; text-align: center; }
 

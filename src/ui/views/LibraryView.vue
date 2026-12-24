@@ -336,11 +336,6 @@ const visibleStatusText = computed(() =>
   cursor: default;
 }
 
-.bulk-btn:focus-visible {
-  outline: 2px solid var(--signal);
-  outline-offset: 2px;
-}
-
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));

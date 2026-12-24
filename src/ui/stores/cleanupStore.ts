@@ -23,8 +23,6 @@ export type CleanupErrorSource =
   | { parts: CleanupErrorSource[] }
   | { kind: "trash-batch"; prepare: CleanupErrorSource[]; execute: CleanupErrorSource[] };
 
-export type OrphanErrorSource = CleanupErrorSource;
-
 function renderCleanupError(source: CleanupErrorSource | null): string | null {
   if (source === null) return null;
   if ("key" in source) return t(source.key, source.params);
@@ -86,7 +84,7 @@ export const useCleanupStore = defineStore("cleanup", {
     orphanScanCompleted: false,
     deleting: new Set<string>(),
     restoring: new Set<string>(),
-    _orphanErrorSource: null as OrphanErrorSource | null,
+    _orphanErrorSource: null as CleanupErrorSource | null,
     _trashErrorSource: null as CleanupErrorSource | null,
     blockedBySkipped: false,
     pathMissingLibs: [] as string[],
@@ -106,7 +104,7 @@ export const useCleanupStore = defineStore("cleanup", {
     trashScanCompleted: false,
     /** fehler des letzten orphan-scans; trägt die löschsperre
      *  (`orphanDeleteBlocked`), anders als löschfehler in `orphanError`. */
-    _orphanScanErrorSource: null as OrphanErrorSource | null,
+    _orphanScanErrorSource: null as CleanupErrorSource | null,
     /** fehler des letzten papierkorb-scans. ein löschversuch fällt darauf
      *  zurück statt auf null, sonst verschwände „nicht lesbar“ nach einem
      *  abgebrochenen dialog. */
@@ -192,7 +190,7 @@ export const useCleanupStore = defineStore("cleanup", {
     },
   },
   actions: {
-    setOrphanError(message: OrphanErrorSource | null) {
+    setOrphanError(message: CleanupErrorSource | null) {
       this._orphanErrorSource = message;
     },
 
@@ -200,7 +198,7 @@ export const useCleanupStore = defineStore("cleanup", {
       this._trashErrorSource = source;
     },
 
-    setOrphanScanError(message: OrphanErrorSource) {
+    setOrphanScanError(message: CleanupErrorSource) {
       this._orphanScanErrorSource = message;
       this._orphanErrorSource = message;
     },

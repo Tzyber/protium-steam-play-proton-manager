@@ -38,50 +38,6 @@ const cleanupCoverageLabel = computed(() => {
 const coverageNeedsAttention = computed(
   () => coverageState.value === "limited" || coverageState.value === "incomplete",
 );
-const libraryNeedsAttention = computed(
-  () => (scan.coverage?.libraries.unavailable ?? 0) > 0 || libraryWarnings.value.length > 0,
-);
-const configNeedsAttention = computed(
-  () =>
-    scan.coverage?.compatConfig !== "available" ||
-    scan.coverage?.launchConfig !== "available" ||
-    configWarnings.value.some(
-      (warning) => warning.reason === "missing" || warning.reason === "unreadable",
-    ),
-);
-const manifestNeedsAttention = computed(
-  () => (scan.coverage?.manifests.failed ?? 0) > 0 || manifestWarnings.value.length > 0,
-);
-const toolNeedsAttention = computed(
-  () => (scan.coverage?.tools.failed ?? 0) > 0 || toolWarnings.value.length > 0,
-);
-
-const attentionGroups = computed(() => {
-  const groups: readonly [boolean, Key][] = [
-    [libraryNeedsAttention.value, "library.coverageLibraries"],
-    [configNeedsAttention.value, "library.coverageConfiguration"],
-    [manifestNeedsAttention.value, "library.coverageManifests"],
-    [toolNeedsAttention.value, "library.coverageTools"],
-  ];
-  return groups
-    .filter(([on]) => on)
-    .map(([, key]) => t(key))
-    .join(", ");
-});
-
-const coverageLabel = computed(() => {
-  const coverage = scan.coverage;
-  if (!coverage) return "";
-  if (coverageState.value === "complete") {
-    return t("library.coverageComplete", {
-      libraries: coverage.libraries.total,
-      games: scan.games.length,
-    });
-  }
-  return coverageState.value === "limited"
-    ? t("library.coverageLimited", { groups: attentionGroups.value })
-    : t("library.coverageIncomplete", { groups: attentionGroups.value });
-});
 
 const skippedLibraryReasons = computed(() => {
   const skipReasons = new Map<string, SkipReason>();
@@ -143,7 +99,7 @@ const coverageCards = computed<CoverageCard[]>(() => {
   return [
     {
       key: "libraries",
-      attention: libraryNeedsAttention.value,
+      attention: coverage.libraries.unavailable > 0 || libraryWarnings.value.length > 0,
       title: "library.coverageLibraries",
       summary: t("library.coverageLibrariesSummary", {
         read: coverage.libraries.read,
@@ -155,7 +111,12 @@ const coverageCards = computed<CoverageCard[]>(() => {
     },
     {
       key: "configuration",
-      attention: configNeedsAttention.value,
+      attention:
+        coverage.compatConfig !== "available" ||
+        coverage.launchConfig !== "available" ||
+        configWarnings.value.some(
+          (warning) => warning.reason === "missing" || warning.reason === "unreadable",
+        ),
       title: "library.coverageConfiguration",
       summary: t("library.coverageConfigStatus", {
         source: t("library.coverageCompatConfig"),
@@ -172,7 +133,7 @@ const coverageCards = computed<CoverageCard[]>(() => {
     },
     {
       key: "manifests",
-      attention: manifestNeedsAttention.value,
+      attention: coverage.manifests.failed > 0 || manifestWarnings.value.length > 0,
       title: "library.coverageManifests",
       summary: t("library.coverageCounts", {
         read: coverage.manifests.read,
@@ -184,7 +145,7 @@ const coverageCards = computed<CoverageCard[]>(() => {
     },
     {
       key: "tools",
-      attention: toolNeedsAttention.value,
+      attention: coverage.tools.failed > 0 || toolWarnings.value.length > 0,
       title: "library.coverageTools",
       summary: t("library.coverageCounts", {
         read: coverage.tools.read,
@@ -195,6 +156,27 @@ const coverageCards = computed<CoverageCard[]>(() => {
       warnings: groupWarnings("tool", toolWarnings.value),
     },
   ];
+});
+
+const attentionGroups = computed(() =>
+  coverageCards.value
+    .filter((card) => card.attention)
+    .map((card) => t(card.title))
+    .join(", "),
+);
+
+const coverageLabel = computed(() => {
+  const coverage = scan.coverage;
+  if (!coverage) return "";
+  if (coverageState.value === "complete") {
+    return t("library.coverageComplete", {
+      libraries: coverage.libraries.total,
+      games: scan.games.length,
+    });
+  }
+  return coverageState.value === "limited"
+    ? t("library.coverageLimited", { groups: attentionGroups.value })
+    : t("library.coverageIncomplete", { groups: attentionGroups.value });
 });
 </script>
 
@@ -340,7 +322,6 @@ const coverageCards = computed<CoverageCard[]>(() => {
 }
 .coverage-context,
 .coverage-cleanup { display: block; margin-top: var(--space-1); color: var(--fg-2); font-size: var(--text-xs); }
-.coverage--complete .coverage-summary { display: inline; }
 .coverage--complete .coverage-cleanup { display: inline; margin-top: 0; margin-left: var(--space-2); }
 .coverage--limited .coverage-action,
 .coverage--incomplete .coverage-action { color: var(--warning-text); }
@@ -373,6 +354,7 @@ const coverageCards = computed<CoverageCard[]>(() => {
   padding: var(--space-2) var(--space-3);
 }
 .coverage--complete .coverage-summary {
+  display: inline;
   font-size: var(--text-sm);
   font-weight: 500;
   color: var(--fg-2);

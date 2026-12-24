@@ -107,10 +107,7 @@ pub(crate) fn is_legacy_ge_version(major: u64, minor: u64) -> bool {
 }
 
 fn is_legacy_release(tag: &str) -> bool {
-    match release_version(tag) {
-        Some((major, minor)) => is_legacy_ge_version(major, minor),
-        None => false,
-    }
+    release_version(tag).is_some_and(|(major, minor)| is_legacy_ge_version(major, minor))
 }
 
 fn exact_release_url(
@@ -263,36 +260,25 @@ pub(super) fn verify_file_hash_on_disk(
     expected_hash: &str,
     cancel: &CancelSignal,
 ) -> Result<(), errcode::AppError> {
-    file.seek(SeekFrom::Start(0)).map_err(|error| {
-        errcode::AppError::with_detail(
-            errcode::code_for_io(&error),
-            format!("seek downloaded file: {error}"),
-        )
-    })?;
+    file.seek(SeekFrom::Start(0))
+        .map_err(|error| errcode::AppError::label_error("seek downloaded file", &error))?;
     let mut hasher = Sha512::new();
     let mut buf = [0u8; HASH_READ_BUF_BYTES];
     loop {
         if cancel.is_cancelled() {
             return Err(errcode::AppError::new(errcode::CANCELLED));
         }
-        let n = file.read(&mut buf).map_err(|error| {
-            errcode::AppError::with_detail(
-                errcode::code_for_io(&error),
-                format!("read downloaded file: {error}"),
-            )
-        })?;
+        let n = file
+            .read(&mut buf)
+            .map_err(|error| errcode::AppError::label_error("read downloaded file", &error))?;
         if n == 0 {
             break;
         }
         hasher.update(&buf[..n]);
     }
     let actual = crate::commands::fd::hex_lower(&hasher.finalize());
-    file.seek(SeekFrom::Start(0)).map_err(|error| {
-        errcode::AppError::with_detail(
-            errcode::code_for_io(&error),
-            format!("rewind downloaded file: {error}"),
-        )
-    })?;
+    file.seek(SeekFrom::Start(0))
+        .map_err(|error| errcode::AppError::label_error("rewind downloaded file", &error))?;
     if actual != expected_hash {
         return Err(errcode::AppError::with_detail(
             errcode::CHECKSUM_FAILED,
@@ -610,10 +596,7 @@ fn leftover_name(
     entry: std::io::Result<fs::DirEntry>,
 ) -> Result<Option<String>, errcode::AppError> {
     let entry = entry.map_err(|error| {
-        errcode::AppError::with_detail(
-            errcode::code_for_io(&error),
-            format!("read compatibilitytools.d entry: {error}"),
-        )
+        errcode::AppError::label_error("read compatibilitytools.d entry", &error)
     })?;
     let name = entry.file_name().to_string_lossy().into_owned();
     Ok(name
@@ -635,12 +618,8 @@ fn resolve_ge_install_targets(
     let identity = validate_release_identity(target_arch, release_tag, download_url)?;
     validate_download_id(download_id)?;
 
-    let root_canon = fs::canonicalize(steam_root).map_err(|error| {
-        errcode::AppError::with_detail(
-            errcode::code_for_io(&error),
-            format!("steam root canonicalize: {error}"),
-        )
-    })?;
+    let root_canon = fs::canonicalize(steam_root)
+        .map_err(|error| errcode::AppError::label_error("steam root canonicalize", &error))?;
     let tools_dir = steam_layout::compatibilitytools(&root_canon);
     if !scope_ok(&tools_dir) || !scope_ok(&root_canon) {
         return Err(errcode::AppError::new(errcode::BLOCKED_LOCATION));
@@ -672,9 +651,9 @@ fn resolve_ge_install_targets(
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => {
-            return Err(errcode::AppError::with_detail(
-                errcode::code_for_io(&error),
-                format!("read compatibilitytools.d: {error}"),
+            return Err(errcode::AppError::label_error(
+                "read compatibilitytools.d",
+                &error,
             ))
         }
     }
@@ -707,12 +686,8 @@ fn open_downloads_directory(cache_dir: &Path) -> Result<(fs::File, (u64, u64)), 
             format!("create app cache dir: {error}"),
         )
     })?;
-    let cache_canon = fs::canonicalize(cache_dir).map_err(|error| {
-        errcode::AppError::with_detail(
-            errcode::code_for_io(&error),
-            format!("app cache canonicalize: {error}"),
-        )
-    })?;
+    let cache_canon = fs::canonicalize(cache_dir)
+        .map_err(|error| errcode::AppError::label_error("app cache canonicalize", &error))?;
     let downloads_dir = cache_canon.join("downloads");
     crate::commands::scope::ensure_private_dir(&downloads_dir).map_err(|error| {
         errcode::AppError::with_detail(
@@ -720,21 +695,13 @@ fn open_downloads_directory(cache_dir: &Path) -> Result<(fs::File, (u64, u64)), 
             format!("create downloads dir: {error}"),
         )
     })?;
-    let downloads_dir = fs::canonicalize(&downloads_dir).map_err(|error| {
-        errcode::AppError::with_detail(
-            errcode::code_for_io(&error),
-            format!("downloads dir canonicalize: {error}"),
-        )
-    })?;
+    let downloads_dir = fs::canonicalize(&downloads_dir)
+        .map_err(|error| errcode::AppError::label_error("downloads dir canonicalize", &error))?;
     if !is_descendant_of(&downloads_dir, &cache_canon) {
         return Err(errcode::AppError::new(errcode::BLOCKED_LOCATION));
     }
-    let downloads_metadata = fs::symlink_metadata(&downloads_dir).map_err(|error| {
-        errcode::AppError::with_detail(
-            errcode::code_for_io(&error),
-            format!("stat canonical downloads dir: {error}"),
-        )
-    })?;
+    let downloads_metadata = fs::symlink_metadata(&downloads_dir)
+        .map_err(|error| errcode::AppError::label_error("stat canonical downloads dir", &error))?;
     if downloads_metadata.file_type().is_symlink() || !downloads_metadata.is_dir() {
         return Err(errcode::AppError::new(errcode::NOT_A_DIRECTORY));
     }
@@ -742,12 +709,8 @@ fn open_downloads_directory(cache_dir: &Path) -> Result<(fs::File, (u64, u64)), 
     let directory = {
         // dieselbe no-follow-open-kette wie die gemeinsamen fd-Helfer statt
         // eines dritten handgeschriebenen open-Aufrufs.
-        let fd = crate::commands::fd::open_absolute_dir(&downloads_dir).map_err(|error| {
-            errcode::AppError::with_detail(
-                errcode::code_for_io(&error),
-                format!("open downloads directory: {error}"),
-            )
-        })?;
+        let fd = crate::commands::fd::open_absolute_dir(&downloads_dir)
+            .map_err(|error| errcode::AppError::label_error("open downloads directory", &error))?;
         fs::File::from(fd)
     };
     Ok((directory, expected_identity))
@@ -1022,7 +985,7 @@ pub async fn install_ge_proton(
         },
         InstallSinks {
             on_progress: move |downloaded: u64, total: Option<u64>| {
-                let done = total.map(|t| downloaded >= t).unwrap_or(false);
+                let done = total.is_some_and(|t| downloaded >= t);
                 if downloaded - last_emit >= PROGRESS_EMIT_STEP_BYTES || done {
                     last_emit = downloaded;
                     let _ = app_handle.emit(

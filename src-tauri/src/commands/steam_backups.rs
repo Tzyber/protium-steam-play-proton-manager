@@ -55,45 +55,6 @@ pub enum ConfigBackupValues {
     },
 }
 
-/// Tokenbereich des Blocks unter `path` im bereits tokenisierten Strom.
-/// Fehlt ein Glied oder ist der Wert kein Block, gibt es keinen Bereich.
-fn vdf_block_range(
-    tokens: &[vdf_patch::Token],
-    path: &[&str],
-) -> Result<Option<(usize, usize)>, errcode::AppError> {
-    let (mut from, mut to) = (0, tokens.len());
-    for key in path {
-        match vdf_patch::find_entry(tokens, from, to, key)? {
-            Some(entry) => match entry.block {
-                Some((sub_from, sub_to)) => {
-                    from = sub_from;
-                    to = sub_to;
-                }
-                None => return Ok(None),
-            },
-            None => return Ok(None),
-        }
-    }
-    Ok(Some((from, to)))
-}
-
-/// Skalarer Stringwert unter `key` in einem Tokenbereich; Block oder Abwesenheit
-/// liefern `None`. Läuft auf dem gemeinsamen Strom (ein Tokenizer-Lauf je Datei).
-fn vdf_scalar_in_range(
-    tokens: &[vdf_patch::Token],
-    from: usize,
-    to: usize,
-    key: &str,
-) -> Result<Option<String>, errcode::AppError> {
-    match vdf_patch::find_entry(tokens, from, to, key)? {
-        Some(entry) => match (&entry.value.kind, entry.block) {
-            (vdf_patch::TokenKind::String(value), None) => Ok(Some(value.clone())),
-            _ => Ok(None),
-        },
-        None => Ok(None),
-    }
-}
-
 /// Liest `CompatToolMapping` aus einem `config.vdf`-Backup: `"0"`
 /// wird der globale Standard, kanonische AppIDs 1..=u32::MAX werden Mappings,
 /// alles andere (Tokens, Accounts, Pfade) bleibt draußen. Bei doppelten
@@ -111,7 +72,7 @@ fn parse_config_backup_mappings(
     let mut global_default: Option<String> = None;
     let mut mappings = std::collections::BTreeMap::new();
     for layout in steam_layout::COMPAT_TOOL_MAPPING_BASE_PATHS {
-        let Some((from, to)) = vdf_block_range(&tokens, layout)? else {
+        let Some((from, to)) = vdf_patch::find_block_range(&tokens, layout)? else {
             continue;
         };
         let mut seen_in_layout = HashSet::new();
@@ -132,7 +93,8 @@ fn parse_config_backup_mappings(
             let Some((app_from, app_to)) = entry.block else {
                 continue;
             };
-            let Some(name) = vdf_scalar_in_range(&tokens, app_from, app_to, steam_layout::NAME)?
+            let Some(name) =
+                vdf_patch::find_scalar_in_range(&tokens, app_from, app_to, steam_layout::NAME)?
             else {
                 continue;
             };
@@ -161,7 +123,7 @@ fn parse_localconfig_backup_launch_options(
 ) -> Result<std::collections::BTreeMap<u32, String>, errcode::AppError> {
     let tokens = vdf_patch::tokenize(text)?;
     let mut launch_options = std::collections::BTreeMap::new();
-    let Some((from, to)) = vdf_block_range(&tokens, &LOCALCONFIG_APPS_PATH)? else {
+    let Some((from, to)) = vdf_patch::find_block_range(&tokens, &LOCALCONFIG_APPS_PATH)? else {
         return Ok(launch_options);
     };
     let mut seen_apps = HashSet::new();
@@ -178,7 +140,9 @@ fn parse_localconfig_backup_launch_options(
         let Some((app_from, app_to)) = entry.block else {
             continue;
         };
-        if let Some(options) = vdf_scalar_in_range(&tokens, app_from, app_to, LAUNCH_OPTIONS_KEY)? {
+        if let Some(options) =
+            vdf_patch::find_scalar_in_range(&tokens, app_from, app_to, LAUNCH_OPTIONS_KEY)?
+        {
             launch_options.insert(app_id, options);
         }
     }
@@ -260,11 +224,6 @@ fn parse_canonical_app_id_u32(raw: &str) -> Option<u32> {
     crate::commands::scope::parse_app_id(raw).ok()
 }
 
-fn parse_canonical_app_id(raw: &str) -> Option<&str> {
-    parse_canonical_app_id_u32(raw)?;
-    Some(raw)
-}
-
 /// Parst kanonische Backup-Dateinamen:
 /// - `config-<appId>-<ts>.vdf` (AppID via `parse_app_id`, ohne führende Null)
 /// - `config-bulk-<ts>.vdf` (`target_id = "bulk"`)
@@ -286,7 +245,7 @@ pub(crate) fn parse_backup_file_name(name: &str) -> Option<(ConfigBackupKind, St
         )),
         ["config", app_id, ts] => Some((
             ConfigBackupKind::Config,
-            parse_canonical_app_id(app_id)?.to_string(),
+            parse_canonical_app_id_u32(app_id)?.to_string(),
             parse_backup_timestamp(ts)?,
         )),
         ["localconfig", account_id, "bulk", ts] if is_valid_account_id(account_id) => Some((

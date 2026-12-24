@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from "vue";
 import { formatError } from "../formatError";
-import { compatOptions as buildCompatOptions } from "../gameConfig";
+import { askGlobalDefaultConfirm, compatOptions as buildCompatOptions } from "../gameConfig";
 import { t } from "../i18n";
 import { useConfigStore } from "../stores/configStore";
 import { useConfirmStore } from "../stores/confirmStore";
@@ -47,34 +47,19 @@ const defaultDirty = computed(
 
 async function saveDefault() {
   if (defaultSaving.value || !defaultDirty.value || confirm.busy || confirm.reserved) return;
-  const reservation = confirm.reserve();
-  if (reservation === null) return;
   const next = defaultSelection.value === "__default__" ? null : defaultSelection.value;
   defaultErrorSource.value = null;
-  const accepted = confirm.ask(
-    {
-      title: t("proton.defaultConfirmTitle"),
-      message: t("proton.defaultConfirmMessage", {
-        tool: next ?? t("drawer.compatDefault"),
-      }),
-      confirmLabel: t("proton.defaultConfirmAction"),
-    },
-    {
-      onSuccess: async () => {
-        defaultSaving.value = true;
-        try {
-          await config.saveGlobalDefaultCompatTool(next);
-          ui.showNotification(t("proton.defaultSaved"), "success");
-        } catch (e: unknown) {
-          defaultErrorSource.value = { error: e };
-        } finally {
-          defaultSaving.value = false;
-        }
-      },
-    },
-    reservation,
-  );
-  if (!accepted) confirm.release(reservation);
+  askGlobalDefaultConfirm(confirm, next ?? t("drawer.compatDefault"), async () => {
+    defaultSaving.value = true;
+    try {
+      await config.saveGlobalDefaultCompatTool(next);
+      ui.showNotification(t("proton.defaultSaved"), "success");
+    } catch (e: unknown) {
+      defaultErrorSource.value = { error: e };
+    } finally {
+      defaultSaving.value = false;
+    }
+  });
 }
 </script>
 
